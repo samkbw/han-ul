@@ -1,0 +1,24 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const renderer = (path: string) => readFileSync(new URL(`../src/renderer/src/${path}`, import.meta.url), 'utf8')
+
+test('고급 머리줄 열기 메뉴는 기존 파일·폴더·최근 프로젝트·복제 경로를 사용한다', () => {
+  const app = renderer('App.tsx')
+  const menu = renderer('components/MenuBar.tsx')
+  assert.match(app, /menu=\{advanced && <MenuBar/)
+  assert.match(app, /api\.invoke\('fs\.open', draftProject\)/)
+  assert.match(app, /advancedTabs\.open\(draftProject, file\.absolutePath, file\.outside\)/)
+  assert.match(app, /api\.invoke\('projects\.add'\)/)
+  assert.match(app, /clone: \(\) => \{[^}]*setCloning\(true\)/)
+  assert.match(menu, /새 대화[\s\S]*파일 열기…[\s\S]*폴더 열기…[\s\S]*최근 프로젝트[\s\S]*Git 저장소 가져오기…[\s\S]*설정…[\s\S]*onOpen\(p\)/)
+  assert.doesNotMatch(renderer('components/Explorer.tsx'), /onPickFile|파일 열기…/)
+})
+
+test('고급 터미널 메뉴에서 프로젝트 빌드·테스트·작업을 선택한다', () => {
+  const app = renderer('App.tsx')
+  const menu = renderer('components/MenuBar.tsx')
+  assert.match(menu, /터미널: \(\) =>[\s\S]*빌드 실행[\s\S]*다시 빌드[\s\S]*테스트 작업 실행…[\s\S]*작업 실행…[\s\S]*기본 빌드 작업 구성…/)
+  assert.match(app, /useShortcut\('build', \(\) => \{ void tasks.open\('build'\) \}, !!explorerProject\)/)
+})

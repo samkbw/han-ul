@@ -1,0 +1,11 @@
+.quick-open-backdrop { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: center; align-items: flex-start; padding: 48px var(--space-3); }
+.quick-open { width: min(560px, 100%); padding: var(--space-2); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
+.quick-open input { width: 100%; }
+.quick-open-list { max-height: 50vh; overflow: auto; }
+.quick-open-list button { cursor: default; display: flex; gap: var(--space-2); width: 100%; background: none; border-color: transparent; text-align: start; }
+.quick-open-list button:hover { background: var(--bg-hover); }
+.quick-open-list button[aria-selected="true"] { background: var(--accent-soft); }
+.quick-open-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-open-list span:first-child { flex-shrink: 0; max-width: 60%; }
+.quick-open-list span + span { color: var(--muted); font-size: 12px; }
+.quick-open p { margin: var(--space-2); color: var(--muted); }

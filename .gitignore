@@ -1,0 +1,32 @@
+# 시험 폴더: 로컬 전용(계정 정보 포함 가능)
+/probe/
+node_modules/
+out/
+dist/
+logs/
+*.log
+.tmp-test/
+.tmp-test-db/
+# 실제 AI 시험 결과 (smoke-ai.mjs가 만듦)
+app/scripts/smoke-ai-results.json
+app/scripts/smoke-lead-results.json
+app/scripts/*-results.json
+app/.tmp-ui/
+# 빌드 결과물(설치 파일 만들 때 생김)
+app/dist-*/
+# 시험 기록·증거(계정·세션 번호가 들어 있음)
+app/test/*.txt
+app/test/*.json
+app/test/*.md
+app/test/*.sql
+app/scripts/*.json
+# 화면 캡처·임시 메모
+/*.jpg
+/test.md
+# 이 PC에서만 관리하는 내부 문서
+/PLAN.md
+/AGENTS.md
+/CLAUDE.md
+/NIGHTLY.md
+/design/
+/docs/

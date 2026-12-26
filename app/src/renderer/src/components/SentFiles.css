@@ -1,0 +1,14 @@
+.sent-files-caption { margin: 4px 0 8px; white-space: pre-wrap; }
+.sent-file + .sent-file { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.sent-file-card { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sent-file-card .result-file-name { flex: 1 1 120px; }
+.sent-file-preview { display: block; padding: 0; margin-bottom: 6px; border: 0; background: transparent; cursor: pointer; }
+.sent-file-preview img { display: block; max-width: min(100%, 520px); max-height: 320px; object-fit: contain; border-radius: var(--radius); }
+.sent-file-dialog { color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
+.sent-file-dialog::backdrop { background: var(--overlay); }
+.sent-file-dialog { position: fixed; }
+.sent-file-dialog img { display: block; width: min(88vw, 1200px); max-height: 80vh; margin-top: 28px; object-fit: contain; }
+.sent-file-close { position: absolute; top: 4px; right: 4px; }
+.attachment-chip .attachment-preview { display: block; padding: 0; cursor: zoom-in; }
+.attachment-chip .attachment-preview > img { display: block; }
+.attachment-chip .sent-file-dialog img { width: min(88vw, 1200px); height: auto; object-fit: contain; }

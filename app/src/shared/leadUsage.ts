@@ -1,0 +1,28 @@
+import type { Provider, Usage } from '../main/adapters/types'
+import { usageWindowKind } from './usageWindows'
+
+export type LeadUsageTarget = { id: string; name: string; provider: Provider }
+export type LeadUsageNotice = {
+  accountId: string
+  windows: Usage['windows']
+  muteUntil: number
+  target?: LeadUsageTarget
+  busy: boolean
+}
+export type LeadUsageChoice = { action: 'keep' | 'mute' | 'switch'; notice: LeadUsageNotice }
+export type ComposerSendResult = { id: string; sent: boolean; notice?: LeadUsageNotice; account?: LeadUsageTarget }
+
+
+export function liveUsageWindows(usage: Usage | null, now: number): Usage['windows'] {
+  return (usage?.windows ?? []).filter(w => Number.isFinite(w.percent) &&
+    (w.resetsAt ? w.resetsAt * 1000 > now : now - usage!.checkedAt < 60000))
+}
+
+export function leadLimitWindows(windows: Usage['windows']): Usage['windows'] {
+  return windows.flatMap(w => {
+    const kind = usageWindowKind(w)
+    return kind ? [{ ...w, label: kind === 'five_hour' ? '5시간' : '7일' }] : []
+  })
+}
+
+export const LEAD_USAGE_THRESHOLD = 80

@@ -1,0 +1,15 @@
+.app.basic { position: relative; }
+.app.basic .chat-head { flex: none; }
+.mini-composer { flex: none; display: flow-root; min-width: 0; z-index: 2; }
+.mini-composer .composer textarea { max-height: 9.5em; }
+.mini-composer .error-text { margin: 4px 12px; }
+.mini-resume { display: flex; align-items: center; gap: 5px; padding: 3px 12px 0; }
+.mini-fold { margin-inline-start: auto; }
+.mini-permission {
+  flex: none;
+  max-height: 60%;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+.mini-permission .permission-modal { width: 100%; max-height: none; box-shadow: none; animation: none; }
+.mini-permission pre { max-height: 240px; }

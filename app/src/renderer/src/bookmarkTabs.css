@@ -1,0 +1,95 @@
+/* 고급 모드 책갈피 공통 모양(가운데·왼쪽·오른쪽).
+   선택된 책갈피에만 그라데이션을 넣는다: 윗부분은 조금 밝고(--tab-lit) 아래는 화면색(--bg)으로 이어진다. 줄 배경은 한 가지 색이다. 아래 양쪽 끝은 바깥으로 휘는 곡선으로 화면에 붙는다. */
+.app.advanced {
+  --tab-lit: color-mix(in srgb, var(--bg-hover) 92%, var(--fg));
+  --tab-end: var(--bg);
+  --tab-curve: 8px;
+}
+
+.app.app.advanced :is(
+  .workspace-kind[data-active="true"],
+  .workspace-tab.active,
+  .sidebar-tabs > button[aria-selected="true"],
+  .center-tabs > button.on,
+  .worker-tabs > [role="tab"][aria-selected="true"],
+  .worker-tab:has(> [aria-selected="true"])
+) {
+  position: relative;
+  border: 1px solid var(--border);
+  border-bottom-color: var(--tab-end);
+  border-radius: 8px 8px 0 0;
+  background: linear-gradient(var(--tab-lit), var(--tab-end));
+  color: var(--fg);
+  box-shadow: none;
+}
+/* 곡선까지 이웃 책갈피 위에 그린다. */
+.app.advanced :is(
+  .workspace-kind[data-active="true"],
+  .worker-tabs > [role="tab"][aria-selected="true"],
+  .worker-tab:has(> [aria-selected="true"])
+) { z-index: 1; }
+
+/* 나눈 화면에서 선택된 칸: 책갈피 윗선만 강조한다(윗줄은 나란히 보기, 파일 책갈피는 한 종류 안의 분할) */
+.app.app.advanced .workspace-kind[data-active="true"][data-beside="true"],
+.app.app.advanced .workspace-pane-body .workspace-split .workspace-group.focused .workspace-tab.active { border-top-color: var(--accent); }
+.app.app.advanced .worker-tab > [role="tab"][aria-selected="true"] { background: transparent; border: 0; }
+
+.app.advanced :is(
+  .workspace-kind[data-active="true"],
+  .workspace-tab.active,
+  .sidebar-tabs > button[aria-selected="true"],
+  .center-tabs > button.on,
+  .worker-tabs > [role="tab"][aria-selected="true"],
+  .worker-tab:has(> [aria-selected="true"])
+)::after {
+  position: absolute;
+  z-index: 1;
+  inset: auto calc(-1 * var(--tab-curve)) -1px;
+  height: var(--tab-curve);
+  background:
+    radial-gradient(circle at 0 0, transparent 6.6px, var(--border) 7.2px 7.6px, var(--tab-end) 8.2px) left / var(--tab-curve) 100% no-repeat,
+    radial-gradient(circle at 100% 0, transparent 6.6px, var(--border) 7.2px 7.6px, var(--tab-end) 8.2px) right / var(--tab-curve) 100% no-repeat;
+  content: "";
+  pointer-events: none;
+}
+
+/* 둘째 줄과 화면 */
+.app.advanced .workspace-pane-body .workspace-strip { background: var(--bg); }
+.app.advanced .sidebar-view { background: var(--bg); }
+.app.advanced .chat-head { border-bottom: 0; }
+.app.advanced .worker-transcript-head { background: var(--bg); }
+
+/* 곡선이 잘리지 않을 자리 */
+.app.advanced :is(.workspace-group-strip, .workspace-kinds) { padding-inline: 0 8px; }
+.app.advanced :is(.workspace-file-tabs, .workspace-kind-tabs) { padding-inline: 8px; }
+.app.advanced .sidebar-head { padding-inline: 9px 5px; }
+
+/* 좁은 칸: 책갈피가 화면에 바로 붙도록 버튼을 윗줄로 올린다 */
+@container (max-width: 420px) {
+  .app.app.advanced .workspace-group-strip { padding-block-end: 0; }
+  .app.advanced .workspace-group-strip .scroll-tabs { order: 1; }
+  .app.advanced .workspace-group-strip .workspace-file-diff { margin-inline-start: 8px; }
+}
+
+/* ×와 고정 안 된 📌은 선택된 책갈피와 마우스를 올린 책갈피에만 보인다(자리는 유지). 저장 안 한 파일은 × 자리에 ●. VS Code와 같다.
+   브라우저 탭은 Chrome처럼 모든 탭에 ×를 보인다 */
+.app.advanced :is(.workspace-tab, .worker-tab) > .workspace-tab-close {
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  padding: 2px;
+  color: inherit;
+  font-size: inherit;
+}
+.app.advanced .workspace-tab-close > span { grid-area: 1 / 1; }
+.app.advanced .workspace-tab-close:not([data-dirty]) > .dirty-mark { display: none; }
+.app.advanced :is(.workspace-tab:not([data-kind="browser"]), .worker-tab):not(.active, :hover, :focus-within, :has(> [aria-selected="true"])) :is(
+  .workspace-tab-close:not([data-dirty]), .workspace-pin:not(.pinned), .worker-tab-pin[aria-pressed="false"]
+) { opacity: 0; }
+.app.advanced .workspace-tab-close[data-dirty] > .close-mark { visibility: hidden; }
+.app.advanced .workspace-tab:hover > .workspace-tab-close[data-dirty] > .close-mark,
+.app.advanced .workspace-tab-close[data-dirty]:focus-visible > .close-mark { visibility: visible; }
+.app.advanced .workspace-tab:hover > .workspace-tab-close[data-dirty] > .dirty-mark,
+.app.advanced .workspace-tab-close[data-dirty]:focus-visible > .dirty-mark { visibility: hidden; }
+.center-tabs > button[role="tab"] { cursor: default; }
+

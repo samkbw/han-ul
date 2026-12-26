@@ -1,0 +1,24 @@
+/* 스크롤바 자리를 늘 비워 둔다: 생겼다 사라지면 폭(칸 수)이 바뀌어 다시 그리기가 반복된다(2026-12-08 확인) */
+.claude-mods { display: flex; flex-direction: column; margin: 0 16px; font-size: 13px; flex: 0 1 auto; min-height: 0; max-height: 50vh; overflow-y: auto; scrollbar-gutter: stable; }
+/* 공식 확장(.abovePrompt_*)과 같게: MOD마다 높이 제한 없이 내용대로, 바깥만 50vh */
+.claude-mods > * { flex-shrink: 0; }
+.claude-mod-pane { padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.claude-mod-drawing { overflow-wrap: anywhere; }
+.claude-mod-drawing pre { white-space: pre-wrap; }
+.claude-mod-drawing img { max-width: 100%; }
+.claude-mod-status { margin: 4px 0; color: var(--muted); }
+.claude-mod-toasts { position: absolute; bottom: 140px; right: 24px; z-index: 50; pointer-events: none; }
+.claude-mod-toast { padding: 10px 16px; margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); box-shadow: var(--shadow); }
+.plugins-panel .account-card { padding: 12px; border-bottom: 1px solid var(--border); }
+
+.claude-mod-drawing { font-family: var(--mono); line-height: 1.5; }
+
+/* 공식 확장과 같게: 넓은 대화창에서 패널을 오른쪽 칸에 붙인다(기본 clamp(240px,30%,420px), 끌어서 200px~70%) */
+.chat { --dock-w: clamp(240px, 30%, 420px); }
+.chat:has(> .claude-mod-dock section) { padding-right: min(var(--dock-w), 70%); }
+.claude-mod-dock { position: absolute; top: 0; right: 0; bottom: 0; width: min(var(--dock-w), 70%); display: flex; flex-direction: column; border-left: 1px solid var(--border); background: var(--bg); z-index: 5; }
+.claude-mod-dock:not(:has(section)) { display: none; }
+.claude-mod-dock > nav { margin: 8px 12px 0; }
+.claude-mod-dock-handle { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; }
+.claude-mod-pane.docked { flex: 1; min-height: 0; margin: 8px 12px 12px; display: flex; flex-direction: column; }
+.claude-mod-drawing.docked { flex: 1; overflow: auto; scrollbar-gutter: stable; }

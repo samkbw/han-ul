@@ -1,0 +1,60 @@
+.modal.update-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(460px, calc(100vw - 24px));
+  color: var(--fg);
+}
+.update-dialog::backdrop { background: var(--overlay); }
+.update-window {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  overflow: auto;
+}
+.update-window h2 {
+  margin: 0 0 4px;
+  font-size: 19px;
+}
+.update-window p { margin: 0; line-height: 1.6; }
+.update-release-notes { max-height: 55vh; overflow: auto; width: 100%; overflow-wrap: anywhere; }
+.update-versions { color: var(--muted); }
+.update-window .update-error {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--error);
+}
+.update-progress { width: 100%; }
+.update-progress progress { width: 100%; accent-color: var(--accent); }
+.update-window > div[role="status"] { align-self: stretch; }
+.update-release {
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  text-decoration: underline;
+  padding: 0;
+  cursor: pointer;
+}
+.update-actions {
+  margin-top: auto;
+  align-self: stretch;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.update-actions button { padding: 7px 14px; }
+.update-actions .update-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.update-menu-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--accent);
+}

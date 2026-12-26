@@ -1,0 +1,17 @@
+{
+  "assistedInstaller.nsh": "Use vendored includes and share installer/uninstaller page definitions in one compilation.",
+  "include/allowOnlyOneInstallerInstance.nsh": "Use vendored includes and share variables in one compilation.",
+  "include/extractAppPackage.nsh": "Abort file-only staging on extraction failure.",
+  "include/installer.nsh": "Use vendored includes, write the uninstaller and support file-only staging.",
+  "installer.nsi": "Compile installer and uninstaller together, support file-only staging and the staged replacement mode.",
+  "installSection.nsh": "Use vendored includes and bypass normal registration in stage mode.",
+  "multiUser.nsh": "Use the vendored UAC include.",
+  "multiUserUi.nsh": "Share variables and initialize both installer and uninstaller pages; put current user first and add Korean scope descriptions.",
+  "oneClick.nsh": "Share uninstaller page definitions in one compilation.",
+  "portable.nsi": "Use vendored includes.",
+  "installScopeMessages.nsh": "Add Korean installer-only scope strings without changing generated upstream translations.",
+  "LICENSE": "Preserve the upstream MIT license.",
+  "SOURCE.md": "Document upstream origin and local modifications.",
+  "upstream-sha256.json": "Record the original template version and SHA-256 fingerprints.",
+  "local-changes.json": "Declare local template differences and their reasons."
+}

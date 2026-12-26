@@ -1,0 +1,226 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { isDefaultHome } from './loginInfo'
+import type { LoginInfo, ProviderStatus } from '../../shared/ipc-types'
+import path from 'node:path'
+import type { Account, Adapter, Provider, Usage } from '../adapters/types'
+import { claudeUsageResetAt } from '../adapters/claude'
+import { defaultAccount } from '../conversation'
+import { normalizeModels } from '../conversation/handoff'
+import { log, logOp, logOpSync } from '../log'
+import type { DB } from '../store/db'
+import { events } from '../events'
+import { addedAccountAlias, assertAliasFree, cleanAlias } from './alias'
+
+const USAGE_MAX_AGE_MS = 60_000
+const USAGE_WAIT_MS = 1_500
+
+export class Accounts {
+  private cache = new Map<string, Usage>()
+  private usageReads = new Map<string, Promise<Usage | null>>()
+  private infos = new Map<string, Promise<LoginInfo>>()
+  /** 로그인 상태(공식 상태 명령). 로그인·연결 끊기·지우기·"다시 확인" 때만 다시 읽는다 */
+  private statuses = new Map<string, Promise<'ok' | 'logged_out'>>()
+  private loginStatus(account: Account): Promise<'ok' | 'logged_out'> {
+    let status = this.statuses.get(account.id)
+    if (!status) {
+      status = this.adapters[account.provider].loginStatus(account)
+      this.statuses.set(account.id, status)
+      status.catch(() => this.statuses.delete(account.id))
+      log.info('accounts', `login status ${account.id} read`)
+    }
+    return status
+  }
+  private forgetLogin(id: string): void { this.infos.delete(id); this.statuses.delete(id) }
+  /** 기본 계정 연결 끊기·계정 지우기 확인 창. true면 진행 */
+  confirm: (message: string, action: string) => Promise<boolean> = async () => false
+  /** 이 계정의 열린 세션(리드·맡은 일)을 멈추고 닫는다 */
+  closeSessions: (accountId: string) => Promise<void> = async () => undefined
+  /** 계정을 지운 뒤(명령 목록 등 기억 지우기) */
+  onRemoved: (accountId: string) => void = () => undefined
+  constructor(private db: DB, private userData: string, private adapters: Record<Provider, Adapter>) {}
+  get(id: string): Account & { workerModel: string; workerEffort: string; teamExcluded: boolean } {
+    const row = this.db.prepare('SELECT id, provider, name, home, worker_model AS workerModel, worker_effort AS workerEffort, team_excluded AS teamExcluded FROM accounts WHERE id=?').get(id) as (Account & { workerModel: string; workerEffort: string; teamExcluded: number }) | undefined
+    if (!row) throw new Error('계정을 찾을 수 없습니다.')
+    return { ...row, teamExcluded: row.teamExcluded === 1 }
+  }
+  /** 팀원에서 제외: 로그인은 그대로 두고 일을 맡기지 않는다(리드로는 쓸 수 있다). 앱 전체 설정 */
+  setTeamExcluded(id: string, excluded: boolean): void {
+    logOpSync('accounts', `team excluded ${id}=${excluded}`, () => {
+      if (typeof excluded !== 'boolean') throw new Error('팀원 제외 값을 확인해 주세요.')
+      this.get(id)
+      this.db.prepare('UPDATE accounts SET team_excluded=? WHERE id=?').run(excluded ? 1 : 0, id)
+      events.emit('account.changed', { accountId: id })
+    })
+  }
+  teamExcludedIds(): Set<string> {
+    const rows = this.db.prepare('SELECT id FROM accounts WHERE team_excluded=1').all() as { id: string }[]
+    return new Set(rows.map(row => row.id))
+  }
+  rememberUsage(id: string, usage: Usage) {
+    const known = this.cache.get(id)
+    if (usage.windows.length && (!known || usage.checkedAt >= known.checkedAt)) this.cache.set(id, usage)
+  }
+  private forgetUsage(id: string): void { this.cache.delete(id); this.usageReads.delete(id) }
+  /** 기억해 둔 사용량(새로 읽지 않음) */
+  knownUsage(id: string): Usage | null { return this.cache.get(id) ?? null }
+  cachedUsage() {
+    return [...this.cache].map(([id, usage]) => ({ account: this.get(id), usage }))
+  }
+  async list(known: ProviderStatus[] = []) {
+    for (const provider of ['claude', 'codex'] as const) defaultAccount(this.db, provider)
+    const rows = this.db.prepare('SELECT id FROM accounts').all() as { id: string }[]
+    const list = await Promise.all(rows.map(async ({ id }) => {
+      const account = this.get(id), adapter = this.adapters[account.provider]
+      const status = isDefaultHome(account) ? known.find(s => s.provider === account.provider) : undefined
+      if (status) return { account, isDefault: true, installed: status.installed, version: status.version, login: status.login }
+      const installed = await adapter.checkInstalled()
+      return { account, isDefault: isDefaultHome(account), ...installed, login: installed.installed ? await this.loginStatus(account) : 'logged_out' as const }
+    }))
+    // 기본 계정 먼저, 그다음 추가한 순서(rows는 rowid 순)
+    return [...list.filter(r => r.isDefault), ...list.filter(r => !r.isDefault)]
+  }
+  /** 추가 계정. 별칭을 안 주면 'Claude 추가 계정'(쓰는 중이면 번호)으로 만든다 */
+  async add(provider: Provider, alias?: string) {
+    if (!['claude', 'codex'].includes(provider)) throw new Error('AI를 골라 주세요.')
+    const name = alias === undefined ? addedAccountAlias(this.db, provider) : cleanAlias(alias)
+    return logOp('accounts', `add ${provider}`, () => {
+      assertAliasFree(this.db, name)
+      const id = randomUUID(), home = path.join(this.userData, 'accounts', id)
+      mkdirSync(home, { recursive: true })
+      this.db.prepare('INSERT INTO accounts(id,provider,name,home) VALUES(?,?,?,?)').run(id, provider, name, home)
+      events.emit('account.changed', { accountId: id })
+      return this.get(id)
+    })
+  }
+  /** 계정 별칭 바꾸기(기본·추가 계정 모두). 앞뒤 공백·대소문자 무시 중복은 막는다 */
+  async rename(id: string, alias: string): Promise<Account & { workerModel: string; workerEffort: string; teamExcluded: boolean }> {
+    const name = cleanAlias(alias)
+    return logOp('accounts', `rename ${id}`, () => {
+      this.get(id)
+      assertAliasFree(this.db, name, id)
+      this.db.prepare('UPDATE accounts SET name=? WHERE id=?').run(name, id)
+      events.emit('account.changed', { accountId: id })
+      return this.get(id)
+    })
+  }
+  async login(id: string) {
+    const account = this.get(id)
+    return logOp('accounts', `login ${id}`, async () => {
+      await this.adapters[account.provider].login(account)
+      this.forgetLogin(id)
+      return this.loginStatus(account)
+    })
+  }
+  /** 진행 중인 로그인 취소(공식 취소가 있는 AI만, 없으면 false) */
+  async cancelLogin(id: string): Promise<boolean> {
+    const account = this.get(id)
+    return this.adapters[account.provider].cancelLogin?.(account) ?? false
+  }
+  /** 공식 상태 명령의 로그인 정보. 기억해 두고 refresh·로그인·연결 끊기 때 다시 읽는다 */
+  async loginInfo(id: string, refresh = false): Promise<LoginInfo> {
+    const account = this.get(id), adapter = this.adapters[account.provider]
+    if (refresh) this.forgetLogin(id)
+    let info = this.infos.get(id)
+    if (!info) {
+      info = logOp('accounts', `login info ${id}`, async () => {
+        if (!(await adapter.checkInstalled()).installed) return { loggedIn: false, note: '공식 도구가 설치되지 않았습니다.', checkedAt: Date.now() }
+        return adapter.loginInfo ? adapter.loginInfo(account) : { loggedIn: (await adapter.loginStatus(account)) === 'ok', checkedAt: Date.now() }
+      })
+      this.infos.set(id, info)
+      info.catch(() => this.infos.delete(id))
+    }
+    return info
+  }
+  /** 연결 끊기: 기본 계정은 PC 전체 로그아웃이라 확인을 받는다. 세션을 먼저 닫고 공식 logout을 실행한다 */
+  async logout(id: string, confirmed = false): Promise<boolean> {
+    const account = this.get(id), adapter = this.adapters[account.provider]
+    if (!adapter.logout) throw new Error('이 AI는 연결 끊기를 지원하지 않습니다.')
+    const name = account.provider === 'claude' ? 'Claude' : 'Codex'
+    if (isDefaultHome(account) && !confirmed && !(await this.confirm(`이 PC의 ${name} 로그인이 끊깁니다. VS Code·터미널 등 다른 곳에서도 로그아웃됩니다. 계속할까요?`, '연결 끊기'))) {
+      log.info('accounts', `logout ${id} cancelled`); return false
+    }
+    await logOp('accounts', `logout ${id}`, async () => {
+      await this.closeSessions(id)
+      await adapter.logout!(account)
+    }).finally(() => { this.forgetLogin(id); this.forgetUsage(id); events.emit('account.changed', { accountId: id }) })
+    return true
+  }
+  /** 계정 지우기(추가 계정만): 확인 → 세션 닫기 → 연결 끊기 → 목록에서 뺌. 대화 기록은 남는다(총괄은 '지워진 계정') */
+  async remove(id: string): Promise<boolean> {
+    const account = this.get(id)
+    if (isDefaultHome(account)) throw new Error('기본 계정은 지울 수 없습니다. 연결 끊기만 할 수 있습니다.')
+    if (!(await this.confirm(`'${account.name}'을(를) 지울까요? 연결을 끊고 목록에서 뺍니다. 이 계정을 쓴 대화 기록은 남습니다.`, '계정 지우기'))) {
+      log.info('accounts', `remove ${id} cancelled`); return false
+    }
+    await logOp('accounts', `remove ${id}`, async () => {
+      await this.closeSessions(id)
+      // 로그인한 적 없으면 logout이 실패할 수 있다: 목록에서 빼는 것은 계속한다
+      await this.adapters[account.provider].logout?.(account).catch(e => log.warn('accounts', `remove ${id} logout: ${String(e)}`))
+      this.db.prepare('DELETE FROM accounts WHERE id=?').run(id)
+      this.forgetLogin(id); this.forgetUsage(id); this.onRemoved(id)
+      // 앱이 만든 계정 폴더(userData/accounts/<id>)만 지운다. 그 밖(~/.claude 등)은 절대 지우지 않는다
+      const owned = path.resolve(this.userData, 'accounts', id)
+      if (path.resolve(account.home).toLowerCase() === owned.toLowerCase()) await rm(owned, { recursive: true, force: true })
+      else log.info('accounts', `remove ${id}: home kept ${account.home}`)
+      events.emit('account.changed', { accountId: id })
+    })
+    return true
+  }
+  async models(id: string): Promise<string[]> {
+    const account = this.get(id)
+    return normalizeModels(await this.adapters[account.provider].listModels(account))
+  }
+  async workerModel(id: string, model: string): Promise<void> {
+    if (!(await this.models(id)).includes(model)) throw new Error('이 계정에서 쓸 수 없는 모델입니다.')
+    this.db.prepare('UPDATE accounts SET worker_model=? WHERE id=?').run(model, id)
+    events.emit('account.changed', { accountId: id })
+  }
+  async workerEffort(id: string, effort: string): Promise<void> {
+    const account = this.get(id)
+    if (!(await this.adapters[account.provider].listEfforts?.(account) ?? ['default']).includes(effort)) throw new Error('이 계정에서 지원하지 않는 생각 깊이입니다.')
+    this.db.prepare('UPDATE accounts SET worker_effort=? WHERE id=?').run(effort, id)
+    events.emit('account.changed', { accountId: id })
+  }
+  /** 기억값은 바로 쓰고, 새 값이 필요한 호출만 진행 중인 조회를 끝까지 기다린다. */
+  async usage(id: string, { fresh = false } = {}): Promise<Usage | null> {
+    const known = this.knownUsage(id)
+    const now = Date.now()
+    let account: Account | undefined
+    if (!fresh && known && now - known.checkedAt < USAGE_MAX_AGE_MS) {
+      const resetsAt = claudeUsageResetAt(known)
+      if (resetsAt === undefined || resetsAt * 1000 > now) return known
+      account = this.get(id)
+      if (account.provider !== 'claude') return known
+    }
+    let read = this.usageReads.get(id)
+    if (!read) {
+      const current = account ?? this.get(id)
+      const pending: Promise<Usage | null> = logOp('accounts', `usage ${id}`, async () => {
+        const usage = await this.adapters[current.provider].readUsage(current)
+        if (!usage.windows.length) throw new Error('사용량을 읽지 못했습니다.')
+        return usage
+      }).then(usage => {
+        if (this.usageReads.get(id) !== pending) return null
+        this.rememberUsage(id, usage)
+        return this.knownUsage(id)
+      }, () => null).finally(() => {
+        if (this.usageReads.get(id) === pending) this.usageReads.delete(id)
+      })
+      this.usageReads.set(id, pending)
+      read = pending
+    }
+    if (fresh) return read
+    if (known) return known
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>(resolve => {
+      timer = setTimeout(() => {
+        log.warn('accounts', `usage ${id} not ready in ${USAGE_WAIT_MS}ms, deciding without it`)
+        resolve(null)
+      }, USAGE_WAIT_MS)
+    })
+    try { return await Promise.race([read, timeout]) ?? this.knownUsage(id) }
+    finally { clearTimeout(timer) }
+  }
+}

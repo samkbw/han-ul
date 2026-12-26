@@ -1,0 +1,28 @@
+// 대화창 팀 줄·AI 팀 목록에 보이는 글. 문구를 바꿀 때는 여기만 고친다.
+export const TEAM_LABELS = {
+  connected: (count: number | null) => `팀 : ${count ?? '…'} AI`,
+  solo: '단독',
+  soloReason: (reasons: string[]) => `단독 사용: ${reasons.map(reason => reason.replace(/ 사용량 모름$/, ' 알 수 없음')).join(', ')}`,
+  keepTeam: (percent?: number) => `팀원 사용량 ${percent ?? '…'}% 넘어도 계속 맡기기`,
+  keepTeamTitle: (percent?: number) => `팀원 사용량이 ${percent ?? '…'}%를 넘어도 이 대화에서는 계속 일을 맡깁니다. 사용량이 초기화되면 자동으로 꺼집니다.`,
+  teamExcluded: '팀원 제외',
+  /** 직접 제외와 자동 제외(자동 단독 전환 이유)를 함께 보여 준다. 둘 다 아니면 undefined */
+  excludedState: (direct: boolean | undefined, auto: string | undefined) => direct ? '제외됨 (직접)' : auto ? `제외됨 (자동: ${auto})` : undefined,
+  lead: (alias: string) => `리드 : ${alias}`,
+  noLead: '리드 없음',
+  leadBadge: '리드',
+  showTeam: 'AI 팀 보기',
+  teamDialog: 'AI 팀',
+  changeLead: '리드 변경',
+  makeLead: '이 계정으로 리드 변경',
+  checking: '확인 중…',
+  usageLoading: '사용량 확인 중…',
+  usageUnknown: '알 수 없음',
+  noAccounts: '연결된 계정이 없습니다. 설정 › 계정에서 로그인해 주세요.',
+  noEmail: '알 수 없음',
+  resetUnknown: '알 수 없음',
+  resetPassed: '초기화 시각 지남',
+  resetIn: (left: string) => `${left} 뒤 초기화`,
+  resetAt: (when: string) => `초기화 ${when}`,
+  readError: (message: string) => `AI 팀을 읽지 못했습니다: ${message}`,
+} as const

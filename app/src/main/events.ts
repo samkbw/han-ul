@@ -1,0 +1,30 @@
+import { EventEmitter } from 'node:events'
+import { log } from './log'
+import type { PermissionRequest } from './adapters/types'
+
+export interface AppEvents {
+  'task.started': { conversationId: string; taskId: string }
+  'task.finished': { conversationId: string; taskId: string; status: string; title?: string; provider?: string; question?: string }
+  'account.changed': { accountId: string }
+  'rules.changed': { scope: 'global' | 'project' }
+  'sessions.cleaned': { sessionIds: string[] }
+  'conversation.created': { conversationId: string }
+  'turn.started': { conversationId: string }
+  'turn.finished': { conversationId: string; status: 'done' | 'error' | 'cancelled' }
+  'model.changed': { conversationId: string; model: string; deferred: boolean }
+  'lead.changed': { conversationId: string; from: string | null; to: string; autoSummary: boolean }
+  'tool.used': { conversationId: string; name: string; phase: 'start' | 'end' }
+  'permission.requested': PermissionRequest & { conversationId?: string; tabScoped?: true }
+  'permission.answered': { id: string; answer: 'allow' | 'deny'; reason: string }
+}
+const emitter = new EventEmitter()
+export const events = {
+  emit<K extends keyof AppEvents>(name: K, value: AppEvents[K]): void {
+    log.debug('events', `${name} ${JSON.stringify(value)}`)
+    emitter.emit(name, value)
+  },
+  on<K extends keyof AppEvents>(name: K, listener: (value: AppEvents[K]) => void): () => void {
+    emitter.on(name, listener)
+    return () => { emitter.off(name, listener) }
+  }
+}

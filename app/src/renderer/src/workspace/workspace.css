@@ -1,0 +1,142 @@
+.center-editor > .workspace { flex:1; width:0; }
+.workspace { display:flex; flex-direction:column; overflow:hidden; }.workspace>.workspace-split,.workspace>.workspace-group { flex:1; }
+.workspace,.workspace-stage,.workspace-child,.workspace-group,.workspace-content { min-width:0; min-height:0; height:100%; }
+.workspace-group { position:relative; container-type:inline-size; display:flex; flex-direction:column; overflow:hidden; }
+.workspace-strip { display:flex; flex-shrink:0; min-height:35px; background:var(--bg-soft); border-bottom:1px solid var(--border); overflow-x:auto; }
+.workspace-tab { display:flex; align-items:center; gap:6px; padding:5px 8px; border-right:1px solid var(--border); cursor:default; white-space:nowrap; transition:background var(--fast) var(--ease); }
+.workspace-tab.active { background:var(--bg); box-shadow:inset 0 -2px var(--accent); }
+.workspace-tab:hover { background:var(--bg-hover); }
+.workspace-tab .preview { font-style:italic; }
+.workspace-tab button { border:0; background:transparent; padding:2px; color:inherit; }
+.workspace-pin { opacity:.45; }.workspace-pin.pinned,.workspace-pin:hover { opacity:1; }
+.workspace-content { flex:1; overflow:hidden; position:relative; }.workspace-content .editor-area { height:100%; }
+.workspace-menu { width:min(270px, calc(100vw - 16px)); gap:2px; padding:6px; border-radius:var(--radius-lg); }
+:is(.workspace-menu, .follow-menu) button { display:flex; align-items:center; gap:8px; padding:6px 8px; background:transparent; white-space:nowrap; cursor:default; }
+:is(.workspace-menu, .follow-menu) button:not(:disabled):hover { background:var(--bg-hover); }
+.workspace-menu kbd { margin-left:auto; font:inherit; font-size:11px; color:var(--muted); }
+:is(.workspace-menu, .follow-menu) [aria-checked="true"] { background:var(--accent-soft); }
+.workspace-file-tabs { display:flex; flex:1; min-width:0; overflow:auto hidden; scrollbar-width:none; gap:2px; }
+.workspace-tools { display:flex; flex:none; align-self:center; align-items:center; gap:2px; }
+.workspace-tools .icon-btn, .workspace-kinds .workspace-menu-trigger { width:27px; height:27px; padding:0; }
+.workspace-strip { position:relative; }.workspace-split { display:flex; height:100%; min-height:0; min-width:0; }.workspace-split.column { flex-direction:column; }.workspace-child { overflow:hidden; }
+.workspace-handle { flex:0 0 auto; display:grid; place-items:center; background:var(--bg-side); touch-action:none; transition:background var(--fast) var(--ease); }
+.workspace-handle:hover, .workspace-handle.dragging, .workspace-handle:focus-visible { background:var(--accent-soft); }
+.workspace-handle.row { cursor:col-resize; border-inline:1px solid var(--border); }
+.workspace-handle.column { cursor:row-resize; border-block:1px solid var(--border); }
+.workspace-handle::after { width:2px; height:22px; border-radius:3px; background:var(--muted); content:""; }
+.workspace-handle.column::after { width:22px; height:2px; }
+
+/* webview의 레이아웃을 유지하고, visibility를 재정의하는 편집기까지 한 레이어로 숨긴다. */
+.workspace-keep { position:absolute; inset:0; display:flex; flex-direction:column; }
+.workspace-keep.hidden { visibility:hidden; opacity:0; pointer-events:none; }
+.workspace-stage { position:relative; flex:1; }
+.workspace-keep > .workspace-split, .workspace-keep > .workspace-group { flex:1; }
+.workspace-new-tab { flex:none; align-self:center; margin:0 4px; }
+
+.workspace-kinds { overflow:hidden; z-index:1; }
+.scroll-tabs { display:flex; flex:1; min-width:0; align-self:flex-end; align-items:flex-end; }
+.scroll-tabs-more { flex:none; align-self:center; width:27px; height:27px; padding:0; }
+.workspace-kind-tabs { display:flex; flex:1; min-width:0; overflow:auto hidden; scrollbar-width:none; gap:2px; }
+.workspace-pane-body { display:flex; flex:1; min-width:0; min-height:0; }
+.workspace-pane-body > * { flex:1; }
+.workspace-kinds > .workspace-menu-trigger { flex:none; align-self:center; }
+.workspace-kinds > button:not(.workspace-menu-trigger) { border:0; border-right:1px solid var(--border); border-radius:0; background:transparent; padding:7px 12px; }
+
+
+.app.advanced .workspace-strip {
+  min-height: var(--head-h);
+  align-items: flex-end;
+  gap: 2px;
+  padding-inline: 8px;
+  scrollbar-width: thin;
+  background: var(--bg-side);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--border);
+}
+.app.advanced :is(.workspace-tab, .workspace-kind, .worker-tab, .worker-tabs > [role="tab"]) {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 13px;
+  border: 1px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: var(--muted);
+}
+.app.advanced .workspace-tab.active,
+.app.advanced .workspace-kind[data-active="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+  box-shadow: none;
+}
+.app.advanced .workspace-kinds .terminal-toggle {
+  display:flex; align-items:center; align-self:center; gap:5px; margin-left:auto;
+  padding:4px 8px; border:1px solid transparent; border-radius:var(--radius-sm); color:var(--muted); font-size:12px;
+}
+.app.advanced .workspace-kinds .terminal-toggle:not(:disabled):hover { background:var(--bg-hover); border-color:var(--border); }
+.app.advanced .workspace-kinds .terminal-toggle[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
+.app.advanced .workspace-kinds .follow-toggle { display:grid; place-items:center; align-self:center; border:1px solid transparent; border-radius:var(--radius-sm); padding:3px 8px; }
+.app.advanced .workspace-kinds .follow-toggle[aria-pressed="true"] { background:var(--accent-soft); }
+.workspace-follow-icon { flex:none; color:var(--muted); }
+.workspace-follow-icon[data-enabled="true"] { color:var(--accent); }
+.workspace-file-diff { align-self:center; flex:none; }
+.workspace-file-diff[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
+.file-markdown-preview { flex:1; min-height:0; overflow:auto; padding:12px 18px; }
+.file-markdown-preview img { max-width:100%; height:auto; }
+.follow-inline-diff .git-diff-path { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.diff-editor-frame { position:absolute; inset:0; }
+.diff-editor-frame > div { width:100%; height:100%; }
+.follow-diff-status { min-width:0; overflow:auto; }
+
+/* 탭·파일 끌어 분할: 놓을 자리 미리보기 */
+.workspace-drop-layer { position:absolute; inset:0; z-index:5; }
+.workspace-outer-drop { z-index:7; }
+.workspace-drop-preview { position:absolute; z-index:8; pointer-events:none; border:2px solid var(--accent); background:color-mix(in srgb, var(--accent) 24%, transparent); display:grid; place-items:center; }
+.workspace-drop-preview > span { padding:3px 7px; border-radius:var(--radius-sm); background:var(--bg); color:var(--fg); }
+.workspace-drop-preview.insertion { border:0; background:var(--accent); }
+.workspace-pane { position:relative; display:flex; flex-direction:column; }
+.workspace-pane[data-replaced="true"]::after { content:""; position:absolute; inset:0; z-index:7; pointer-events:none; border:2px dashed var(--accent); }
+.app.advanced .workspace-kind[data-replaced="true"] { outline:1px dashed var(--accent); outline-offset:-2px; }
+.workspace-kind > [role="tab"], .workspace-tab { user-select:none; }
+.follow-diff-head { display:flex; align-items:center; gap:8px; min-width:0; }
+.follow-diff-head .git-diff-path { flex:1; min-width:0; }
+.follow-diff-head > button { flex:none; margin-right:8px; }
+
+.workspace-kind > button[role="tab"] { cursor:default; }
+.workspace [role="tab"][data-dragging="true"] { cursor:grabbing; }
+.app.advanced .workspace-kind[data-beside="true"] { border-top-color:var(--accent); }
+
+.app.advanced .workspace-kind { display:flex; align-items:center; gap:0; padding:0 4px; }
+:is(.workspace-kind, .activity-tab-actions) > button { background:transparent; border:0; color:inherit; padding:0 8px; height:100%; white-space:nowrap; }
+:is(.workspace-kind, .activity-tab-actions) > .workspace-kind-close { display:grid; place-items:center; padding:0 2px; height:24px; }
+.workspace-kind-close:not(:disabled):hover, .workspace-tools .icon-btn:hover { background:var(--bg-hover); }
+.activity-kind-icon { flex:none; color:var(--muted); pointer-events:none; }
+/* 하위 탭: [종류 아이콘 이름 ... 👁 ×], 👁·×는 탭 칸 오른쪽 끝 */
+.app.advanced .activity-kind-tab { gap:8px; max-width:100%; }
+.activity-kind-tab > [role="tab"] { flex:1; min-width:0; max-width:22ch; padding-inline:0; text-align:start; overflow:hidden; text-overflow:ellipsis; }
+.activity-tab-actions { display:flex; flex:none; margin-inline-start:auto; }
+.activity-tab-actions > .workspace-kind-close { width:24px; border-radius:var(--radius-sm); }
+.activity-tab-actions > .workspace-kind-close:not(:disabled):active { background:var(--accent-soft); }
+.workspace-follow-paused { display:flex; align-items:center; gap:6px; flex:none; }
+.workspace-menu { max-height: min(410px, calc(100vh - 16px)); overflow-y:auto; }
+
+@container (max-width: 420px) {
+  .app.advanced .workspace-group-strip { flex-wrap:wrap; align-items:center; padding-block-end:4px; }
+  .workspace-group-strip .scroll-tabs { flex-basis:100%; min-height:30px; }
+  .workspace-group-strip .workspace-tools { margin-inline-start:auto; }
+  .workspace-group-strip .workspace-tools .icon-btn { width:24px; }
+}
+
+.activity-browser-frame { width:100%; height:100%; object-fit:contain; object-position:top left; }
+.activity-panes { display:flex; flex:1; min-height:0; min-width:0; }
+.activity-pane { display:flex; flex:1 1 0; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+.activity-pane + .activity-pane { border-inline-start:1px solid var(--border); }
+.activity-work-list { margin-inline-start:auto; }
+.activity-file-bar { display:flex; align-items:center; flex-wrap:wrap; flex:none; gap:4px 8px; padding:4px 8px; border-bottom:1px solid var(--border); }
+.activity-file-bar > span { flex:1 1 6em; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.activity-file-bar > button { flex:none; }
+.activity-content { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; }
+.activity-content > * { flex:1; min-width:0; }
+.activity-content .preview-with-head > .preview-head { display:none; }

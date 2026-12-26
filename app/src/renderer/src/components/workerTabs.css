@@ -1,0 +1,97 @@
+.worker-tabs {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+.worker-tabs button { white-space: nowrap; }
+.worker-tabs [role="tab"] { cursor: default;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+.worker-tabs [aria-selected="true"] { border-color: var(--border-strong); background: var(--bg-active); }
+.worker-tab { cursor: default; display: flex; align-items: center; flex: 0 0 auto; }
+.worker-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.worker-tab[data-preview="true"] .worker-tab-title { font-style: italic; }
+.worker-tab .worker-tab-title { max-width: 12rem; }
+.worker-tab-pin, .worker-tab > .workspace-tab-close { padding: 4px 6px; border: 0; background: transparent; color: var(--muted); }
+.worker-tab-pin[aria-pressed="false"] { filter: grayscale(1); }
+.worker-tab-status[data-status="running"] { color: var(--accent); animation: worker-dot 1.1s ease-in-out infinite alternate; }
+.worker-tab-status[data-status="done"] { color: var(--cheongnok); }
+.worker-tab-status[data-status="error"] { color: var(--juhong); }
+@keyframes worker-dot { from { opacity: .35; } to { opacity: 1; } }
+:root[data-motion="reduce"] .worker-tab-status[data-status="running"] { animation: none; }
+
+.worker-transcript-head { flex: none; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.worker-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.worker-heading button { flex: none; }
+.worker-meta { margin-top: 4px; overflow-wrap: anywhere; }
+.worker-files { margin-top: 4px; }
+.worker-files ul { max-height: 8rem; overflow: auto; margin: 4px 0; overflow-wrap: anywhere; }
+.worker-readonly { padding: 8px 12px; border-top: 1px solid var(--border); }
+.worker-instruction { margin-bottom: 12px; }
+.worker-instruction .plain { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.worker-dispatch { position: relative; }
+.worker-dispatch:has(.worker-view-button) summary { padding-right: 5rem; }
+.worker-dispatch > .worker-view-button { position: absolute; top: 0; right: 0; }
+.dispatch-card > .worker-view-button { margin-left: 8px; }
+.worker-progress-list { flex-basis: 100%; list-style: none; padding: 0; margin: 4px 0; max-height: 10rem; overflow: auto; }
+.worker-progress-list button { text-align: left; }
+
+.app.advanced .worker-tabs {
+  min-height: var(--head-h);
+  align-items: flex-end;
+  gap: 2px;
+  padding: 6px 8px 0;
+  scrollbar-width: thin;
+  border-bottom: 0;
+  background: var(--bg-side);
+  box-shadow: inset 0 -1px var(--border);
+}
+.app.advanced .worker-view-bar {
+  display: flex;
+  flex: none;
+  min-width: 0;
+  min-height: var(--head-h);
+  background: var(--bg);
+  box-shadow: inset 0 -1px var(--border);
+}
+.app.advanced .worker-view-bar > .worker-tabs { flex: 0 1 auto; min-width: 0; background: none; box-shadow: none; }
+.worker-view-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 70%;
+  margin-inline-start: auto;
+  padding-inline-end: 4px;
+}
+.worker-view-controls:only-child { max-width: 100%; }
+.worker-view-team { min-width: 0; }
+.worker-view-team .team-strip:has(.team-combined) { max-width: 100%; vertical-align: middle; }
+.worker-view-controls .cli-info { flex: 0 1 auto; }
+.worker-view-controls .cli-info, .worker-view-transition { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app.advanced .worker-tab > [role="tab"] { height: 100%; padding: 0; border: 0; background: transparent; }
+.app.advanced .worker-tabs > [aria-selected="true"],
+.app.advanced .worker-tab:has(> [aria-selected="true"]) {
+  background: var(--bg);
+  color: var(--fg);
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+}
+.app.advanced .worker-tabs > [role="tab"]:hover,
+.app.advanced .worker-tab:hover { background: var(--bg-hover); }
+.app.advanced .worker-tab-pin { padding-block: 2px; font-size: 11px; }
+.app.advanced .worker-tab-status:has(.dots) { display: inline-flex; animation: none; }
+.app.advanced .worker-transcript-head { padding: 6px 12px; background: var(--bg-side); }
+.app.advanced .worker-transcript-head h3 { font-size: 13px; font-weight: 600; }

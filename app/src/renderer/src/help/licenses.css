@@ -1,0 +1,5 @@
+.licenses-modal { width: min(760px, 100%); }
+.license-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.licenses-modal details { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.licenses-modal summary { cursor: pointer; overflow-wrap: anywhere; }
+.license-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.5; max-height: 45vh; overflow: auto; }

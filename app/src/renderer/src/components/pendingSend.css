@@ -1,0 +1,9 @@
+.pending-send { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 2px 0; font-size: 12px; }
+.pending-send-label { color: var(--muted); white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.pending-send-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pending-send button { flex: none; padding: 2px 5px; font-size: 12px; white-space: nowrap; }
+.pending-send button:disabled { opacity: .5; cursor: default; }
+@container (max-width: 300px) {
+  .pending-send { gap: 3px; }
+  .pending-send button { padding-inline: 3px; }
+}

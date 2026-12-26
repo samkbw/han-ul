@@ -1,0 +1,12 @@
+.team-pop .team-keep {
+  padding: 6px;
+  white-space: nowrap;
+  min-width: max-content;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+}
+.team-pop .team-keep-attention {
+  color: var(--warn-fg);
+  background: var(--warn-soft);
+  font-weight: 600;
+}

@@ -1,0 +1,25 @@
+/* 브라우저 탭: 도구줄·주소창·빈 화면·오류 화면·개발자 도구 칸 */
+.browser-tab { display:flex; flex-direction:column; height:100%; min-height:0; }
+.browser-toolbar { display:flex; align-items:center; gap:2px; height:38px; padding:0 6px; border-bottom:1px solid var(--border); flex:none; }
+.browser-toolbar .icon-btn { width:28px; height:28px; }
+.browser-icon { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.browser-address { flex:1; min-width:60px; display:flex; align-items:center; gap:6px; height:28px; margin:0 4px; padding:0 10px; border:1px solid transparent; border-radius:14px; background:var(--bg-soft); color:var(--muted); cursor:text; }
+.browser-address:hover { border-color:var(--border); }
+.browser-address:focus-within { background:var(--bg); border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft); }
+.browser-address .browser-icon { width:14px; height:14px; }
+.browser-address input { flex:1; min-width:0; height:100%; padding:0; border:0; background:transparent; color:var(--fg); box-shadow:none; outline:none; }
+.browser-address-text { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); }
+.browser-address-text b { font-weight:400; color:var(--fg); }
+.browser-body { flex:1; min-height:0; display:flex; flex-direction:column; }
+.browser-page { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; }
+.browser-view { flex:1; min-height:0; border:0; } /* <webview>: DOM 안의 페이지 */
+.browser-ai { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; background:color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+.browser-page-note { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:16px; background:var(--bg); color:var(--muted); text-align:center; }
+.browser-page-note .browser-icon { width:36px; height:36px; color:var(--accent); stroke-width:1.2; }
+.browser-page-note strong { color:var(--fg); font-size:14px; font-weight:600; }
+.browser-page-note code { font-size:11px; padding:1px 6px; border-radius:4px; background:var(--bg-soft); }
+.browser-devtools { flex:none; height:40%; min-height:120px; border:0; border-top:1px solid var(--border); }
+.browser-empty-start { width:100%; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:var(--muted); }
+.browser-empty-start > .browser-icon { width:36px; height:36px; color:var(--accent); stroke-width:1.2; }
+.browser-empty-start strong { color:var(--fg); font-size:14px; font-weight:600; }
+.browser-empty-start .browser-address { flex:none; width:min(420px, 80%); }

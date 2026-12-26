@@ -1,0 +1,90 @@
+.advanced-explorer-tools { display: flex; justify-content: flex-end; min-width: 0; }
+
+.advanced-explorer-tools button {
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+}
+
+.advanced-explorer-tools button:hover:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.advanced-explorer-tools button { width: 24px; min-width: 0; }
+
+.advanced-explorer-heading, .advanced-explorer-row { cursor: default;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: start;
+}
+
+.advanced-explorer-heading {
+  padding: 6px 14px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.advanced-explorer-row { font-size: 13px; }
+.advanced-explorer-heading:hover, .advanced-explorer-row:hover { background: var(--bg-hover); }
+.advanced-explorer-row[aria-current="true"] { background: var(--accent-soft); }
+
+.advanced-explorer-root { display: flex; align-items: center; }
+.advanced-explorer-root { padding-inline-end: var(--space-2); }
+.advanced-explorer-tree { padding-inline: 6px; }
+.advanced-explorer-tree { min-height: 32px; }
+
+.advanced-explorer-symbol { flex: 0 0 14px; text-align: center; color: var(--muted); font-size: 11px; }
+.advanced-explorer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.advanced-explorer-mark { color: var(--accent-hover); font-size: 11px; font-weight: 600; }
+/* Git 상태 색: 이름과 상태 글자를 같은 색으로(테마 변수 --git-*) */
+.git-modified .advanced-explorer-name, .git-modified .advanced-explorer-mark, .git-modified.git-name { color: var(--git-modified); }
+.git-added .advanced-explorer-name, .git-added .advanced-explorer-mark, .git-added.git-name { color: var(--git-added); }
+.git-deleted .advanced-explorer-name, .git-deleted .advanced-explorer-mark, .git-deleted.git-name { color: var(--git-deleted); }
+.git-deleted .advanced-explorer-name, .git-deleted.git-name { text-decoration: line-through; }
+.git-ignored .advanced-explorer-name, .git-ignored.git-name { color: var(--git-ignored); }
+.advanced-explorer-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--git-modified); }
+
+.advanced-explorer-input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) var(--space-2) var(--space-1) 0;
+}
+.advanced-explorer-input input { flex: 1; min-width: 0; }
+.advanced-explorer-input button { padding-inline: var(--space-1); white-space: nowrap; }
+.advanced-explorer-info { padding: var(--space-1) var(--space-2); color: var(--muted); overflow-wrap: anywhere; }
+.advanced-explorer-info.error { color: var(--error); }
+
+.advanced-explorer-menu {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  min-width: 166px;
+  max-height: 100vh;
+  overflow: auto;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.advanced-explorer-menu button { cursor: default; text-align: start; border-color: transparent; background: none; }
+.advanced-explorer-menu button:hover { background: var(--bg-hover); }

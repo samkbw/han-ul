@@ -1,0 +1,51 @@
+appId: com.han-ul.desktop
+productName: Han-ul
+copyright: Copyright © 2026 samkbw
+afterPack: scripts/licenses.cjs
+publish:
+  provider: github
+  owner: samkbw
+  repo: han-ul
+directories:
+  output: dist
+files:
+  - out/**
+  - package.json
+  # 독점 SDK와 SDK가 제공하는 CLI 바이너리는 배포하지 않는다.
+  - "!node_modules/@anthropic-ai/claude-agent-sdk/**"
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+extraResources:
+  - from: LICENSE
+    to: LICENSE
+  - from: build/icon.ico
+    to: icon.ico
+  # 한울 도구 연결기: Codex·Claude가 한울 실행 파일(ELECTRON_RUN_AS_NODE)로 실행하므로 asar 밖에 둔다
+  - from: resources/hanul-mcp.cjs
+    to: hanul-mcp.cjs
+  - from: resources/worker-rules.default.md
+    to: worker-rules.default.md
+  - from: resources/usage-section.default.md
+    to: usage-section.default.md
+asarUnpack:
+  - "**/*.node"
+  # 터미널(node-pty): ConPTY 도우미(conpty.dll·OpenConsole.exe)도 asar 밖에 있어야 실행된다
+  - "node_modules/node-pty/**"
+win:
+  icon: build/icon.ico
+  # Codex 공용 app-server 데몬은 관리자 토큰으로 시작할 수 없다. 한울도 일반 권한을 명시한다.
+  requestedExecutionLevel: asInvoker
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: han-ul-setup-${version}.${ext}
+nsis:
+  script: build/nsis/installer.nsi
+  include: build/installer.nsh
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  selectPerMachineByDefault: false
+  runAfterFinish: false
+  packElevateHelper: true
+  createDesktopShortcut: true
+npmRebuild: false

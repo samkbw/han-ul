@@ -1,0 +1,15 @@
+.active-chat-progress {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+.active-chat-lead { display: inline-flex; align-items: center; gap: 4px; }
+.app.advanced .active-chat-progress { padding: 6px 18px; border-top: 0; background: var(--bg); }
+.app.advanced .active-chat-progress .active-chat-lead { gap: 8px; }
+.app.advanced .active-chat-progress button.active-chat-lead { padding: 0; }

@@ -1,0 +1,357 @@
+// 편집기 탭: 파일 열기·저장·닫기, 디스크 변경 반영
+import { useShortcut } from '../shortcuts'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CodexIdeContext, FsChangeEvent } from '@shared/ipc-types'
+import { api, baseName, errText } from '../api'
+import { monaco } from '../monaco-setup'
+import { confirmDialog } from '../confirm'
+
+export interface Tab {
+  id: string
+  projectId: string
+  relPath: string
+  name: string
+  dirty: boolean
+  /** changed: 저장 안 한 내용이 있는데 디스크 파일이 바뀜 / deleted: 디스크에서 지워짐 */
+  notice: 'changed' | 'deleted' | null
+  outside?: boolean
+  size: number
+  readOnly: boolean
+}
+
+interface ModelInfo {
+  model: monaco.editor.ITextModel
+  savedVersion: number
+  /** 마지막으로 디스크에서 읽었거나 저장한 내용 (자기 저장으로 오는 변경 알림을 걸러냄) */
+  diskText: string
+  viewState: monaco.editor.ICodeEditorViewState | null
+  readSequence: number
+}
+
+export type CloseChoice = 'save' | 'discard' | 'cancel'
+
+const matchesPath = (file: string, rel: string): boolean =>
+  file.toLowerCase() === rel.toLowerCase() || file.toLowerCase().startsWith(rel.toLowerCase() + '/')
+
+class FileNeedsConfirmation extends Error {}
+
+async function readEditorContent(
+  projectId: string, relPath: string, outside: boolean, isCurrent: () => boolean,
+  interactive: boolean, approvedSize = 0, allowBinary = false
+) {
+  const first = await api.invoke('fs.readEditor', projectId, relPath, outside, 0)
+  if (!isCurrent()) return
+  const { size, version } = first
+  const sizeLabel = `${(size / (1024 * 1024)).toFixed(1)}MiB`
+  if (!first.bytes && size > approvedSize) {
+    const message = `${baseName(relPath)} (${sizeLabel}) 파일을 열까요?`
+    if (!interactive) throw new FileNeedsConfirmation(message)
+    if (!(await confirmDialog({ title: '큰 파일 열기', message, confirmLabel: '그래도 열기' })) || !isCurrent()) return
+  }
+
+  async function decode(asBinary: boolean): Promise<string | undefined> {
+    const decoder = new TextDecoder('utf-8', { fatal: !asBinary, ignoreBOM: true })
+    const parts: string[] = []
+    let offset = 0
+    do {
+      const chunk = offset === 0 && first.bytes ? first : await api.invoke('fs.readEditor', projectId, relPath, outside, offset, version)
+      if (!isCurrent()) return
+      const bytes = chunk.bytes
+      if (!bytes) throw new Error('파일을 읽지 못했습니다.')
+      try {
+        if (!asBinary && bytes.includes(0)) throw new Error('NUL')
+        offset += bytes.byteLength
+        parts.push(decoder.decode(bytes, { stream: offset < size }))
+      } catch {
+        throw new FileNeedsConfirmation('이진 파일이거나 지원하지 않는 문자 인코딩입니다.')
+      }
+    } while (offset < size)
+    return parts.join('')
+  }
+
+  try {
+    const text = await decode(false)
+    if (text !== undefined) return { text, size, readOnly: false }
+  } catch (e) {
+    if (!(e instanceof FileNeedsConfirmation)) throw e
+    if (!allowBinary) {
+      if (!interactive) throw e
+      const message = `${baseName(relPath)}: ${e.message} 텍스트로 읽기 전용으로 열까요?`
+      if (!(await confirmDialog({ title: '이진 파일 열기', message, confirmLabel: '그래도 열기' }))) throw e
+    }
+    if (!isCurrent()) return
+    const text = await decode(true)
+    if (text !== undefined) return { text, size, readOnly: true }
+  }
+}
+
+export function useFileModels(onError: (msg: string) => void, advanced = false) {
+  const [unsupported, setUnsupported] = useState<{ projectId: string; relPath: string; outside: boolean; reason: string } | null>(null)
+  const [tabs, setTabs] = useState<Tab[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [pendingClose, setPendingClose] = useState<Tab | null>(null)
+  const [opening, setOpening] = useState<{ projectId: string; name: string } | null>(null)
+  const models = useRef(new Map<string, ModelInfo>())
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
+  const viewStates = useRef(new Map<string, monaco.editor.ICodeEditorViewState>())
+  const recentEditorIds = useRef<string[]>([])
+  useLayoutEffect(() => {
+    const open = new Set(tabs.map(tab => tab.id))
+    const recent = recentEditorIds.current.filter(id => open.has(id) && id !== activeId)
+    recentEditorIds.current = activeId && open.has(activeId) ? [activeId, ...recent] : recent
+  }, [activeId, tabs])
+
+  const getCodexIdeContext = (projectId: string): CodexIdeContext | undefined => {
+    const projectTabs = new Map(tabs.filter(tab => tab.projectId === projectId && !tab.outside).map(tab => [tab.id, tab]))
+    const openTabs = recentEditorIds.current.flatMap(id => {
+      const tab = projectTabs.get(id)
+      return tab ? [{ path: tab.relPath, label: tab.name }] : []
+    }).slice(0, 5)
+    const file = activeId ? projectTabs.get(activeId) : undefined
+    if (!file) return openTabs.length ? { openTabs } : undefined
+    const model = models.current.get(file.id)?.model
+    const editors = model ? monaco.editor.getEditors().filter(editor => editor.getModel() === model) : []
+    const selection = (editors.find(editor => editor.hasTextFocus()) ?? editors[0])?.getSelection()
+    let selectedText: string | undefined
+    if (model && selection && !selection.isEmpty()) {
+      const start = model.getOffsetAt(selection.getStartPosition())
+      const end = model.getPositionAt(Math.min(model.getOffsetAt(selection.getEndPosition()), start + 200_000))
+      selectedText = model.getValueInRange(monaco.Range.fromPositions(selection.getStartPosition(), end))
+    }
+    return { activeFile: { path: file.relPath, selectedText }, openTabs }
+  }
+
+  const patch = useCallback((id: string, p: Partial<Tab>) => {
+    const next = tabsRef.current.map(t => t.id === id ? { ...t, ...p } : t)
+    tabsRef.current = next
+    setTabs(next)
+  }, [])
+
+  const open = useCallback(
+    async (projectId: string, relPath: string, explicitOutside = false, isCurrent: () => boolean = () => true, restoredId?: string) => {
+      setUnsupported(null)
+      const existing = tabsRef.current.find((t) => t.projectId === projectId && t.relPath.toLowerCase() === relPath.toLowerCase())
+      if (existing) {
+        setActiveId(existing.id)
+        return existing.id
+      }
+      const id = restoredId ?? crypto.randomUUID()
+      let openedOutside = explicitOutside
+      const started = performance.now()
+      const request = { projectId, name: baseName(relPath) }
+      setOpening(request)
+      console.info('[편집기] 열기 시작', relPath)
+      try {
+        const resolved = await api.invoke('fs.resolve', projectId, relPath)
+        if (!isCurrent()) return
+        if (resolved.outside && !explicitOutside && !(await confirmDialog({ title: '프로젝트 밖 파일 열기', message: `프로젝트 밖 파일입니다. 실제 위치를 확인하고 열어 주세요.\n${resolved.absolutePath}\n열까요?`, confirmLabel: '열기' }))) return
+        const outside = resolved.outside
+        openedOutside = outside
+        relPath = outside ? resolved.absolutePath : resolved.relPath
+        const content = await readEditorContent(projectId, relPath, outside, isCurrent, true)
+        if (!content || !isCurrent()) return
+        const { text, size, readOnly } = content
+        const opened = tabsRef.current.find((t) => t.projectId === projectId && t.relPath.toLowerCase() === relPath.toLowerCase())
+        if (opened) { setActiveId(opened.id); return opened.id }
+        const uri = monaco.Uri.from({ scheme: 'file', path: `/${projectId}/${id}/${relPath}` })
+        const model = monaco.editor.createModel(text, undefined, uri)
+        const info: ModelInfo = { model, savedVersion: model.getAlternativeVersionId(), diskText: text, viewState: null, readSequence: 0 }
+        models.current.set(id, info)
+        model.onDidChangeContent(() => {
+          const dirty = model.getAlternativeVersionId() !== info.savedVersion
+          const t = tabsRef.current.find((x) => x.id === id)
+          if (t && t.dirty !== dirty) patch(id, { dirty })
+        })
+        const next: Tab[] = [...tabsRef.current, { id, projectId, relPath, name: outside ? `${relPath} · 프로젝트 밖` : baseName(relPath), dirty: false, notice: null, outside, size, readOnly }]
+        tabsRef.current = next
+        setTabs(next)
+        setActiveId(id)
+        console.info('[편집기] 열기 완료', relPath, `${size}바이트 ${Math.round(performance.now() - started)}ms`)
+        return id
+      } catch (e) {
+        if (!isCurrent()) return
+        if (e instanceof FileNeedsConfirmation) {
+          if (advanced) setUnsupported({ projectId, relPath, outside: openedOutside, reason: e.message })
+          return
+        }
+        console.error('[편집기] 열기 오류', relPath, `${Math.round(performance.now() - started)}ms`, e)
+        onError(`파일을 열 수 없습니다: ${errText(e)}`)
+      } finally {
+        setOpening(current => current === request ? null : current)
+      }
+    },
+    [onError, patch, advanced]
+  )
+
+  const save = useCallback(
+    async (id: string): Promise<boolean> => {
+      const t = tabsRef.current.find((x) => x.id === id)
+      const info = models.current.get(id)
+      if (!t || !info || t.readOnly) return false
+      const started = performance.now()
+      console.info('[편집기] 저장 시작', t.relPath)
+      try {
+        const version = info.model.getAlternativeVersionId()
+        const snapshot = info.model.createSnapshot(true)
+        const parts: string[] = []
+        for (let part = snapshot.read(); part !== null; part = snapshot.read()) parts.push(part)
+        const text = parts.join('')
+        await api.invoke('fs.write', t.projectId, t.relPath, text, t.outside)
+        info.savedVersion = version
+        info.diskText = text
+        info.readSequence++
+        if (models.current.get(id) === info) patch(id, { dirty: info.model.getAlternativeVersionId() !== version, notice: null })
+        console.info('[편집기] 저장 완료', t.relPath, Math.round(performance.now() - started), 'ms')
+        return true
+      } catch (e) {
+        console.error('[편집기] 저장 오류', t.relPath, Math.round(performance.now() - started), 'ms', e)
+        onError(`저장하지 못했습니다: ${errText(e)}`)
+        return false
+      }
+    },
+    [onError, patch]
+  )
+
+  const dispose = useCallback((id: string) => {
+    models.current.get(id)?.model.dispose()
+    models.current.delete(id)
+    const ts = tabsRef.current
+    const i = ts.findIndex((t) => t.id === id)
+    const next = ts.filter((t) => t.id !== id)
+    tabsRef.current = next
+    setTabs(next)
+    setActiveId((a) => (a === id ? (next[Math.min(i, next.length - 1)]?.id ?? null) : a))
+  }, [])
+
+  const close = useCallback(
+    (id: string) => {
+      const t = tabsRef.current.find((x) => x.id === id)
+      if (!t) return
+      if (t.dirty) setPendingClose(t)
+      else dispose(id)
+    },
+    [dispose]
+  )
+
+  const resolveClose = useCallback(
+    async (choice: CloseChoice) => {
+      const t = pendingClose
+      setPendingClose(null)
+      if (!t || choice === 'cancel') return
+      if (choice === 'save' && !(await save(t.id))) return
+      dispose(t.id)
+    },
+    [pendingClose, save, dispose]
+  )
+
+  /** 디스크 내용으로 다시 읽는다 (저장 안 한 내용은 버림) */
+  const reload = useCallback(
+    async (id: string) => {
+      const t = tabsRef.current.find((x) => x.id === id)
+      const info = models.current.get(id)
+      if (!t || !info) return
+      const sequence = ++info.readSequence
+      const editVersion = info.model.getAlternativeVersionId()
+      const isCurrent = () => models.current.get(id) === info && info.readSequence === sequence
+      try {
+        const content = await readEditorContent(t.projectId, t.relPath, !!t.outside, isCurrent, true, t.size, t.readOnly)
+        if (!content || !isCurrent() || info.model.getAlternativeVersionId() !== editVersion) return
+        const { text, size, readOnly } = content
+        if (info.model.getAlternativeVersionId() !== info.savedVersion || info.diskText !== text) info.model.setValue(text)
+        info.diskText = text
+        info.savedVersion = info.model.getAlternativeVersionId()
+        patch(id, { dirty: false, notice: null, size, readOnly })
+      } catch (e) {
+        if (isCurrent() && !(e instanceof FileNeedsConfirmation)) onError(`다시 읽지 못했습니다: ${errText(e)}`)
+      }
+    },
+    [onError, patch]
+  )
+
+  const dismissNotice = useCallback((id: string) => patch(id, { notice: null }), [patch])
+
+  // 디스크 변경: 저장 안 한 내용이 없으면 새로 읽고, 있으면 알림만 띄운다
+  useEffect(() => {
+    const onChange = async (e: FsChangeEvent): Promise<void> => {
+      for (const t of tabsRef.current) {
+        if (t.projectId !== e.projectId) continue
+        const hit = t.relPath === e.relPath || (e.kind === 'unlinkDir' && t.relPath.startsWith(e.relPath + '/'))
+        if (!hit) continue
+        const info = models.current.get(t.id)
+        if (!info) continue
+        if (e.kind === 'unlink' || e.kind === 'unlinkDir') {
+          info.readSequence++
+          patch(t.id, { notice: 'deleted' })
+          continue
+        }
+        if (e.kind !== 'change' && e.kind !== 'add') continue
+        const sequence = ++info.readSequence
+        const isCurrent = () => models.current.get(t.id) === info && info.readSequence === sequence
+        let content: Awaited<ReturnType<typeof readEditorContent>>
+        try {
+          content = await readEditorContent(t.projectId, t.relPath, !!t.outside, isCurrent, false, t.size, t.readOnly)
+        } catch (err) {
+          if (isCurrent()) {
+            patch(t.id, { notice: 'changed' })
+            if (!(err instanceof FileNeedsConfirmation)) onError(`바뀐 파일을 읽지 못했습니다: ${errText(err)}`)
+          }
+          continue
+        }
+        if (!content || !isCurrent()) continue
+        const { text, size, readOnly } = content
+        if (text === info.diskText) {
+          if (t.notice === 'deleted' || size !== t.size || readOnly !== t.readOnly) {
+            patch(t.id, { size, readOnly, ...(t.notice === 'deleted' ? { notice: null } : {}) })
+          }
+          continue
+        }
+        if (info.model.getAlternativeVersionId() !== info.savedVersion) {
+          patch(t.id, { notice: 'changed' })
+        } else {
+          info.diskText = text
+          info.model.setValue(text)
+          info.savedVersion = info.model.getAlternativeVersionId()
+          patch(t.id, { dirty: false, notice: null, size, readOnly })
+        }
+      }
+    }
+    return api.onFsChanged((e) => void onChange(e))
+  }, [onError, patch])
+
+  const dirtyVersion = (id: string) => {
+    const info = models.current.get(id)
+    const version = info?.model.getAlternativeVersionId()
+    return version === info?.savedVersion ? undefined : version
+  }
+
+  // Ctrl+S 저장(기본 모드)
+  const activeRef = useRef(activeId)
+  activeRef.current = activeId
+  useShortcut('save', () => { if (activeRef.current) void save(activeRef.current) }, !advanced)
+
+  const rename = async (projectId: string, rel: string, name: string): Promise<string> => {
+    const next = await api.invoke('fs.rename', projectId, rel, name)
+    const updated = tabsRef.current.map((tab) => {
+      if (tab.projectId !== projectId || !matchesPath(tab.relPath, rel)) return tab
+      const relPath = next + tab.relPath.slice(rel.length)
+      return { ...tab, relPath, name: baseName(relPath), notice: null }
+    })
+    tabsRef.current = updated
+    setTabs(updated)
+    return next
+  }
+
+  const trash = async (projectId: string, rel: string | string[], onTrashed?: (ids: string[]) => void): Promise<boolean> => {
+    const affected = tabsRef.current.filter((tab) => tab.projectId === projectId && [rel].flat().some(each => matchesPath(tab.relPath, each)))
+    if (affected.some(tab => dirtyVersion(tab.id) !== undefined) &&
+        !(await confirmDialog({ title: '저장하지 않은 내용', message: '저장하지 않은 내용이 있습니다. 내용을 버리고 휴지통으로 보내기를 계속할까요?', confirmLabel: '계속', danger: true }))) return false
+    if (!(await api.invoke('fs.trash', projectId, rel))) return false
+    const ids = affected.map(tab => tab.id)
+    if (onTrashed) onTrashed(ids)
+    else ids.forEach(dispose)
+    return true
+  }
+
+  return { viewStates, dirtyVersion, getTab: (id: string) => tabsRef.current.find(t => t.id === id), getCodexIdeContext, opening, unsupported, setUnsupported, dispose, rename, trash, tabs, activeId, setActiveId, open, save, close, pendingClose, resolveClose, reload, dismissNotice, models }
+}

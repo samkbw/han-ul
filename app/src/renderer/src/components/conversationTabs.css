@@ -1,0 +1,31 @@
+.app.advanced .conversation-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  background: var(--bg-side);
+  box-shadow: inset 0 -1px var(--border);
+}
+.app.advanced .conversation-tabs-strip { flex: 0 1 auto; min-width: 0; box-shadow: none; }
+.conversation-tabs-strip .worker-tab-title { max-width: 12rem; }
+.conversation-tab-add { flex: none; margin-inline-end: 8px; }
+.conversation-tab-unread {
+  padding-inline: 5px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-permission-waiting {
+  flex: none;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--warn-fg);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.app.advanced .chat-column > .mini-permission .dialog-actions { flex-wrap: wrap; }
+.conversation-view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.conversation-view[hidden] { display: none; }

@@ -1,0 +1,13 @@
+/* 공식 VS Code 확장(2.1.333) Remote Control 알약 표시와 같게 */
+.rc-pill { appearance: none; cursor: default; text-decoration: none; min-height: 18px; box-sizing: border-box; font-size: .85em; font-weight: 400; line-height: 18px; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: none; border-radius: 9999px; flex-shrink: 0; font-family: inherit; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+.rc-pill svg { display: block; flex-shrink: 0; width: 16px; height: 16px; }
+.rc-pill span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; min-width: 0; }
+.rc-pill.on { background: var(--accent); color: var(--accent-fg); }
+.rc-pill.link { cursor: pointer; }
+.rc-pill.link:hover { color: var(--accent-fg); filter: brightness(1.1); }
+.rc-pill:focus { outline: none; }
+.rc-pill:focus-visible { outline: 1px solid var(--accent-fg); outline-offset: -1px; }
+
+.rc-menu { padding: 12px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 8px; font-size: 13px; }
+.rc-menu p { margin: 0 0 8px; }
+.rc-menu button { margin-right: 8px; }

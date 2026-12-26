@@ -1,0 +1,62 @@
+// 지금 연 메신저 방의 동작: 완료·다시 열기·새로 열기, 일정 알림 표시와 답장에 붙이기, 완료한 방 줄·긴 방 안내
+import type { MessengerAlert, MessengerRoom } from '@shared/messenger'
+import { scheduleReply } from '@shared/messenger'
+import { api, errText } from '../api'
+import { CompletedRoomBar, LongRoomHint, MessengerAlerts } from './RoomParts'
+import { useMessengerAlerts, useMessengerSettings } from './useMessenger'
+import { completeRoom, reopenRoom, timed } from './roomActions'
+
+export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComplete, onLeave, onContinue, onStartSchedule, onOpenRoom, onError }: {
+  room: MessengerRoom | null; setRoom: (room: MessengerRoom | null) => void; conversationTitle?: string
+  preserveRoomOnComplete: boolean
+  /** 완료 뒤 목록으로 */
+  onLeave: () => void
+  /** 결론 한 줄을 넣은 새 방 */
+  onContinue: (carry: string) => void
+  onStartSchedule: (roomId: string, alertId: string) => Promise<void>
+  onOpenRoom: (roomId: string) => void
+  onError: (m: string) => void
+}) {
+  const alertData = useMessengerAlerts(room?.id ?? null, onError)
+  const settings = useMessengerSettings(onError)
+  if (!room) return {}
+  const current = alertData?.room.id === room.id ? alertData : null
+  room = current?.room ?? room
+  const alerts = current?.items ?? null
+  const roomId = room.id
+  const fail = (e: unknown) => onError(errText(e))
+  const continueNew = () => void timed(`새로 열기 room=${room.id}`, () => api.invoke('messenger.continueNew', room.id))
+    .then(({ carry }) => onContinue(carry || (conversationTitle ? `이전 작업: ${conversationTitle}\n` : ''))).catch(fail)
+  const readOnly = room.completedAt !== null && !room.autoDone && (settings?.readOnly ?? true)
+  const onReopen = () => void reopenRoom(room.id).then(setRoom).catch(fail)
+  return {
+    title: room.title ? `📅 ${room.title}` : undefined,
+    onComplete: room.completedAt === null ? () => void completeRoom(room.id)
+      .then(completed => {
+        if (preserveRoomOnComplete) setRoom(completed)
+        else { setRoom(null); onLeave() }
+      }).catch(fail) : undefined,
+    onReopen: room.completedAt !== null && !room.supersededBy ? onReopen : undefined,
+    intro: <MessengerAlerts alerts={alerts ?? []} summary={room.kind === 'summary'} archived={!!room.supersededBy}
+      onStart={(alert: MessengerAlert) => onStartSchedule(roomId, alert.id)} onError={onError} />,
+    notificationRoom: room.kind !== 'chat',
+    prepare: async (text: string) => {
+      if (room.kind === 'chat') return text
+      const items = alerts ?? (await api.invoke('messenger.alerts', roomId)).items
+      if (items.length) console.info(`[메신저] 답장에 일정 알림 ${items.length}개 붙임 room=${roomId}`)
+      return scheduleReply(items, text)
+    },
+    onSent: () => void timed(`방 활동 기록 room=${room.id}`, () => api.invoke('messenger.touch', room.id)).then(setRoom).catch(fail),
+    aboveComposer: settings?.longHint === false || readOnly ? undefined : (userMessages: number) => <LongRoomHint userMessages={userMessages} onContinue={continueNew} />,
+    replaceComposer: room.supersededBy ? <div className="messenger-completed">
+      <span>새 알림으로 갱신됨</span><button className="small" onClick={() => onOpenRoom(room!.supersededBy!)}>새 안내 열기</button>
+    </div> : readOnly ? <CompletedRoomBar onContinue={continueNew} onReopen={onReopen} /> : undefined
+  }
+}
+
+/** 새 대화가 만들어지면 방을 잇는다: 대화 없는 일정 방이면 연결, 아니면 새 대화 방 */
+export function roomForCreated(room: MessengerRoom | null, projectId: string, conversationId: string): Promise<MessengerRoom> {
+  return room && !room.conversationId
+    ? timed(`방에 대화 연결 room=${room.id}`, () => api.invoke('messenger.attach', room.id, conversationId))
+    : timed('새 대화 방 만들기', () => api.invoke('messenger.createChat', projectId, conversationId))
+}

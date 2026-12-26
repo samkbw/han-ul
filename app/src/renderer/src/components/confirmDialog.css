@@ -1,0 +1,9 @@
+/* 공용 확인 팝업: 기본 .modal 카드와 네이티브 모달 배경 */
+.modal.confirm-dialog { margin: auto; width: min(440px, calc(100vw - 2 * var(--space-3))); color: var(--fg); }
+.confirm-dialog::backdrop { background: var(--overlay); animation: fade-in var(--fast) var(--ease); }
+.confirm-message { white-space: pre-wrap; line-height: 1.5; }
+.confirm-details { margin: var(--space-3) 0 0; padding: var(--space-2) var(--space-3); max-height: 180px; overflow: auto; list-style: none; font-size: 12px; background: var(--bg-soft, var(--hanji)); border: 1px solid var(--border); border-radius: var(--radius); }
+.confirm-details li { padding: 2px 0; word-break: break-all; }
+.confirm-details:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.confirm-danger { background: var(--danger); border-color: var(--danger); color: var(--on-strong); }
+button.confirm-danger:hover { filter: brightness(1.08); }

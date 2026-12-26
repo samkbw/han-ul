@@ -1,0 +1,917 @@
+import { syncSessionPermission } from '../accounts/permissions'
+import { codexExecControl } from '../adapters/codexExec'
+import { claudeTaskActivity, onClaudeBackgroundChanged } from '../adapters/claude'
+import { TurnTiming, turnTiming } from '../adapters/timing'
+import { randomUUID } from 'node:crypto'
+import { copyFileSync, mkdirSync } from 'node:fs'
+import path from 'node:path'
+import type { Account, Adapter, McpServerConfig, PermissionRequest, Provider, Session, Usage } from '../adapters/types'
+import { withCodexAgentStates } from '../adapters/types'
+import type { Accounts } from '../accounts'
+import { Bridge } from '../bridge'
+import { DISCOVERY_FILE } from '../bridge/connector'
+import { WORKER_INSTRUCTIONS, keepTeamInstruction, modeSwitchNote, writeInstructions } from '../conversation/instructions'
+import { events } from '../events'
+import { log, logOp } from '../log'
+import type { PermissionQueue } from '../permission'
+import { isInside, realAbsolute } from '../projects/paths'
+import type { DB } from '../store/db'
+import { FileChanges } from '../results/changes'
+import { combineWorkActivity, type ChatEvent, type ResultFile, type WorkActivity, type WorkerHistory, type WorkerTabAction, type WorkerViewState } from '../../shared/ipc-types'
+import { atTeammateStop, chooseWorker, delegationNote, headroom, teamMode, type Candidate, type TeamAccount, type TeamMode } from './choice'
+import { readSetting, saveSetting } from '../store/settings'
+import { readWorkerRules } from './workerRules'
+import { launchRules } from '../rules'
+import { readSession, sessionService } from '../transcript/sessions'
+import { attachmentBlock, prepareAttachments } from '../attachments'
+import { attachmentsFrom } from '../transcript'
+import type { Attachment } from '../../shared/ipc-types'
+import { rekeyWorkerTabs, workerTabs } from '../store/workerTabs'
+
+export type Task = { id: string; conversation_id: string; worker_account_id: string | null; session_id: string | null; title: string; files: string; status: 'running' | 'question' | 'done' | 'error' | 'cancelled' | 'stopped'; started_at: number; ended_at: number | null }
+export type TaskInput = { title: string; prompt: string; files: string[]; worker?: string; model?: string; effort?: string }
+type ConfirmedTeamUsage = { accountId: string; usage: Usage | null; keepVersion?: number }
+type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
+export type TaskMessage = { task: Task; accountId: string | null; kind: 'task_result' | 'task_question'; text: string; files?: ResultFile[]; undeclaredFiles?: string[] }
+
+export const normalizePrompt = (prompt: string): string => prompt.normalize('NFC').trim().replace(/\s+/g, ' ')
+const DISPATCH_KEYS = new Set<string>(['title', 'prompt', 'files', 'worker', 'model', 'effort'])
+
+export class Orchestra {
+  readonly bridge = new Bridge()
+  scheduleTools?: {
+    setNotifications(id: string, enabled: boolean): boolean
+    add(input: unknown): unknown; list(offset?: number): unknown; complete(id: string, date: string): unknown
+    search(query?: string, offset?: number): unknown; change(id: string, date: string, input: unknown): unknown
+    drop(id: string, date?: string): unknown; mark(id: string, date: string, state: import('../schedule/repository').OccurrenceState | 'pending'): unknown
+  }
+  favoriteTools?: { propose(id: string, input: unknown): unknown; list(): unknown }
+  switchLead: (id: string, provider: Provider, model?: string, accountId?: string) => unknown = () => { throw new Error('리드 변경을 사용할 수 없습니다.') }
+  requestId: (id: string) => string | undefined = () => undefined
+  workerImages: (id: string, prompt: string) => Attachment[] = () => []
+  openResult?: (id: string, name: 'open_url' | 'open_preview', input: unknown, external: boolean, projectId?: string | null) => Promise<unknown>
+  useBrowser?: (id: string, name: 'view_browser' | 'use_browser', args: Record<string, unknown>, projectId?: string | null) => Promise<unknown>
+  onProgress: (event: ChatEvent) => void = () => undefined
+  private workers = new Map<string, Worker>()
+  private waitingPermissions = new Map<string, number>()
+  private stopped = false
+  private endpoints = new Map<string, McpServerConfig>()
+  /** 작업별 마지막 결과·질문(기다려서 받기·상태 조회가 같은 내용을 돌려준다) */
+  private results = new Map<string, TaskMessage>()
+  private waiters = new Map<string, Set<() => void>>()
+  /** 리드가 도구로 받은 결과를 자동 전달에서 뺀다. */
+  delivered: (conversationId: string, message: TaskMessage) => void = () => undefined
+  onDispatch: (conversationId: string, taskTitle: string, taskId: string) => void = () => undefined
+  onUsageSolo: (conversationId: string, teammateStopPercent: number) => void = () => undefined
+  onTeamModeChanged: (conversationId: string, mode: TeamMode) => void = () => undefined
+  constructor(private db: DB, private userData: string, private adapters: Record<Provider, Adapter>, private accounts: Accounts,
+    private permissions: PermissionQueue, private result: (message: TaskMessage) => void, private notice: (id: string, text: string) => void,
+    private openUrl: (url: string) => Promise<void>) {
+    // 리드 도구 연결 키는 저장해 두고 실행마다 같은 키를 쓴다(Codex 데몬에 남아 있는 스레드가 앱을 다시 켠 뒤에도 같은 설정으로 부른다)
+    this.bridge.configure({ discoveryFile: path.join(userData, DISCOVERY_FILE), lookup: key => {
+      const row = db.prepare('SELECT conversation_id FROM mcp_endpoints WHERE key=?').get(key) as { conversation_id: string } | undefined
+      if (!row) return undefined
+      const conversation = () => this.endpointConversation(key) ?? row.conversation_id
+      return { role: 'lead', call: (name, args) => this.call(conversation(), name, args) }
+    } })
+    const interrupted = db.prepare("SELECT DISTINCT conversation_id FROM tasks WHERE status IN ('running','question','queued')").all() as { conversation_id: string }[]
+    db.prepare("UPDATE tasks SET status='stopped', ended_at=? WHERE status IN ('running','question','queued')").run(Date.now())
+    this.interrupted = interrupted.map(row => row.conversation_id)
+  }
+  /** 생성 중엔 알리지 않는다(받는 쪽이 아직 만들어지는 중일 수 있다). 앱 준비가 끝난 뒤 한 번 부른다. */
+  private interrupted: string[] = []
+  start(): void {
+    const ids = this.interrupted
+    this.interrupted = []
+    if (ids.length) log.info('orchestra', `interrupted tasks notice: ${ids.length} conversation(s)`)
+    for (const id of ids) this.notice(id, '앱이 종료되어 진행 중이던 작업을 멈췄습니다. 자동으로 다시 실행하지 않습니다.')
+  }
+  /** 열린 대화의 폴더·리드 계정·프로젝트(Conversations가 알려 준다). 대화 번호 = 리드 세션 id */
+  lookup: (id: string) => { cwd: string; leadId: string; projectId: string } | undefined = () => undefined
+  private context(id: string) {
+    id = this.resolve(id)
+    const open = this.lookup(id)
+    if (open) return open
+    // 열려 있지 않은 대화(앱을 다시 켠 뒤 결과 읽기 등): 그 대화 작업에 남긴 프로젝트·리드 계정
+    const row = this.db.prepare('SELECT p.path AS cwd, t.lead_account_id AS leadId, t.project_id AS projectId FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.conversation_id=? LIMIT 1').get(id) as { cwd: string; leadId: string; projectId: string } | undefined
+    if (!row) throw new Error('대화를 찾을 수 없습니다.')
+    return row
+  }
+  /**
+   * 대화 번호(리드 세션 id)가 바뀜: 작업·워커 세션 줄과 실행 중 워커·리드 도구 연결을 새 번호로 옮긴다.
+   * 리드 도구 연결은 옛 번호로 계속 불릴 수 있어 resolve로 새 번호를 따라간다.
+   */
+  resolve: (id: string) => string = id => id
+  rekey(from: string, to: string): void {
+    if (!from || !to || from === to) return
+    const moved = this.db.transaction(() => {
+      rekeyWorkerTabs(this.db, from, to)
+      if (readSetting(this.db, this.keepKey(from)) === '1') {
+        saveSetting(this.db, this.keepKey(to), '1')
+        const used = readSetting(this.db, this.keepUsedKey(from))
+        if (used !== undefined) saveSetting(this.db, this.keepUsedKey(to), used)
+        else this.db.prepare('DELETE FROM settings WHERE key=?').run(this.keepUsedKey(to))
+      }
+      this.clearKeepTeam(from)
+      return {
+        tasks: this.db.prepare('UPDATE tasks SET conversation_id=? WHERE conversation_id=?').run(to, from).changes,
+        sessions: this.db.prepare('UPDATE sessions SET conversation_id=? WHERE conversation_id=?').run(to, from).changes,
+        endpoints: this.db.prepare('UPDATE mcp_endpoints SET conversation_id=? WHERE conversation_id=?').run(to, from).changes
+      }
+    })()
+    for (const worker of this.workers.values()) if (worker.task.conversation_id === from) worker.task.conversation_id = to
+    const endpoint = this.endpoints.get(from)
+    if (endpoint && !this.endpoints.has(to)) { this.endpoints.set(to, endpoint); this.endpoints.delete(from) }
+    if (this.keepVersions.has(from)) { this.keepVersions.set(to, this.keepVersions.get(from)!); this.keepVersions.delete(from) }
+    if (this.modes.has(from) && !this.modes.has(to)) { this.modes.set(to, this.modes.get(from)!); this.modes.delete(from) }
+    if (this.announced.has(from) && !this.announced.has(to)) { this.announced.set(to, this.announced.get(from)!); this.announced.delete(from) }
+    log.info('orchestra', `rekey ${from} -> ${to}: ${moved.tasks} tasks, ${moved.sessions} worker sessions`)
+  }
+  /** 대화별 지금 모드(단독이면 true). 전환 알림에 쓴다 */
+  private modes = new Map<string, boolean>()
+  private keepVersions = new Map<string, number>()
+  private nextKeepVersion = 0
+  private keepReadVersion(id: string): number | undefined {
+    id = this.resolve(id)
+    return this.keepsTeam(id) ? this.keepVersions.get(id) ?? 0 : undefined
+  }
+  /** 리드 세션이 알고 있는 모드(시작 지시문 또는 마지막 전환 안내) */
+  private announced = new Map<string, { solo: boolean; keep: boolean }>()
+  /** CLI 화면(Claude)의 UserPromptSubmit 훅 추가 문맥: 채팅의 다음 메시지 알림과 같은 내용. 훅 제한(5초) 안에 못 끝내면 다음 입력에 다시 */
+  async cliNote(id: string, timeoutMs = 3500): Promise<string | undefined> {
+    id = this.resolve(id)
+    const { leadId } = this.context(id)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<undefined>(ok => { timer = setTimeout(() => ok(undefined), timeoutMs) })
+    const keepVersion = this.keepReadVersion(id)
+    let accounts: TeamAccount[] | undefined
+    try {
+      accounts = await Promise.race([this.teamAccounts(leadId, { fresh: keepVersion !== undefined }).catch(() => undefined), late])
+    } finally { clearTimeout(timer) }
+    if (!accounts) { log.warn('orchestra', `cli note ${id}: team mode not ready in ${timeoutMs}ms, retry next prompt`); return undefined }
+    return this.noteForTeam(this.resolve(id), leadId, accounts, keepVersion)
+  }
+  private keepKey(id: string) { return `orchestra.keep.${id}` }
+  private keepUsedKey(id: string) { return `orchestra.keepUsed.${id}` }
+  private clearKeepTeam(id: string): void {
+    this.db.prepare('DELETE FROM settings WHERE key IN (?, ?)').run(this.keepKey(id), this.keepUsedKey(id))
+  }
+  keepsTeam(id: string): boolean { return readSetting(this.db, this.keepKey(this.resolve(id))) === '1' }
+  /** 팀원 후보 상태: 로그인·제외·사용량(못 읽으면 null). 제외·로그아웃 계정은 사용량을 읽지 않는다 */
+  private async teamAccounts(leadId?: string, { fresh = false, confirmed }: { fresh?: boolean; confirmed?: ConfirmedTeamUsage } = {}): Promise<TeamAccount[]> {
+    const rows = await this.accounts.list()
+    const accounts = await Promise.all(rows.map(async row => ({ account: row.account, login: row.login,
+      usage: row.login === 'ok' && (!row.account.teamExcluded || row.account.id === leadId)
+        ? confirmed?.accountId === row.account.id ? confirmed.usage : await this.accounts.usage(row.account.id, { fresh }).catch(() => null) : null })))
+    const excluded = this.accounts.teamExcludedIds()
+    return accounts.map(row => ({ ...row, account: { ...row.account, teamExcluded: excluded.has(row.account.id) } }))
+  }
+  /** 이 대화의 단독/오케스트라 판단. 바뀌면 로그(이유 포함) */
+  async teamMode(id: string, leadId?: string, confirmed?: ConfirmedTeamUsage): Promise<TeamMode> {
+    id = this.resolve(id)
+    const lead = leadId ?? this.context(id).leadId
+    const keepVersion = confirmed ? confirmed.keepVersion : this.keepReadVersion(id)
+    const accounts = await this.teamAccounts(lead, { fresh: keepVersion !== undefined, confirmed })
+    return this.updateTeamMode(id, leadId ?? this.lookup(this.resolve(id))?.leadId ?? lead, accounts, { keepVersion, useCached: true })
+  }
+  /** 팀 화면의 늦은 사용량 조회도 완료한 원본 값을 재사용해 메인에서 모드를 갱신한다. */
+  async usageForTeam(id: string, accountId: string): Promise<Usage | null> {
+    const keepVersion = this.keepReadVersion(id)
+    const usage = await this.accounts.usage(accountId, { fresh: true })
+    void this.teamMode(id, undefined, { accountId, usage, keepVersion }).catch(e => log.warn('orchestra', `usage team mode ${id}: ${String(e)}`))
+    return usage
+  }
+  private updateTeamMode(id: string, lead: string, accounts: TeamAccount[], { requestedKeep = false, separate = false, keepVersion, useCached = false }: { requestedKeep?: boolean; separate?: boolean; keepVersion?: number; useCached?: boolean } = {}): TeamMode {
+    if (!separate) id = this.resolve(id)
+    const { teammateStopPercent } = readWorkerRules(this.userData)
+    let keep = this.keepsTeam(id)
+    let autoCleared = false
+    // 새 조회가 성공했고 조회 중 허가가 바뀌지 않았을 때만 쓰임·초기화를 판단한다.
+    accounts = accounts.map(row => {
+      const known = row.login === 'ok' && !row.account.teamExcluded ? this.accounts.knownUsage(row.account.id) : null
+      return known && row.usage && known.checkedAt > row.usage.checkedAt ? { ...row, usage: known } : row
+    })
+    if (keep && !separate && keepVersion !== undefined && keepVersion === this.keepReadVersion(id)) {
+      const currentLead = this.lookup(id)?.leadId ?? lead
+      const teammates = accounts.filter(row => row.account.id !== currentLead && row.login === 'ok' && !row.account.teamExcluded)
+      const saved = readSetting(this.db, this.keepUsedKey(id))
+      // 이전 불리언 저장값은 어느 팀원이 쓰였는지 알 수 없어 모든 기존 팀원을 확인한다.
+      const used = new Set<string>(saved === '1' ? accounts.filter(row => row.account.id !== currentLead).map(row => row.account.id) : saved ? JSON.parse(saved) : [])
+      const overStop = teammates.filter(({ usage }) => usage && atTeammateStop(usage, teammateStopPercent))
+      // 한도에 도달한 계정만으로는 쓰임이 시작되지 않지만, 이미 쓰였다면 그 계정의 초기화도 확인한다.
+      if (saved !== undefined || overStop.some(({ usage }) => usage && headroom(usage) >= 0)) {
+        for (const row of overStop) used.add(row.account.id)
+      }
+      // 빠진 팀원과 조회 실패는 쓰임을 지우지 않는다. 기준 미만을 실제로 확인한 계정만 초기화한다.
+      for (const { account, usage } of teammates) {
+        if (usage?.windows.length && !atTeammateStop(usage, teammateStopPercent)) used.delete(account.id)
+      }
+      if (saved !== undefined || used.size) {
+        if (!used.size && teammates.length > 0 && teammates.every(({ usage }) => usage?.windows.length && !atTeammateStop(usage, teammateStopPercent))) {
+          this.clearKeepTeam(id)
+          keep = false
+          autoCleared = true
+          log.info('orchestra', `keep team auto cleared ${id} threshold=${teammateStopPercent}%`)
+        } else {
+          const next = JSON.stringify([...used])
+          if (next !== saved) {
+            saveSetting(this.db, this.keepUsedKey(id), next)
+            log.info('orchestra', `keep team used ${id} accounts=${next} threshold=${teammateStopPercent}%`)
+          }
+        }
+      }
+    }
+    // 표시용 모드는 기억값을 쓸 수 있지만, 위의 쓰임 판단에는 섞지 않는다.
+    accounts = accounts.map(row => {
+      const known = row.login === 'ok' && !row.account.teamExcluded ? this.accounts.knownUsage(row.account.id) : null
+      return !row.usage && known && useCached ? { ...row, usage: known } : row
+    })
+    const mode = teamMode(accounts, lead, keep, teammateStopPercent)
+    const before = this.modes.get(id)
+    this.modes.set(id, mode.solo)
+    if (before !== mode.solo) log.info('orchestra', `team mode ${id} lead=${lead} ${mode.solo ? 'solo' : 'orchestra'} keep=${mode.keep}${mode.reasons.length ? ` reasons=${mode.reasons.join(', ')}` : ''}`)
+    if (before !== undefined && before !== mode.solo) {
+      log.info('orchestra', `team mode switch ${id} -> ${mode.solo ? 'solo' : 'orchestra'}${mode.reasons.length ? ` (${mode.reasons.join(', ')})` : ''}`)
+      if (!id.startsWith('draft:')) {
+        if (mode.solo) {
+          const keepNote = mode.stoppedByUsage ? ` 팀 영역의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’ 스위치를 켜면 계속 맡길 수 있습니다.` : ''
+          this.notice(id, `맡을 수 있는 팀원이 없어 단독 사용으로 바꿨습니다(${mode.reasons.map(reason => reason.replace(/ 사용량 모름$/, ' 알 수 없음')).join(', ')}).${keepNote}`)
+          if (mode.stoppedByUsage) this.onUsageSolo(id, teammateStopPercent)
+        } else if (!autoCleared) {
+          this.notice(id, requestedKeep ? `사용자 요청으로 이 대화의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’를 켰습니다.` : '팀원이 다시 일을 맡을 수 있어 팀 모드로 돌아왔습니다.')
+        }
+      }
+    }
+    if (autoCleared) {
+      const restored = before === true && !mode.solo ? ' 팀 모드로 돌아왔습니다.' : ''
+      this.notice(id, `사용량이 초기화되어 팀원 배정 기준(${teammateStopPercent}%)을 다시 적용합니다${restored}`)
+    }
+    if (!separate) this.onTeamModeChanged(id, mode)
+    return mode
+  }
+  /** 리드 세션을 열 때: 지금 모드로 지시문을 고르고 세션이 아는 모드로 기억한다(사용량 조회를 오래 기다리지 않는다) */
+  async launchMode(id: string, leadId: string, separate = false): Promise<boolean> {
+    // 계정 목록을 못 읽으면 사용량을 못 읽은 것과 같이 '모름'으로 보고 단독으로 시작한다.
+    const accounts = await this.teamAccounts(leadId).catch(e => {
+      log.warn('orchestra', `lead startup team mode ${id}: account list unavailable (${e instanceof Error ? e.message : String(e)}), treated as unknown`)
+      return [] as TeamAccount[]
+    })
+    const mode = this.updateTeamMode(id, leadId, accounts, { separate })
+    this.announced.set(separate ? id : this.resolve(id), { solo: mode.solo, keep: mode.keep })
+    return mode.solo
+  }
+  /** 사용자가 말로 요청한 팀원 제외(팀원 창 스위치와 같은 값). 잘못된 계정이 있으면 하나도 바꾸지 않는다 */
+  private async setTeamExcluded(id: string, accountIds: unknown, excluded: unknown) {
+    if (!Array.isArray(accountIds) || !accountIds.length || typeof excluded !== 'boolean') throw new Error('계정과 팀원 제외 값을 확인해 주세요.')
+    for (const accountId of accountIds) this.accounts.get(accountId)
+    for (const accountId of accountIds) this.accounts.setTeamExcluded(accountId, excluded)
+    const { solo, reasons } = await this.teamMode(id)
+    return { solo, reasons, excludedAccountIds: [...this.accounts.teamExcludedIds()] }
+  }
+  async setKeepTeam(id: string, keep: boolean): Promise<TeamMode> {
+    if (typeof keep !== 'boolean') throw new Error(`‘팀원 사용량 ${readWorkerRules(this.userData).teammateStopPercent}% 넘어도 계속 맡기기’ 값을 확인해 주세요.`)
+    id = this.resolve(id)
+    return logOp('orchestra', `keep team ${id}=${keep}`, async () => {
+      const { leadId } = this.context(id)
+      const changed = this.keepsTeam(id) !== keep
+      if (changed) this.keepVersions.set(id, ++this.nextKeepVersion)
+      if (keep) saveSetting(this.db, this.keepKey(id), '1')
+      else this.clearKeepTeam(id)
+      const keepVersion = this.keepReadVersion(id)
+      let switched = false
+      try {
+        const accounts = await this.teamAccounts(leadId, { fresh: true })
+        id = this.resolve(id)
+        const before = this.modes.get(id)
+        const mode = this.updateTeamMode(id, this.context(id).leadId, accounts, { requestedKeep: keep && this.keepsTeam(id), keepVersion })
+        switched = before !== undefined && before !== mode.solo
+        return mode
+      } finally {
+        // 모드 전환이 없어도 저장값 변경을 대화와 다른 화면에 전달한다.
+        id = this.resolve(id)
+        if (changed && !switched && this.keepsTeam(id) === keep) {
+          const { teammateStopPercent } = readWorkerRules(this.userData)
+          this.notice(id, `이 대화의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’를 ${keep ? '켰습니다(팀원 배정 기준 적용 해제).' : '껐습니다(팀원 배정 기준 다시 적용).'}`)
+        }
+      }
+    })
+  }
+  private async keepTeam(id: string): Promise<string> {
+    const mode = await this.setKeepTeam(id, true)
+    if (!mode.keep) return modeSwitchNote(this.userData, mode.solo, false, false)
+    if (mode.solo) return `맡을 수 있는 팀원이 없습니다(${mode.reasons.join(', ')}). 지금은 혼자 처리하세요. ${keepTeamInstruction(mode.teammateStopPercent)}`
+    this.announced.set(this.resolve(id), { solo: false, keep: mode.keep })
+    return modeSwitchNote(this.userData, false, mode.keep)
+  }
+  /** 새로 맡길 후보에만 팀원 배정 중단 기준을 적용한다. */
+  private assignable(id: string, candidates: Candidate[], leadId: string, teammateStopPercent: number): Candidate[] {
+    const keep = this.keepsTeam(id)
+    const excluded = this.accounts.teamExcludedIds()
+    return candidates.filter(c => c.account.id === leadId || (!excluded.has(c.account.id) && (keep || !atTeammateStop(c.usage, teammateStopPercent))))
+  }
+  async candidates(leadId?: string, fresh = false): Promise<Candidate[]> {
+    return this.candidatesWithUsage(await this.teamAccounts(leadId, { fresh }))
+  }
+  private candidatesWithUsage(accounts: TeamAccount[]): Candidate[] {
+    return accounts.flatMap(({ account, usage }) => usage?.windows.length ? [{ account, usage }] : [])
+  }
+  async leadNote(id: string): Promise<string | undefined> {
+    id = this.resolve(id)
+    const { leadId } = this.context(id)
+    const keepVersion = this.keepReadVersion(id)
+    const accounts = await this.teamAccounts(leadId, { fresh: keepVersion !== undefined }).catch(e => { log.warn('orchestra', `team mode ${id}: ${String(e)}`); return undefined })
+    if (accounts) return this.noteForTeam(this.resolve(id), leadId, accounts, keepVersion)
+  }
+  private noteForTeam(id: string, leadId: string, accounts: TeamAccount[], keepVersion?: number): string | undefined {
+    const mode = this.updateTeamMode(id, leadId, accounts, { keepVersion })
+    let switched: string | undefined
+    const announced = this.announced.get(id) ?? { solo: false, keep: false }
+    if (announced.solo !== mode.solo || announced.keep !== mode.keep) {
+      this.announced.set(id, { solo: mode.solo, keep: mode.keep })
+      switched = modeSwitchNote(this.userData, mode.solo, mode.keep, announced.solo !== mode.solo)
+    }
+    const known = this.accounts.cachedUsage()
+    if (known.length && known.every(candidate => headroom(candidate.usage) < 0)) this.notice(id, '모든 계정이 사용 한도에 가깝습니다.')
+    if (mode.solo) return switched
+    const { teammateStopPercent, weeklyWarnPercent } = readWorkerRules(this.userData)
+    const candidates = this.assignable(id, this.candidatesWithUsage(accounts), leadId, teammateStopPercent)
+    return [switched, delegationNote(candidates, weeklyWarnPercent)].filter(Boolean).join('\n') || undefined
+  }
+  private endpointConversation(key: string): string | undefined {
+    return (this.db.prepare('SELECT conversation_id FROM mcp_endpoints WHERE key=?').get(key) as { conversation_id: string } | undefined)?.conversation_id
+  }
+  async leadServer(id: string, separate = false): Promise<McpServerConfig> {
+    if (!separate) id = this.resolve(id)
+    const existing = this.endpoints.get(id)
+    if (existing) return existing
+    const saved = this.db.prepare('SELECT key FROM mcp_endpoints WHERE conversation_id=? LIMIT 1').get(id) as { key: string } | undefined
+    const key = saved?.key ?? randomUUID()
+    if (!saved) this.db.prepare('INSERT INTO mcp_endpoints(key, conversation_id, created_at) VALUES(?,?,?)').run(key, id, Date.now())
+    const conversation = () => this.endpointConversation(key) ?? id
+    const endpoint = await this.bridge.endpoint('lead', (name, args) => this.call(conversation(), name, args), key)
+    this.endpoints.set(id, endpoint)
+    log.info('orchestra', `lead server ${this.resolve(id)} key=${key} ${saved ? 'reused' : 'new'}`)
+    return endpoint
+  }
+  closeLeadServer(id: string): void {
+    const endpoint = this.endpoints.get(id)
+    if (endpoint) this.bridge.revoke(endpoint)
+    this.endpoints.delete(id)
+    this.modes.delete(id)
+    this.announced.delete(id)
+    this.db.prepare('DELETE FROM mcp_endpoints WHERE conversation_id=?').run(id)
+  }
+  adoptLeadServer(from: string, to: string): void {
+    this.db.prepare('UPDATE mcp_endpoints SET conversation_id=? WHERE conversation_id=?').run(to, from)
+    if (this.modes.has(from)) { this.modes.set(to, this.modes.get(from)!); this.modes.delete(from) }
+    if (this.announced.has(from)) { this.announced.set(to, this.announced.get(from)!); this.announced.delete(from) }
+    const endpoint = this.endpoints.get(from)
+    if (!endpoint) return
+    const old = this.endpoints.get(to)
+    if (old && old !== endpoint) this.bridge.revoke(old)
+    this.endpoints.delete(from)
+    this.endpoints.set(to, endpoint)
+  }
+  async call(id: string, name: string, args: any, workerProjectId?: string | null): Promise<unknown> {
+    id = this.resolve(id)
+    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
+    if (this.scheduleTools) {
+      if (name === 'set_schedule_notifications') return this.scheduleTools.setNotifications(args.id, args.enabled)
+      if (name === 'add_schedule') return this.scheduleTools.add(args)
+      if (name === 'list_schedules') return this.scheduleTools.list(args.offset)
+      if (name === 'search_schedules') return this.scheduleTools.search(args.query, args.offset)
+      if (name === 'change_schedule') return this.scheduleTools.change(args.id, args.occurrenceDate, args)
+      if (name === 'mark_schedule') return this.scheduleTools.mark(args.id, args.date, args.state)
+      if (name === 'drop_schedule') return this.scheduleTools.drop(args.id, args.date)
+      if (name === 'complete_schedule') return this.scheduleTools.complete(args.id, args.date)
+    }
+    if (this.favoriteTools) {
+      if (name === 'propose_favorite') return this.favoriteTools.propose(id, args)
+      if (name === 'list_favorites') return this.favoriteTools.list()
+    }
+    if (name === 'switch_lead') return this.switchLead(id, args.provider, args.model, args.account)
+    if (name === 'keep_team') return this.keepTeam(id)
+    if (name === 'dispatch_tasks') {
+      const { leadId } = this.context(id)
+      const keepVersion = this.keepReadVersion(id)
+      const accounts = await this.teamAccounts(leadId, { fresh: true })
+      const mode = this.updateTeamMode(id, leadId, accounts, { keepVersion })
+      if (mode.solo) {
+        log.info('orchestra', `dispatch refused ${id}: solo keep=${mode.keep} (${mode.reasons.join(', ')})`)
+        const guidance = mode.keep ? keepTeamInstruction(readWorkerRules(this.userData).teammateStopPercent) : '사용자가 팀원 배정 기준을 넘어도 팀을 계속 쓰자고 하면 keep_team을 부르세요.'
+        throw new Error(`지금은 단독 사용입니다(${mode.reasons.join(', ')}). 직접 처리하세요. ${guidance}`)
+      }
+      return this.dispatch(id, args.tasks, this.candidatesWithUsage(accounts))
+    }
+    if (name === 'continue_task') return this.continue(id, args.taskId, args.prompt)
+    if (name === 'task_status') {
+      const taskId = args?.taskId
+      const tasks = this.status(id, taskId)
+      const [task] = tasks
+      if (!taskId || !task || task.status === 'running') return tasks
+      const { text, undeclaredFiles } = await this.fetchResult(id, task)
+      return [{ ...task, result: text, ...(undeclaredFiles && { undeclaredFiles }) }]
+    }
+    if (name === 'wait_task') return this.wait(id, args.taskId, args.timeoutSeconds)
+    if (name === 'cancel_task') { await this.cancel(id, args.taskId); return { cancelled: true } }
+    if (name === 'set_team_excluded') return this.setTeamExcluded(id, args.accountIds, args.excluded)
+    if (name === 'get_usage') {
+      const { autoExcluded } = await this.teamMode(id)
+      return Promise.all((await this.accounts.list()).map(async row => ({
+        accountId: row.account.id, provider: row.account.provider, name: row.account.name, login: row.login, teamExcluded: this.accounts.teamExcludedIds().has(row.account.id),
+        ...(autoExcluded[row.account.id] ? { autoExcluded: autoExcluded[row.account.id] } : {}),
+        usage: row.login === 'ok' ? await this.accounts.usage(row.account.id, { fresh: true }).catch(() => null) : null
+      })))
+    }
+    if (name === 'list_addons') return []
+    if (name === 'create_addon') return 'not available yet'
+    if (name === 'view_browser' || name === 'use_browser') {
+      if (!this.useBrowser) throw new Error('한울 브라우저를 쓸 수 없습니다.')
+      return this.useBrowser(id, name, args, workerProjectId)
+    }
+    if (name === 'open_url' || name === 'open_preview') {
+      if (this.openResult) return this.openResult(id, name, name === 'open_url' ? args.url : args.path, args.external === true, workerProjectId)
+      if (name === 'open_url' && args.external === true) {
+        const url = new URL(args.url)
+        if (!['http:', 'https:'].includes(url.protocol)) throw new Error('http 또는 https 주소만 열 수 있습니다.')
+        await this.openUrl(url.href)
+        return { opened: true, kind: 'external', url: url.href }
+      }
+      throw new Error('한울에서 결과를 열 수 없습니다.')
+    }
+    throw new Error('알 수 없는 도구입니다.')
+  }
+  status(id: string, taskId?: string): Task[] {
+    id = this.resolve(id)
+    return (taskId ? this.db.prepare('SELECT * FROM tasks WHERE conversation_id=? AND id=?').all(id, taskId)
+      : this.db.prepare('SELECT * FROM tasks WHERE conversation_id=?').all(id)) as Task[]
+  }
+  workerView(id: string, action?: WorkerTabAction): WorkerViewState {
+    id = this.resolve(id)
+    const rows = this.db.prepare(`SELECT t.id, t.title, t.status, t.started_at, t.ended_at, a.provider, a.name, s.model
+      FROM tasks t LEFT JOIN accounts a ON a.id=t.worker_account_id LEFT JOIN sessions s ON s.id=t.session_id
+      WHERE t.conversation_id=? ORDER BY t.started_at, t.rowid`).all(id) as
+      (Pick<Task, 'id' | 'title' | 'status' | 'started_at' | 'ended_at'> & { provider: Provider | null; name: string | null; model: string | null })[]
+    const tabs = workerTabs(this.db, id, new Set(rows.map(row => row.id)), action)
+    if (action && action.type !== 'lead') log.info('worker-view', `tab ${action.type} ${id} ${action.taskId}`)
+    return { tabs, tasks: rows.map(row => {
+      const worker = this.workers.get(row.id)
+      return {
+        id: row.id, title: row.title, status: row.status, startedAt: row.started_at, endedAt: row.ended_at ?? undefined,
+        provider: row.provider ?? worker?.account?.provider, accountName: row.name ?? worker?.account?.name,
+        model: row.model ?? worker?.model, waitingPermission: this.waitingPermissions.has(row.id),
+        ...(row.status === 'running' ? { workActivity: this.taskWork(row.id) } : {})
+      }
+    }) }
+  }
+  async workerHistory(id: string, taskId: string): Promise<WorkerHistory> {
+    return logOp('worker-view', `read ${taskId}`, async () => {
+      const [task] = this.status(id, taskId)
+      if (!task) throw new Error('작업을 찾을 수 없습니다.')
+      const row = this.db.prepare(`SELECT s.provider_session_id, a.id, a.provider, a.name, a.home
+        FROM sessions s JOIN accounts a ON a.id=s.account_id
+        WHERE s.id=? AND s.account_id=? AND s.conversation_id=? AND s.role='worker' AND s.cleaned_at IS NULL`)
+        .get(task.session_id, task.worker_account_id, task.conversation_id) as (Account & { provider_session_id: string }) | undefined
+      const result = task.status === 'running' ? undefined : this.results.get(task.id)
+      let messages: WorkerHistory['messages'] = null
+      if (row) {
+        try { messages = await readSession(this.db, row, row.provider_session_id, this.context(task.conversation_id).cwd, true) }
+        catch (e) { log.warn('worker-view', `official history ${taskId}: ${String(e)}`) }
+        const states = row.provider === 'codex' ? this.workers.get(taskId)?.session?.subagents?.() : undefined
+        if (states && messages) messages = messages.map(message => message.activity
+          ? { ...message, activity: withCodexAgentStates(message.activity, id => states.get(id)) }
+          : message)
+      }
+      return {
+        files: JSON.parse(task.files),
+        messages: messages?.length ? messages : null,
+        result: result && { text: result.text, files: result.files }
+      }
+    })
+  }
+  private async resultText(task: Task): Promise<string | undefined> {
+    const result = this.results.get(task.id)
+    if (result) return result.text
+    const row = this.db.prepare('SELECT provider_session_id FROM sessions WHERE id=?').get(task.session_id) as { provider_session_id: string } | undefined
+    if (!row || !task.worker_account_id) return
+    try {
+      const messages = await sessionService(this.db).readMessages(this.accounts.get(task.worker_account_id), row.provider_session_id, this.context(task.conversation_id).cwd)
+      return messages?.findLast(message => message.role === 'lead')?.text
+    } catch (e) { log.warn('orchestra', `read result ${task.id}: ${String(e)}`) }
+  }
+  private async fetchResult(id: string, task: Task) {
+    const message = this.results.get(task.id)
+    const text = message?.text ?? await this.resultText(task)
+    // 받은 것으로 확정할지는 대화가 정한다(리드 턴이 끝까지 마쳐야 전달됨, 취소·오류면 자동 전달로 다시 보낸다)
+    if (message) this.delivered(id, message)
+    return { text, undeclaredFiles: message?.undeclaredFiles }
+  }
+  hasRunningTasks(id: string): boolean {
+    id = this.resolve(id)
+    return [...this.workers.values()].some(worker => worker.task.conversation_id === id && worker.busy) ||
+      !!this.db.prepare("SELECT 1 FROM tasks WHERE conversation_id=? AND status IN ('running','question')").get(id)
+  }
+  taskActivity(): { workers: number; questions: number } {
+    const counts = this.db.prepare(`SELECT COUNT(CASE WHEN status='running' THEN 1 END) AS workers,
+      COUNT(CASE WHEN status='question' THEN 1 END) AS questions FROM tasks WHERE status IN ('running','question')`)
+    return counts.get() as { workers: number; questions: number }
+  }
+  async deleteConversation(id: string): Promise<void> {
+    id = this.resolve(id)
+    await logOp('orchestra', `delete conversation ${id}`, async () => {
+      for (const task of this.status(id)) {
+        await this.cancel(id, task.id)
+        const worker = this.workers.get(task.id)
+        if (worker) {
+          clearTimeout(worker.timer)
+          await this.closeProcess(worker, 'replace worker')
+          if (worker.endpoint) this.bridge.revoke(worker.endpoint)
+        }
+        this.workers.delete(task.id)
+        this.results.delete(task.id)
+        for (const wake of [...this.waiters.get(task.id) ?? []]) wake()
+        this.waiters.delete(task.id)
+      }
+      const endpoint = this.endpoints.get(id)
+      if (endpoint) this.bridge.revoke(endpoint)
+      this.endpoints.delete(id)
+      // 저장된 리드 도구 연결 키도 지운다(지운 대화의 키로 더 이상 불리지 않게)
+      const removed = this.db.prepare('DELETE FROM mcp_endpoints WHERE conversation_id=?').run(id).changes
+      log.info('orchestra', `delete conversation ${id}: ${removed} endpoint keys removed`)
+    })
+  }
+  /** 기다려서 받기: 끝남·오류·중지·질문까지 기다렸다가 상태와 결과(또는 질문)를 돌려준다. 시간이 다 되면 지금 상태만 돌려준다. */
+  async wait(id: string, taskId: string, timeoutSeconds?: number): Promise<{ taskId: string; title: string; status: Task['status']; result?: string; question?: string; timedOut?: boolean; undeclaredFiles?: string[] }> {
+    if (typeof taskId !== 'string' || !taskId) throw new Error('작업 번호를 입력해 주세요.')
+    const seconds = Math.min(Math.max(Number.isFinite(timeoutSeconds) ? Number(timeoutSeconds) : 600, 1), 1800)
+    const started = Date.now()
+    const current = () => { const t = this.status(id, taskId)[0]; if (!t) throw new Error('작업을 찾을 수 없습니다.'); return t }
+    let task = current()
+    const settled = (t: Task) => t.status !== 'running' && !this.workers.get(t.id)?.busy
+    if (!settled(task)) {
+      await new Promise<void>(resolve => {
+        const set = this.waiters.get(taskId) ?? new Set<() => void>()
+        const done = () => { clearTimeout(timer); clearInterval(poll); set.delete(done); if (!set.size) this.waiters.delete(taskId); resolve() }
+        const timer = setTimeout(done, seconds * 1000)
+        // 앱 재시작 등으로 결과 알림 없이 상태가 바뀐 경우도 잡는다.
+        const poll = setInterval(() => { try { if (settled(current())) done() } catch { done() } }, 1000)
+        set.add(done); this.waiters.set(taskId, set)
+      })
+      task = current()
+    }
+    log.info('orchestra', `wait_task ${taskId} ${task.status} ${Date.now() - started}ms`)
+    if (task.status === 'running') return { taskId, title: task.title, status: task.status, timedOut: true }
+    const { text, undeclaredFiles } = await this.fetchResult(id, task)
+    return { taskId, title: task.title, status: task.status, ...(task.status === 'question' ? { question: text } : { result: text }), ...(undeclaredFiles && { undeclaredFiles }) }
+  }
+  dispatch(id: string, tasks: TaskInput[], candidates?: Candidate[]): { taskIds: string[] } {
+    id = this.resolve(id)
+    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
+    if (!Array.isArray(tasks) || !tasks.length) throw new Error('맡길 일을 입력해 주세요.')
+    const { cwd, projectId, leadId } = this.context(id)
+    const paths = new Map<string, string>()
+    const prompts = new Set([...this.workers.values()].filter(w => (w.busy || w.task.status === 'question') && w.task.conversation_id === id).map(w => w.prompt))
+    const occupied = this.db.prepare("SELECT t.files, t.title, p.path AS cwd FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.status IN ('running','question')").all() as { files: string; title: string; cwd: string }[]
+    for (const task of occupied) for (const file of JSON.parse(task.files)) paths.set(realAbsolute(path.resolve(task.cwd, file)).toLowerCase(), task.title)
+    for (const task of tasks) {
+      if (!task || typeof task.title !== 'string' || !task.title.trim() || /[\r\n]/.test(task.title) || typeof task.prompt !== 'string' || !task.prompt.trim()
+        || !Array.isArray(task.files) || !task.files.every(f => typeof f === 'string' && f.trim())
+        || (task.worker !== undefined && typeof task.worker !== 'string') || (task.model !== undefined && typeof task.model !== 'string') || (task.effort !== undefined && typeof task.effort !== 'string')) throw new Error('제목·지시·파일 목록을 확인해 주세요.')
+      // 도구 입력에 없는 키(예: provider)는 조용히 무시되면 자동 배정으로 엉뚱한 계정이 맡으므로 거부한다
+      const unknown = Object.keys(task).filter(key => !DISPATCH_KEYS.has(key))
+      if (unknown.length) {
+        log.warn('orchestra', `dispatch rejected unknown keys: ${unknown.join(',')}`)
+        throw new Error(`알 수 없는 항목입니다: ${unknown.join(', ')}. 팀원 지정은 worker(Claude, Codex 또는 계정 ID)로 하세요.`)
+      }
+      if (!task.files.length && !/read.only|읽기.?전용|조회만/i.test(task.prompt)) throw new Error('파일 목록이 비면 읽기 전용임을 지시에 적어 주세요.')
+      const selected = task.worker?.trim()
+      if (task.worker !== undefined && (!selected || (!['codex', 'claude'].includes(selected.toLowerCase()) &&
+        !this.db.prepare('SELECT 1 FROM accounts WHERE id=?').get(selected)))) {
+        throw new Error('팀원은 Claude, Codex 또는 등록된 계정 ID로 지정해 주세요. 자동으로 고르려면 worker를 생략하세요.')
+      }
+      const prompt = normalizePrompt(task.prompt)
+      for (const file of new Set(task.files)) {
+        const absolute = realAbsolute(path.resolve(cwd, file)).toLowerCase()
+        if (paths.has(absolute)) throw new Error(`이미 맡긴 파일입니다: ${file} (작업: ${paths.get(absolute)})`)
+        paths.set(absolute, task.title)
+      }
+      if (prompts.has(prompt)) throw new Error('같은 요청을 처리 중입니다. 진행 중인 작업을 기다려 주세요.')
+      prompts.add(prompt)
+    }
+    const workers = this.db.transaction(() => tasks.map(input => {
+      const task: Task = { id: randomUUID(), conversation_id: id, worker_account_id: null, session_id: null, title: input.title, files: JSON.stringify(input.files), status: 'running', started_at: Date.now(), ended_at: null }
+      this.db.prepare('INSERT INTO tasks (id,conversation_id,project_id,lead_account_id,worker_account_id,session_id,title,files,status,started_at,ended_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+        .run(task.id, id, projectId, leadId, null, null, task.title, task.files, task.status, task.started_at, null)
+      const worker: Worker = { requestId: this.requestId(id), task, rowId: randomUUID(), busy: true, cancelled: false, prompt: normalizePrompt(input.prompt) }
+      this.workers.set(task.id, worker)
+      return { worker, input }
+    }))()
+    for (const { worker, input } of workers) {
+      try { this.onDispatch(id, worker.task.title, worker.task.id) }
+      catch (e) { log.warn('orchestra', `dispatch notice ${worker.task.id}: ${String(e)}`) }
+      this.progress(worker, { t: 'task', status: 'running' })
+      // Start the worker after the MCP response is produced.
+      worker.work = new Promise<void>(ok => setImmediate(ok)).then(() => turnTiming.run(new TurnTiming(`worker ${worker.task.id}`), () => this.run(worker, input.prompt, input.worker, input.model, input.effort, candidates)))
+        .catch(e => log.error('orchestra', `task ${worker.task.id}: ${String(e)}`))
+    }
+    return { taskIds: workers.map(w => w.worker.task.id) }
+  }
+  continue(id: string, taskId: string, prompt: string): { taskId: string } {
+    id = this.resolve(id)
+    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
+    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('후속 지시를 입력해 주세요.')
+    const task = this.status(id, taskId)[0]
+    if (!task) throw new Error('작업을 찾을 수 없습니다.')
+    let worker = this.workers.get(taskId)
+    if (worker?.busy || task.status === 'running') throw new Error('이미 작업 중입니다.')
+    if (codexExecControl(worker?.session)?.processPending()) throw new Error('이전 Codex 작업이 아직 종료되지 않았습니다.')
+    // Reacquire file ownership before a follow-up, including tasks resumed after an app restart.
+    const { cwd } = this.context(id)
+    const files: string[] = JSON.parse(task.files)
+    const busy = this.db.prepare("SELECT t.files, p.path AS cwd FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.status IN ('running','question') AND t.id<>?").all(taskId) as { files: string; cwd: string }[]
+    if (busy.some(t => (JSON.parse(t.files) as string[]).some(f => files.some(file => realAbsolute(path.resolve(cwd, file)).toLowerCase() === realAbsolute(path.resolve(t.cwd, f)).toLowerCase())))) throw new Error('다른 팀원이 맡은 파일입니다.')
+    if (!worker) {
+      const session = task.session_id ? this.db.prepare('SELECT * FROM sessions WHERE id=? AND cleaned_at IS NULL').get(task.session_id) as { id: string; provider_session_id: string; model: string } | undefined : undefined
+      if (!session || !task.worker_account_id) throw new Error('이 작업의 세션을 이어 할 수 없습니다.')
+      worker = { task, account: this.accounts.get(task.worker_account_id), rowId: session.id, providerId: session.provider_session_id, model: session.model, busy: false, cancelled: false }
+      this.workers.set(taskId, worker)
+    }
+    clearTimeout(worker.timer); worker.timer = undefined
+    worker.prompt = normalizePrompt(prompt)
+    worker.cancelled = false; worker.execTurn = undefined; worker.question = undefined; worker.busy = true
+    this.results.delete(taskId)
+    this.setStatus(worker, 'running')
+    this.progress(worker, { t: 'task', status: 'running' })
+    worker.work = turnTiming.run(new TurnTiming(`worker ${worker.task.id}`), () => this.run(worker, prompt))
+      .catch(e => log.error('orchestra', `task ${worker.task.id}: ${String(e)}`))
+    return { taskId }
+  }
+  private setStatus(worker: Worker, status: Task['status']): void {
+    worker.task.status = status; worker.task.ended_at = status === 'running' || status === 'question' ? null : Date.now()
+    this.db.prepare('UPDATE tasks SET status=?, ended_at=? WHERE id=?').run(status, worker.task.ended_at, worker.task.id)
+  }
+  private progress(worker: Worker, event: ChatEvent['event']): void {
+    this.onProgress({ conversationId: worker.task.conversation_id, taskId: worker.task.id, taskTitle: worker.task.title,
+      requestId: worker.requestId, accountName: worker.account?.name, workerModel: worker.model, provider: worker.account?.provider, event, version: 0 })
+  }
+  private persist(worker: Worker): void {
+    if (!worker.session?.sessionId) return
+    worker.providerId = worker.session.sessionId
+    this.db.prepare("INSERT INTO sessions(id,conversation_id,account_id,role,provider_session_id,model,created_at) VALUES(?,?,?,'worker',?,?,?) ON CONFLICT(id) DO UPDATE SET provider_session_id=excluded.provider_session_id")
+      .run(worker.rowId, worker.task.conversation_id, worker.account!.id, worker.providerId, worker.model, Date.now())
+    worker.task.session_id = worker.rowId
+    this.db.prepare('UPDATE tasks SET session_id=?,worker_account_id=? WHERE id=?').run(worker.rowId, worker.account!.id, worker.task.id)
+  }
+  /** 대화 권한 선택이 원래 설정 파일을 바꿨을 때 그 계정의 실행 중 워커에 공식 명령으로 바로 적용한다 */
+  async applyPermissionMode(accountId: string, mode: string): Promise<void> {
+    for (const worker of this.workers.values()) {
+      if (worker.account?.id !== accountId || !worker.session?.setPermissionMode) continue
+      await worker.session.setPermissionMode(mode).catch(e => log.warn('orchestra', `permission ${worker.task.id}: ${String(e)}`))
+    }
+  }
+  private async permission(worker: Worker, request: PermissionRequest) {
+    const conversationId = this.resolve(worker.task.conversation_id)
+    request = { ...request, taskTitle: worker.task.title }
+    if (worker.cancelled || this.stopped || !worker.busy) return this.permissions.deny(request, 'worker inactive', conversationId)
+    this.persist(worker)
+    const files: string[] = JSON.parse(worker.task.files)
+    const raw = request.raw as any
+    const { cwd } = this.context(worker.task.conversation_id)
+    const requested: string[] = raw.input?.file_path ? [raw.input.file_path] : Array.isArray(raw.changes) ? raw.changes.flatMap((c: any) => c.path ? [c.path] : []) : raw.changes ? Object.keys(raw.changes) : []
+    if (request.kind === 'file' && request.tool !== 'Read' && (!requested.length || requested.some(f => !files.some(file => realAbsolute(path.resolve(cwd, file)).toLowerCase() === realAbsolute(path.resolve(cwd, f)).toLowerCase())))) return this.permissions.deny(request, 'outside assigned files', conversationId)
+    const id = worker.task.id
+    const pending = this.permissions.request(request, conversationId)
+    this.waitingPermissions.set(id, (this.waitingPermissions.get(id) ?? 0) + 1)
+    this.progress(worker, { t: 'workerPermission' })
+    try { return await pending }
+    finally {
+      const remaining = (this.waitingPermissions.get(id) ?? 1) - 1
+      if (remaining) this.waitingPermissions.set(id, remaining)
+      else this.waitingPermissions.delete(id)
+      this.progress(worker, { t: 'workerPermission' })
+    }
+  }
+  private async run(worker: Worker, prompt: string, requested?: string, model?: string, effort?: string, candidates?: Candidate[]): Promise<void> {
+    const task = worker.task
+    const startedAt = performance.now()
+    let text = '', status: Task['status'] = 'done'
+    let changes: FileChanges | undefined
+    try {
+      changes = new FileChanges(this.context(task.conversation_id).cwd)
+      await logOp('orchestra', `task ${worker.task.id}`, async () => {
+        await worker.closing
+        if (worker.cancelled || this.stopped) return
+        if (!worker.account) {
+          const { leadMarginPercent, teammateStopPercent, freeAccountsFirst } = readWorkerRules(this.userData)
+          const leadId = this.context(task.conversation_id).leadId
+          const available = candidates ?? await this.candidates(leadId, true)
+          const picked = chooseWorker(this.assignable(task.conversation_id, available, leadId, teammateStopPercent), leadId, requested, leadMarginPercent, freeAccountsFirst)
+          if (!picked) { this.notice(task.conversation_id, '일을 맡을 수 있는 AI 팀원이 없습니다. 계정의 로그인과 사용 한도를 확인해 주세요.'); throw new Error(requested ? `지정한 팀원(${requested})를 배정할 수 없습니다. 로그인과 사용 한도를 확인해 주세요.` : '일을 맡을 수 있는 계정이 없습니다.') }
+          worker.account = picked.account; worker.model = model ?? picked.account.workerModel; worker.effort = effort ?? this.accounts.get(picked.account.id).workerEffort
+          if (worker.effort !== 'default' && !(await this.adapters[worker.account.provider].listEfforts?.(worker.account) ?? ['default']).includes(worker.effort!)) throw new Error('일을 맡은 AI의 생각 깊이를 확인해 주세요.')
+          if (worker.model !== 'default' && !(await this.adapters[worker.account.provider].listModels(worker.account)).includes(worker.model!)) throw new Error(`이 계정에서 쓸 수 없는 모델입니다: ${worker.model}`)
+          this.db.prepare('UPDATE tasks SET worker_account_id=? WHERE id=?').run(worker.account.id, worker.task.id)
+          worker.task.worker_account_id = worker.account.id
+        }
+        if (worker.cancelled || this.stopped) return
+        if (!worker.session) {
+          this.progress(worker, { t: 'task', status: 'running' })
+          if (!worker.endpoint) worker.endpoint = await this.bridge.endpoint('worker', async (name, args) => {
+            if (name === 'ask_lead') {
+              if (typeof args.question !== 'string' || !args.question.trim()) throw new Error('질문을 입력해 주세요.')
+              worker.question = args.question
+              log.info('orchestra', `task ${worker.task.id} question received`)
+              return '질문을 보냈습니다. 이번 턴을 마치고 리드의 답변을 기다리세요.'
+            }
+            if (name === 'open_url' || name === 'open_preview' || name === 'view_browser' || name === 'use_browser') {
+              const project = this.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id=?').get(task.id) as { projectId: string | null } | undefined
+              return this.call(task.conversation_id, name, args, project?.projectId ?? null)
+            }
+            return this.call(task.conversation_id, name, args)
+          })
+          const global = launchRules(this.db, worker.account)
+          const instructions = [WORKER_INSTRUCTIONS, global].filter(Boolean).join('\n\n')
+          worker.session = await this.adapters[worker.account.provider].open({ acc: worker.account, cwd: this.context(task.conversation_id).cwd, get conversationId() { return task.conversation_id }, role: 'worker', resumeId: worker.providerId,
+            model: worker.model, effort: worker.effort, instructions, instructionsFile: writeInstructions(this.userData, worker.rowId, instructions), mcpServers: [worker.endpoint] })
+          worker.session.onPermission(r => this.permission(worker, r))
+          const publishWork = () => this.progress(worker, { t: 'workActivity', activity: this.taskWork(task.id) })
+          worker.session.onSubagents?.(publishWork)
+          onClaudeBackgroundChanged(worker.session, publishWork)
+        }
+        if (worker.session) {
+          turnTiming.getStore()?.mark('process-ready')
+          // 원래 설정 파일 값으로 시작한다(밖에서 바뀌었어도 이번 턴부터 따른다)
+          await syncSessionPermission(worker.account, worker.session)
+        }
+        this.persist(worker)
+        if (worker.cancelled || this.stopped) return
+        events.emit('task.started', { conversationId: task.conversation_id, taskId: worker.task.id })
+        if (worker.cancelled || this.stopped) return
+        worker.execTurn = codexExecControl(worker.session)
+        const attached = worker.account.provider === 'codex' ? this.workerImages(task.conversation_id, prompt) : []
+        const validated = attached.length ? prepareAttachments(attached, this.userData) : undefined
+        const images = validated?.images.map(image => {
+          if (!image.path.includes(',')) return image
+          // Codex CLI treats commas as image separators, even inside one argv value.
+          const id = this.resolve(task.conversation_id)
+          const directory = path.join(this.userData, 'attachments', id)
+          if (directory.includes(',')) throw new Error('Codex에 사진을 전달하려면 첨부 저장 경로에 쉼표가 없어야 합니다.')
+          mkdirSync(directory, { recursive: true })
+          this.db.prepare('INSERT OR IGNORE INTO attachment_roots VALUES(?,?)').run(id, id)
+          const file = path.join(directory, randomUUID() + path.extname(image.path))
+          copyFileSync(image.path, file)
+          return { ...image, path: file }
+        })
+        const instruction = `작업: ${worker.task.title}\n수정할 파일: ${worker.task.files}\n${prompt}`
+        const input = images?.length ? (() => {
+          const existing = attachmentsFrom(instruction)
+          const other = existing.attachments?.filter(file => !attached.some(image => image.path === file.path)) ?? []
+          const recorded = images.map((image, index) => ({ ...attached[index], path: image.path }))
+          return attachmentBlock(existing.text, [...other, ...recorded], this.context(task.conversation_id).cwd)
+        })() : instruction
+        for await (const event of worker.session.send(input, images?.length ? { images } : undefined)) {
+          turnTiming.getStore()?.mark('first-event')
+          if (event.t === 'text') turnTiming.getStore()?.mark('first-text')
+          this.persist(worker)
+          this.progress(worker, event)
+          if (event.t === 'text') text += event.delta
+          if (event.t === 'done') text = event.text
+          if (event.t === 'error') throw new Error(event.message)
+          if (event.t === 'file') changes!.add(event.path, event.change)
+          if (event.t === 'tool') events.emit('tool.used', { conversationId: task.conversation_id, name: event.name, phase: event.phase })
+        }
+      })
+      if (worker.question) {
+        status = 'question'
+        text = worker.question
+        log.info('orchestra', `task ${worker.task.id} ended with question ${Math.round(performance.now() - startedAt)}ms`)
+      }
+    } catch (e) { status = 'error'; text = String(e); this.progress(worker, { t: 'error', code: 'other', message: text }) }
+    finally {
+      const exec = worker.execTurn ?? codexExecControl(worker.session)
+      if ((worker.cancelled || this.stopped) && !worker.execTurn?.terminal()) status = this.stopped ? 'stopped' : 'cancelled'
+      const finish = async (step: string, fn: () => unknown) => {
+        try { await fn() } catch (e) { log.error('orchestra', `finish ${worker.task.id} ${step}: ${String(e)}`) }
+      }
+      await finish('permissions', () => { if (worker.session) this.permissions.denySession(worker.session.sessionId) })
+      if (this.stopped || worker.cancelled || status === 'error') {
+        const closing = () => finish('close', () => this.closeProcess(worker, status))
+        if (exec) void closing()
+        else await closing()
+      }
+      else if (worker.session) worker.timer = setTimeout(() => { worker.timer = undefined; void this.closeProcess(worker).catch(e => log.error('orchestra', String(e))) }, 10 * 60 * 1000)
+      let files: ResultFile[] = []
+      await finish('files', () => { files = changes?.list() ?? [] })
+      let undeclaredFiles: string[] = []
+      await finish('audit', () => { undeclaredFiles = this.auditChanges(worker.task, files) })
+      const message: TaskMessage = { task: worker.task, accountId: worker.account?.id ?? null, kind: status === 'question' ? 'task_question' : 'task_result', text, files,
+        ...(undeclaredFiles.length && { undeclaredFiles }) }
+      this.results.set(worker.task.id, message)
+      if (!exec) worker.busy = false
+      await finish('status', () => this.setStatus(worker, status))
+      await finish('idle', () => this.progress(worker, { t: 'idle', status: status === 'error' ? 'error' : status === 'done' ? 'done' : status === 'question' ? 'question' : 'stopped' }))
+      await finish('event', () => events.emit('task.finished', { conversationId: task.conversation_id, taskId: worker.task.id, status, title: worker.task.title, provider: worker.account?.provider, question: worker.question }))
+      // 도구로 이미 받았어도 대화에 넘긴다: 받은 턴이 취소·오류로 끝나면 대화가 자동 전달로 다시 보낸다
+      if (!this.stopped) await finish('result', () => this.result(message))
+      worker.busy = false
+      for (const wake of [...this.waiters.get(worker.task.id) ?? []]) wake()
+    }
+  }
+  private auditChanges(task: Task, files: ResultFile[]): string[] {
+    // 미리 허용된 원래 AI 명령은 한울을 거치지 않으므로 실제 변경 비교가 마지막 안전망이다.
+    const cwd = this.context(task.conversation_id).cwd
+    const declared = (JSON.parse(task.files) as string[]).map(f => realAbsolute(path.resolve(cwd, f)).toLowerCase())
+    const actual = files.map(f => ({ file: f.path, key: realAbsolute(path.resolve(cwd, f.path)).toLowerCase() }))
+    const outside = actual.filter(f => !declared.some(entry => isInside(entry, f.key))).map(f => f.file)
+    if (outside.length) log.warn('orchestra', `task ${task.id} 선언 밖 변경 파일: ${JSON.stringify(outside)}`)
+    // 최근 작업은 완료 후 10분까지 비교한다.
+    const others = this.db.prepare(`SELECT t.*, p.path AS cwd FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.id<>? AND (t.ended_at IS NULL OR t.ended_at>=?)`).all(task.id, task.started_at - 10 * 60 * 1000) as (Task & { cwd: string })[]
+    for (const other of others) {
+      const otherFiles = [...JSON.parse(other.files) as string[], ...(this.results.get(other.id)?.files ?? []).map(f => f.path)]
+      const keys = new Set(otherFiles.map(f => realAbsolute(path.resolve(other.cwd, f)).toLowerCase()))
+      const overlap = actual.filter(f => keys.has(f.key))
+      if (overlap.length) this.notice(task.conversation_id, `두 작업이 같은 파일을 고쳤습니다: ${overlap.map(f => f.file).join(', ')} (작업: ${task.title}, ${other.title})`)
+    }
+    return outside
+  }
+  private async closeProcess(worker: Worker, reason = 'idle'): Promise<void> {
+    if (worker.closing) return worker.closing
+    const session = worker.session
+    try { this.persist(worker) } catch (e) { log.error('orchestra', `close persist ${worker.task.id}: ${String(e)}`) }
+    const exec = codexExecControl(session)
+    if (!exec) worker.session = undefined
+    if (session) {
+      this.permissions.denySession(session.sessionId)
+      worker.closing = logOp('orchestra', `close ${reason} ${worker.task.id}`, () => session.close(`worker ${reason}`))
+      try {
+        await worker.closing
+        if (exec && !exec.processPending()) worker.session = undefined
+      } finally { worker.closing = undefined }
+    }
+  }
+  async cancel(id: string, taskId: string): Promise<void> {
+    const task = this.status(id, taskId)[0]
+    if (!task) throw new Error('작업을 찾을 수 없습니다.')
+    if (!['running', 'question'].includes(task.status)) return
+    const worker = this.workers.get(taskId)
+    if (worker) {
+      const exec = codexExecControl(worker.session)
+      if (worker.busy && worker.execTurn?.terminal()) { await worker.work; return }
+      if (worker.cancelled && worker.busy && exec) { await worker.work; return }
+      worker.cancelled = true; clearTimeout(worker.timer)
+      if (worker.session) this.permissions.denySession(worker.session.sessionId)
+      if (exec && worker.busy) {
+        void this.closeProcess(worker, 'cancel').catch(e => log.error('orchestra', `cancel close ${taskId}: ${String(e)}`))
+        await worker.work
+        return
+      }
+      await worker.session?.cancel().catch(e => log.error('orchestra', `cancel ${taskId}: ${String(e)}`))
+      await this.closeProcess(worker, 'cancel').catch(e => log.error('orchestra', `cancel close ${taskId}: ${String(e)}`))
+      await worker.work
+    }
+    this.db.prepare("UPDATE tasks SET status='cancelled',ended_at=? WHERE id=? AND status IN ('running','question')").run(Date.now(), taskId)
+  }
+  /** 지금 일하는 중인 계정들(팀 표시: 일하는 중) */
+  workingAccounts(): string[] {
+    return [...this.workers.values()].filter(w => w.task.status === 'running').map(w => w.account?.id ?? w.task.worker_account_id).filter((id): id is string => !!id)
+  }
+  taskAccountId(taskId: string): string | undefined {
+    const worker = this.workers.get(taskId)
+    return worker?.account?.id ?? worker?.task.worker_account_id ?? undefined
+  }
+  taskWork(taskId: string): WorkActivity {
+    const worker = this.workers.get(taskId)
+    if (worker?.task.status !== 'running') return {}
+    const tasks = claudeTaskActivity(worker.session)
+    const subagents = tasks?.subagents ?? [...worker.session?.subagents?.().values() ?? []].filter(status => status === 'started').length
+    const background = tasks?.background
+    const waiting = tasks?.waiting ?? worker.execTurn?.waitingForChildren()
+    return { worker: !waiting || !(subagents || background), subagents, background }
+  }
+  accountWork(accountId: string): WorkActivity {
+    return combineWorkActivity([...this.workers.keys()].flatMap(id => this.taskAccountId(id) === accountId ? [this.taskWork(id)] : []))
+  }
+  /** 이 계정의 워커 작업을 멈추고 프로세스를 닫는다(계정 연결 끊기·지우기 전) */
+  async closeAccount(accountId: string): Promise<void> {
+    for (const worker of [...this.workers.values()].filter(w => w.account?.id === accountId || w.task.worker_account_id === accountId)) {
+      if (worker.busy) await this.cancel(worker.task.conversation_id, worker.task.id).catch(e => log.warn('orchestra', `close account cancel ${worker.task.id}: ${String(e)}`))
+      else { clearTimeout(worker.timer); await this.closeProcess(worker, 'close account') }
+      if (codexExecControl(worker.session)) await this.closeProcess(worker, 'close account')
+      this.workers.delete(worker.task.id)
+    }
+  }
+  async close(): Promise<void> {
+    this.stopped = true
+    for (const worker of this.workers.values()) {
+      worker.cancelled = true; clearTimeout(worker.timer)
+      await this.closeProcess(worker, 'app quit').catch(e => log.error('orchestra', `shutdown close ${worker.task.id}: ${String(e)}`))
+    }
+    await Promise.all([...this.workers.values()].map(w => w.work))
+    await this.bridge.close()
+  }
+  async closeForCleanup(): Promise<void> {
+    if ([...this.workers.values()].some(w => w.busy)) throw new Error('맡긴 일을 끝내거나 중지한 뒤 정리해 주세요.')
+    for (const worker of this.workers.values()) { clearTimeout(worker.timer); await this.closeProcess(worker, 'cleanup') }
+    this.workers.clear()
+  }
+}
