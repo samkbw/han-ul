@@ -4,7 +4,8 @@ on:
   pull_request:
   push:
     branches: [dev]
-    tags: ["v*"]
+  # Manual run = release. The tag is created together with the published files.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,6 +13,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     defaults:
       run:
         working-directory: app
@@ -23,20 +26,24 @@ jobs:
         with:
           node-version: "24.13.0"
           package-manager-cache: false
-      - name: Check release tag
-        if: github.ref_type == 'tag'
+      - name: Read release version
+        id: version
+        if: github.event_name == 'workflow_dispatch'
         env:
-          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:TAG -cne "v$version") { throw "Expected tag v$version" }
+          $tag = "v" + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tags = gh api "repos/$env:GITHUB_REPOSITORY/tags" --paginate --jq ".[].name"
+          if ($LASTEXITCODE -ne 0) { throw "Cannot read tags" }
+          if ($tags -ccontains $tag) { throw "$tag is already released" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
       - run: npm ci
       - run: npm run typecheck
-      - if: github.ref_type != 'tag'
+      - if: github.event_name != 'workflow_dispatch'
         run: npm run build
-      - if: github.ref_type == 'tag'
+      - if: github.event_name == 'workflow_dispatch'
         run: npm run dist
-      - if: github.ref_type == 'tag'
+      - if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-installer
@@ -48,7 +55,7 @@ jobs:
 
   release:
     needs: build
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     permissions:
       contents: write
@@ -59,7 +66,7 @@ jobs:
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           $installer = "han-ul-setup-$($env:TAG.Substring(1)).exe"
           $assets = @($installer, "$installer.blockmap", "latest.yml")
@@ -67,4 +74,4 @@ jobs:
             if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) { throw "Missing $asset" }
           }
           $policy = "[Code signing policy](https://github.com/samkbw/han-ul#code-signing-policy)"
-          gh release create "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes --notes "$policy" @assets
+          gh release create "$env:TAG" --repo "$env:GITHUB_REPOSITORY" --target "$env:GITHUB_SHA" --prerelease --generate-notes --notes "$policy" @assets
