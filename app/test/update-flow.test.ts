@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { updateErrorText } from '../src/main/updateError'
-import { normalizeUpdateSettings, quietUpdate, updateMenuLabel, type UpdateState } from '../src/shared/update'
+import { normalizeUpdateSettings, quietUpdate, releaseNotesFor, updateMenuLabel, type UpdateState } from '../src/shared/update'
 
 const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 
@@ -163,4 +163,13 @@ test('업데이트 오류는 원문 대신 쉬운 문구로 보여 준다', () =
   assert.match(updateErrorText(missing), /아직 올라오지 않았습니다/)
   assert.match(updateErrorText(new Error('net::ERR_INTERNET_DISCONNECTED')), /인터넷 연결/)
   for (const error of [missing, new Error('HttpError: 500 Headers'), undefined]) assert.doesNotMatch(updateErrorText(error), /Http|Headers|undefined/)
+})
+
+test('릴리스 노트는 Windows 언어에 맞는 하나만 보여 준다', () => {
+  const markdown = '## English\n- New\n\n## 한국어\n- 새 기능\n\n## Links\n[Code signing policy](https://example.com)'
+  assert.equal(releaseNotesFor(markdown, 'ko-KR'), '- 새 기능')
+  assert.equal(releaseNotesFor(markdown, 'en-US'), '- New')
+  assert.equal(releaseNotesFor(markdown, 'ja'), '- New')
+  assert.equal(releaseNotesFor('\nEnglish\n\nNew\n\n한국어\n\n새 기능\n', 'ko'), '새 기능')
+  assert.equal(releaseNotesFor('English is one word here', 'ko'), 'English is one word here')
 })

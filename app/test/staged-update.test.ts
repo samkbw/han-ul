@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readdirSync, rmdirSync, unlinkSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os' // 실제 상태 파일과 같은 AppData\Local 아래
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { log } from '../src/main/log'
@@ -14,7 +15,7 @@ import koffi from 'koffi'
 const require = createRequire(import.meta.url)
 
 test('a committed update with cleanup interrupted is complete when the new app starts', () => {
-  const folder = mkdtempSync(resolve('../probe/committed-'))
+  const folder = mkdtempSync(join(tmpdir(), 'hanul-committed-'))
   const state = join(folder, 'staged.json')
   try {
     writeFileSync(state, JSON.stringify({ installDir: folder, phase: 'committed', version: '2' }))
@@ -27,7 +28,7 @@ test('a committed update with cleanup interrupted is complete when the new app s
 })
 
 test('only pending versions newer than the running app remain eligible', () => {
-  const folder = mkdtempSync(resolve('../probe/version-'))
+  const folder = mkdtempSync(join(tmpdir(), 'hanul-version-'))
   const file = join(folder, 'staged.json')
   try {
     for (const phase of ['ready', 'staging', 'failed']) {

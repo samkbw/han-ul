@@ -26,6 +26,19 @@ export function quietUpdate(settings: UpdateSettings): boolean {
 }
 export interface UpdateReleaseNotes { version: string; notes: string }
 
+// 릴리스 노트의 English·한국어 제목으로 나눠 한 언어만 고른다(Links 제목부터는 제외). 나뉘지 않은 노트는 그대로 돌려준다.
+export function releaseNotesFor(text: string, language: string): string {
+  const sections: Record<string, string[]> = {}
+  let current: string[] | undefined
+  for (const line of text.split(/\r?\n/)) {
+    const title = /^[\s#*]*(English|한국어|Links)[\s*]*$/.exec(line)?.[1]
+    if (title) current = sections[title] = []
+    else current?.push(line)
+  }
+  const picked = language.toLowerCase().startsWith('ko') ? sections['한국어'] : sections.English
+  return picked?.join('\n').trim() || text
+}
+
 export interface UpdateState {
   settings?: UpdateSettings
   releaseNotes?: UpdateReleaseNotes

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useBackdropDismiss } from '../useBackdropDismiss'
 import { DialogHead } from '../components/DialogHead'
-import type { UpdateState } from '@shared/update'
+import { releaseNotesFor, type UpdateState } from '@shared/update'
 import { useUpdateState } from './useUpdateState'
 import Markdown from 'react-markdown'
 import './update.css'
@@ -38,7 +38,8 @@ function ReleaseNotesDialog({ state }: { state: UpdateState }) {
   }, [])
   const notes = state.releaseNotes!
   const html = /<\/?(?:p|div|ul|ol|li|h[1-6]|br|a|strong|em|pre|code)\b/i.test(notes.notes)
-  const text = html ? new DOMParser().parseFromString(notes.notes.replace(/<\/(?:p|div|li|h[1-6]|pre)>|<br\s*\/?>/gi, '$&\n'), 'text/html').body.textContent ?? '' : notes.notes
+  const fullText = html ? new DOMParser().parseFromString(notes.notes.replace(/<\/(?:p|div|li|h[1-6]|pre)>|<br\s*\/?>/gi, '$&\n'), 'text/html').body.textContent ?? '' : notes.notes
+  const text = releaseNotesFor(fullText, navigator.language)
   return <dialog ref={dialog} className="modal update-dialog" aria-modal="true" aria-labelledby="release-title" {...backdrop}
     onCancel={event => { event.preventDefault(); request() }}>
     <main className="update-window">
