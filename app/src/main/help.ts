@@ -1,6 +1,7 @@
 import { app, shell } from 'electron'
 import { join } from 'node:path'
-import type { HanulInfo } from '../shared/help'
+import type { GithubPage, HanulInfo } from '../shared/help'
+import { logOp } from './log'
 
 export function hanulInfo(): HanulInfo {
   return {
@@ -17,6 +18,17 @@ export function hanulInfo(): HanulInfo {
 export async function openLogs(): Promise<void> {
   const error = await shell.openPath(join(app.getPath('appData'), 'han-ul', 'logs'))
   if (error) throw new Error(error)
+}
+
+const GITHUB_PAGES: Record<GithubPage, string> = {
+  home: 'https://github.com/samkbw/han-ul',
+  issue: 'https://github.com/samkbw/han-ul/issues/new'
+}
+/** 기본 브라우저로 연다. 문제 신고에도 버전·로그 등은 붙이지 않는다(공개 글이라 사용자가 직접 적는다) */
+export async function openGithub(page: GithubPage): Promise<void> {
+  const url = GITHUB_PAGES[page]
+  if (!url) throw new Error('열 수 없는 페이지입니다.')
+  await logOp('help', `open github ${page}`, () => shell.openExternal(url))
 }
 
 /** The GitHub updater may return metadata without the release body. */

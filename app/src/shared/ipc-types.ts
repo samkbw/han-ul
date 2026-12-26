@@ -305,6 +305,7 @@ export interface IpcChannels {
   'help.openElectronLicense': (kind: import('./help').ElectronLicense) => void
   'help.info': () => import('./help').HanulInfo
   'help.openLogs': () => void
+  'help.openGithub': (page: import('./help').GithubPage) => void
   'help.checkUpdates': () => import('./help').UpdateCheck
   'codexPlugins.list': (accountId: string, projectId?: string, forceReload?: boolean) => CodexPluginsScreen
   'codexPlugins.action': (accountId: string, projectId: string | undefined, request: CodexPluginAction) => { screen: CodexPluginsScreen; detail?: unknown }

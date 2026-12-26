@@ -1,5 +1,5 @@
 import { BROWSER_EVENT, type BrowserEvent } from '../shared/ipc-types'
-import { hanulInfo, openLogs } from './help'
+import { hanulInfo, openLogs, openGithub } from './help'
 import { readHanulLicense, readOpenSourceLicenses, openElectronLicense } from './licenses'
 import { checkForUpdates } from './updateCheck'
 import { readUpdateSettings } from './update'
@@ -624,6 +624,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'help.openSourceLicenses': readOpenSourceLicenses,
     'help.openElectronLicense': openElectronLicense,
     'help.openLogs': openLogs,
+    'help.openGithub': openGithub,
     'help.checkUpdates': () => checkForUpdates(readUpdateSettings(db).mode !== 'none'),
     'codexPlugins.list': (id, projectId, forceReload) => codexPlugins.list(accounts.get(id), mcpCwd(projectId), forceReload),
     'codexPlugins.action': (id, projectId, request) => codexPlugins.action(accounts.get(id), mcpCwd(projectId), request),

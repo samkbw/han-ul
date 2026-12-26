@@ -38,3 +38,5 @@ export interface PackageLicense {
   license: string
   documents: { file: string; text: string }[]
 }
+
+export type GithubPage = 'home' | 'issue'

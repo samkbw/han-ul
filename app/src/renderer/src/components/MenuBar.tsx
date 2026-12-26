@@ -9,7 +9,7 @@ import { RecentProjects } from './RecentProjects'
 import { holdTitleBar } from '../menuDismiss'
 import { AboutDialog } from '../help/AboutDialog'
 import { OpenSourceLicensesDialog } from '../help/OpenSourceLicensesDialog'
-import { checkUpdates, openLogs } from '../help/actions'
+import { checkUpdates, openLogs, openGithub } from '../help/actions'
 import { useUpdateState } from '../update/useUpdateState'
 import { updateMenuLabel } from '@shared/update'
 import '../update/update.css'
@@ -152,6 +152,8 @@ export function MenuBar({ current, recent, onOpen, onRemove, actions }: {
       {item('기본 빌드 작업 구성…', 'configureBuild')}
     </>,
     도움말: () => <>
+      <Item label="GitHub 페이지" action={() => void openGithub('home')} onRun={run} />
+      <Item label="문제 신고…" action={() => void openGithub('issue')} onRun={run} />
       <Item label="로그 폴더 열기" action={() => void openLogs()} onRun={run} />
       {separator}
       <Item label={updateMenuLabel(update)} action={update?.settings?.mode === 'none' ? undefined : () => void checkUpdates()} onRun={run} />
