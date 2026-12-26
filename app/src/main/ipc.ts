@@ -831,7 +831,8 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'accounts.rename': (id, alias) => accounts.rename(id, alias),
     'accounts.login': async id => { const result = await accounts.login(id); if (accounts.get(id).provider === 'codex') await Promise.all([mcp.closeAccount(id), codexPlugins.closeAccount(id)]); await conversations.refreshStatus(accounts.get(id).provider); return result },
     'accounts.workerModel': (id, model) => accounts.workerModel(id, model),
-    'accounts.usage': async (id, conversationId) => {
+    'accounts.usage': async (id, conversationId, recheck) => {
+      if (recheck === true) accounts.unblock(id)
       const usage = conversationId ? await conversations.orchestra.usageForTeam(conversationId, id) : await accounts.usage(id)
       if (!usage) throw new Error('사용량을 읽지 못했습니다. 잠시 뒤 다시 확인해 주세요.')
       return usage

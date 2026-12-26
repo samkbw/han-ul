@@ -22,9 +22,13 @@ export function comparisonWindow<W extends WindowLike & { percent: number }>(win
   return shortest?.window ?? highest
 }
 /** 사용량 묶음: 5시간 창이 있으면 유료(paid), 없으면 무료(free). 남은 %는 같은 묶음 안에서만 비교한다 */
-export type UsageGroup = 'paid' | 'free'
+export type UsageGroup = 'paid' | 'free' | 'unlimited'
 export function usageGroup(windows: WindowLike[]): UsageGroup {
   return windows.some(w => usageWindowKind(w) === 'five_hour') ? 'paid' : 'free'
+}
+/** 배정에 쓸 수 있는 사용량인지: 창이 있거나 한도가 없다고 확인된 계정 */
+export function usageKnown<U extends { unlimited?: true; windows: unknown[] }>(usage: U | null | undefined): usage is U {
+  return !!usage && (!!usage.unlimited || usage.windows.length > 0)
 }
 /** 창 기간 표시(공식 minutes로 계산, Claude는 공식 키로 5시간·7일) */
 export function windowPeriod(w: WindowLike): string | undefined {

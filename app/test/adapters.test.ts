@@ -264,9 +264,12 @@ test('Claude rate limit event refreshes official get_usage once, caches timestam
     launches++
     const child = new FakeChild()
     child.onWrite = m => {
+      if (m.type === 'control_request' && m.request.subtype === 'initialize') child.emitMessage({ type: 'control_response', response: { request_id: m.request_id, subtype: 'success', response: { account: { email: 'a@b.c', apiProvider: 'firstParty' } } } })
       if (m.type === 'control_request' && m.request.subtype === 'get_usage') {
         getUsage++
-        child.emitMessage({ type: 'control_response', response: { request_id: m.request_id, subtype: 'success', response: { rate_limits: {
+        // 시작 확인에서 못 읽었을 때만 메시지로 읽는 예전 방법을 쓴다
+        const startup = launches % 2 === 1
+        child.emitMessage({ type: 'control_response', response: { request_id: m.request_id, subtype: 'success', response: startup ? {} : { rate_limits: {
           five_hour: { utilization: 42, resets_at: '2026-11-15T12:10:00Z' }, seven_day: { utilization: 17, resets_at: null } } } } })
       }
       if (m.type !== 'user') return
@@ -280,9 +283,9 @@ test('Claude rate limit event refreshes official get_usage once, caches timestam
   const adapter = new ClaudeAdapter(spawn)
   const acc = { ...account('claude'), home: path.resolve(__dirname, '../.tmp-test/fake-cli-homes/claude') }
   const first = await adapter.readUsage(acc), second = await adapter.readUsage(acc)
-  assert.equal(first, second); assert.equal(launches, 1); assert.equal(getUsage, 1); assert.ok(first.checkedAt > 0)
+  assert.equal(first, second); assert.equal(launches, 2); assert.equal(getUsage, 2); assert.ok(first.checkedAt > 0)
   assert.deepEqual(first.windows, [{ label: 'five_hour', key: 'five_hour', percent: 42, resetsAt: Date.parse('2026-11-15T12:10:00Z') / 1000 }, { label: 'seven_day', key: 'seven_day', percent: 17 }])
-  await adapter.readUsage({ ...acc, id: 'different-account' }); assert.equal(launches, 2)
+  await adapter.readUsage({ ...acc, id: 'different-account' }); assert.equal(launches, 4)
 })
 
 test('Codex usage parses primary and weekly reset times', async () => {

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import type { Account, Adapter, McpServerConfig, PermissionRequest, Provider, Session, Usage } from '../adapters/types'
+import { usageKnown } from '../../shared/usageWindows'
 import { withCodexAgentStates } from '../adapters/types'
 import type { Accounts } from '../accounts'
 import { Bridge } from '../bridge'
@@ -204,10 +205,10 @@ export class Orchestra {
       }
       // 빠진 팀원과 조회 실패는 쓰임을 지우지 않는다. 기준 미만을 실제로 확인한 계정만 초기화한다.
       for (const { account, usage } of teammates) {
-        if (usage?.windows.length && !atTeammateStop(usage, teammateStopPercent)) used.delete(account.id)
+        if (usageKnown(usage) && !atTeammateStop(usage, teammateStopPercent)) used.delete(account.id)
       }
       if (saved !== undefined || used.size) {
-        if (!used.size && teammates.length > 0 && teammates.every(({ usage }) => usage?.windows.length && !atTeammateStop(usage, teammateStopPercent))) {
+        if (!used.size && teammates.length > 0 && teammates.every(({ usage }) => usageKnown(usage) && !atTeammateStop(usage, teammateStopPercent))) {
           this.clearKeepTeam(id)
           keep = false
           autoCleared = true
@@ -313,7 +314,7 @@ export class Orchestra {
     return this.candidatesWithUsage(await this.teamAccounts(leadId, { fresh }))
   }
   private candidatesWithUsage(accounts: TeamAccount[]): Candidate[] {
-    return accounts.flatMap(({ account, usage }) => usage?.windows.length ? [{ account, usage }] : [])
+    return accounts.flatMap(({ account, usage }) => usageKnown(usage) ? [{ account, usage }] : [])
   }
   async leadNote(id: string): Promise<string | undefined> {
     id = this.resolve(id)
@@ -702,10 +703,10 @@ export class Orchestra {
         await worker.closing
         if (worker.cancelled || this.stopped) return
         if (!worker.account) {
-          const { leadMarginPercent, teammateStopPercent, freeAccountsFirst } = readWorkerRules(this.userData)
+          const { leadMarginPercent, teammateStopPercent, freeAccountsFirst, unlimitedAccountsFirst } = readWorkerRules(this.userData)
           const leadId = this.context(task.conversation_id).leadId
           const available = candidates ?? await this.candidates(leadId, true)
-          const picked = chooseWorker(this.assignable(task.conversation_id, available, leadId, teammateStopPercent), leadId, requested, leadMarginPercent, freeAccountsFirst)
+          const picked = chooseWorker(this.assignable(task.conversation_id, available, leadId, teammateStopPercent), leadId, requested, leadMarginPercent, freeAccountsFirst, unlimitedAccountsFirst)
           if (!picked) { this.notice(task.conversation_id, '일을 맡을 수 있는 AI 팀원이 없습니다. 계정의 로그인과 사용 한도를 확인해 주세요.'); throw new Error(requested ? `지정한 팀원(${requested})를 배정할 수 없습니다. 로그인과 사용 한도를 확인해 주세요.` : '일을 맡을 수 있는 계정이 없습니다.') }
           worker.account = picked.account; worker.model = model ?? picked.account.workerModel; worker.effort = effort ?? this.accounts.get(picked.account.id).workerEffort
           if (worker.effort !== 'default' && !(await this.adapters[worker.account.provider].listEfforts?.(worker.account) ?? ['default']).includes(worker.effort!)) throw new Error('일을 맡은 AI의 생각 깊이를 확인해 주세요.')
@@ -775,8 +776,15 @@ export class Orchestra {
           this.persist(worker)
           this.progress(worker, event)
           if (event.t === 'text') text += event.delta
-          if (event.t === 'done') text = event.text
-          if (event.t === 'error') throw new Error(event.message)
+          if (event.t === 'done') {
+            text = event.text
+            if (!worker.cancelled && !this.stopped) this.accounts.unblock(worker.account.id)
+          }
+          if (event.t === 'error') {
+            const blocked = event.blocked ?? await this.adapters[worker.account.provider].failureBlock?.(worker.account, worker.session.sessionId)
+            if (blocked) this.accounts.block(worker.account.id, blocked)
+            throw new Error(blocked ? `${worker.account.name} 계정이 한도에 막혔습니다(${blocked.reason}). ${event.message}` : event.message)
+          }
           if (event.t === 'file') changes!.add(event.path, event.change)
           if (event.t === 'tool') events.emit('tool.used', { conversationId: task.conversation_id, name: event.name, phase: event.phase })
         }

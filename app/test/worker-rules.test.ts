@@ -16,16 +16,17 @@ test('팀 규칙은 읽은 값과 기준 또는 본문이 다를 때만 저장�
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: {} } })
   try {
     const { workerRulesChanged } = require('../src/renderer/src/components/WorkerRules')
-    const loaded = { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '팀원 규칙\r\n' }
-    assert.equal(workerRulesChanged(null, '', '', '', false, ''), false)
-    assert.equal(workerRulesChanged(loaded, '30.0', '90.0', '80.0', false, '팀원 규칙\n'), false)
-    assert.equal(workerRulesChanged(loaded, '37.5', '90', '80', false, '팀원 규칙\n'), true)
-    assert.equal(workerRulesChanged(loaded, '30', '91', '80', false, '팀원 규칙\n'), true)
-    assert.equal(workerRulesChanged(loaded, '30', '90', '80', false, '바꾼 규칙\n'), true)
-    assert.equal(workerRulesChanged({ ...loaded, leadMarginPercent: 0 }, '', '90', '80', false, '팀원 규칙\n'), true)
-    assert.equal(workerRulesChanged({ ...loaded, teammateStopPercent: 0 }, '30', '', '80', false, '팀원 규칙\n'), true)
-    assert.equal(workerRulesChanged(loaded, '30', '90', '85', false, '팀원 규칙\n'), true)
-    assert.equal(workerRulesChanged({ ...loaded, weeklyWarnPercent: 0 }, '30', '90', '', false, '팀원 규칙\n'), true)
+    const loaded = { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '팀원 규칙\r\n' }
+    assert.equal(workerRulesChanged(null, '', '', '', false, false, ''), false)
+    assert.equal(workerRulesChanged(loaded, '30.0', '90.0', '80.0', false, false, '팀원 규칙\n'), false)
+    assert.equal(workerRulesChanged(loaded, '37.5', '90', '80', false, false, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged(loaded, '30', '90', '80', false, true, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged(loaded, '30', '91', '80', false, false, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged(loaded, '30', '90', '80', false, false, '바꾼 규칙\n'), true)
+    assert.equal(workerRulesChanged({ ...loaded, leadMarginPercent: 0 }, '', '90', '80', false, false, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged({ ...loaded, teammateStopPercent: 0 }, '30', '', '80', false, false, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged(loaded, '30', '90', '85', false, false, '팀원 규칙\n'), true)
+    assert.equal(workerRulesChanged({ ...loaded, weeklyWarnPercent: 0 }, '30', '90', '', false, false, '팀원 규칙\n'), true)
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow)
     else Reflect.deleteProperty(globalThis, 'window')
@@ -33,28 +34,28 @@ test('팀 규칙은 읽은 값과 기준 또는 본문이 다를 때만 저장�
 })
 
 test('팀원 규칙 초안은 맨 위의 기준 두 개와 본문을 읽고 범위 밖 기준을 거절한다', () => {
-  assert.deepEqual(parseWorkerDraft('---\r\nleadMarginPercent: 37.5\r\nteammateStopPercent: 92.5\r\nweeklyWarnPercent: 75\r\nfreeAccountsFirst: true\r\n---\r\n새 규칙\r\n'),
-    { leadMarginPercent: 37.5, teammateStopPercent: 92.5, weeklyWarnPercent: 75, freeAccountsFirst: true, body: '새 규칙\r\n' })
-  assert.deepEqual(parseWorkerDraft('---\nleadMarginPercent: 0\nteammateStopPercent: 100\nweeklyWarnPercent: 0\nfreeAccountsFirst: false\n---'), { leadMarginPercent: 0, teammateStopPercent: 100, weeklyWarnPercent: 0, freeAccountsFirst: false, body: '' })
+  assert.deepEqual(parseWorkerDraft('---\r\nleadMarginPercent: 37.5\r\nteammateStopPercent: 92.5\r\nweeklyWarnPercent: 75\r\nfreeAccountsFirst: true\r\nunlimitedAccountsFirst: false\r\n---\r\n새 규칙\r\n'),
+    { leadMarginPercent: 37.5, teammateStopPercent: 92.5, weeklyWarnPercent: 75, freeAccountsFirst: true, unlimitedAccountsFirst: false, body: '새 규칙\r\n' })
+  assert.deepEqual(parseWorkerDraft('---\nleadMarginPercent: 0\nteammateStopPercent: 100\nweeklyWarnPercent: 0\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\n---'), { leadMarginPercent: 0, teammateStopPercent: 100, weeklyWarnPercent: 0, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '' })
   assert.throws(() => parseWorkerDraft('새 규칙'), /초안 맨 위/)
   for (const margin of ['-1', '101', 'Infinity', '30\nleadMarginPercent: 40']) {
-    assert.throws(() => parseWorkerDraft(`---\nleadMarginPercent: ${margin}\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\n---\n새 규칙`), /0~100/)
+    assert.throws(() => parseWorkerDraft(`---\nleadMarginPercent: ${margin}\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\n---\n새 규칙`), /0~100/)
   }
   assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 101\nweeklyWarnPercent: 80\n---'), /팀원.*0~100/)
   assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\nteammateStopPercent: 95\nweeklyWarnPercent: 80\n---'), /팀원.*0~100/)
   assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\n---'), /7일.*0~100/)
-  assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nfile: AGENTS.md\n---'), /네 기준만/)
-  assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: yes\n---'), /true 또는 false/)
+  assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\nfile: AGENTS.md\n---'), /다섯 기준만/)
+  assert.throws(() => parseWorkerDraft('---\nleadMarginPercent: 30\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: yes\nunlimitedAccountsFirst: false\n---'), /true 또는 false/)
 })
 
 test('팀원 규칙 대화는 현재 팀원 규칙과 앞선 대화만 보내고 저장 없이 초안을 미리 보여 준다', async t => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-team-draft-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const saved = saveWorkerRules(dir, { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '현재 규칙\r\n' })
+  const saved = saveWorkerRules(dir, { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '현재 규칙\r\n' })
   const original = readFileSync(saved.file, 'utf8')
   const history = [{ role: 'user' as const, text: '팀원 규칙을 다듬자' }, { role: 'lead' as const, text: '어느 값을 바꿀까요?' }]
   const request = '팀원 배정 중단 기준을 92.5로 바꿔 줘.'
-  const reply = '기준을 조정하는 초안입니다.\n\x60\x60\x60hanul-rules\n---\nleadMarginPercent: 30\nteammateStopPercent: 92.5\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\n---\n현재 규칙\n\x60\x60\x60'
+  const reply = '기준을 조정하는 초안입니다.\n\x60\x60\x60hanul-rules\n---\nleadMarginPercent: 30\nteammateStopPercent: 92.5\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\n---\n현재 규칙\n\x60\x60\x60'
   let permission: PermissionHandler | undefined
   let closed = false
   const adapter = {
@@ -79,8 +80,8 @@ test('팀원 규칙 대화는 현재 팀원 규칙과 앞선 대화만 보내고
   assert.equal(closed, true)
   assert.deepEqual(result, {
     reply,
-    current: { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '현재 규칙\r\n' },
-    proposed: { leadMarginPercent: 30, teammateStopPercent: 92.5, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '현재 규칙\r\n' }
+    current: { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '현재 규칙\r\n' },
+    proposed: { leadMarginPercent: 30, teammateStopPercent: 92.5, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '현재 규칙\r\n' }
   })
   assert.equal(readFileSync(saved.file, 'utf8'), original)
 })
@@ -145,11 +146,11 @@ test('파일이 없으면 원본으로 생성하고 기존 파일은 그대로 �
 
   const custom = '---\r\nleadMarginPercent: 37.5\r\n---\r\n직접 고친 규칙\r\n'
   writeFileSync(file, custom, 'utf8')
-  assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 37.5, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '직접 고친 규칙\r\n' })
+  assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 37.5, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '직접 고친 규칙\r\n' })
   assert.equal(readFileSync(file, 'utf8'), custom)
-  assert.ok(leadInstructions(dir).includes(`Teammate rules (user-editable file ${file}; edit that file when the user asks to change teammate rules):\nleadMarginPercent: 37.5\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\n직접 고친 규칙`))
+  assert.ok(leadInstructions(dir).includes(`Teammate rules (user-editable file ${file}; edit that file when the user asks to change teammate rules):\nleadMarginPercent: 37.5\nteammateStopPercent: 90\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\n직접 고친 규칙`))
 
-  const edited = { leadMarginPercent: 0, teammateStopPercent: 92.5, weeklyWarnPercent: 70, freeAccountsFirst: true, body: '# 새 규칙\n' }
+  const edited = { leadMarginPercent: 0, teammateStopPercent: 92.5, weeklyWarnPercent: 70, freeAccountsFirst: true, unlimitedAccountsFirst: false, body: '# 새 규칙\n' }
   assert.deepEqual(saveWorkerRules(dir, edited), { file, ...edited })
   assert.deepEqual(readWorkerRules(dir), { file, ...edited })
   const reset = resetWorkerRules(dir)
@@ -166,7 +167,7 @@ test('잘못된 기준은 경고하고 30을 쓰며 본문과 원본을 유지�
   for (const value of ['문자', '', '-1', '101', '"20"', 'Infinity', 'NaN']) {
     const text = `---\nleadMarginPercent: ${value}\n---\n사용자 본문\n`
     writeFileSync(file, text, 'utf8')
-    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 20, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '사용자 본문\n' })
+    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 20, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '사용자 본문\n' })
     assert.equal(readFileSync(file, 'utf8'), text)
   }
   assert.equal(warn.mock.callCount(), 7)
@@ -175,7 +176,7 @@ test('잘못된 기준은 경고하고 30을 쓰며 본문과 원본을 유지�
   assert.equal(readWorkerRules(dir).teammateStopPercent, 90)
   assert.equal(readFileSync(file, 'utf8'), invalidStop)
   assert.equal(warn.mock.callCount(), 8)
-  assert.throws(() => saveWorkerRules(dir, { leadMarginPercent: 30, teammateStopPercent: -1, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '' }), /팀원.*0~100/)
+  assert.throws(() => saveWorkerRules(dir, { leadMarginPercent: 30, teammateStopPercent: -1, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '' }), /팀원.*0~100/)
 })
 
 test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정 없음 오류를 남긴다', async () => {
@@ -194,14 +195,14 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
     teammate.sessions[0].emit({ t: 'done', text: '완료' })
     await waitFor(() => status(first) === 'done')
 
-    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '기준 변경' })
+    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '기준 변경' })
     const second = dispatch('리드 배정')
     const leadWorker = () => lead.sessions[lead.opens.findIndex(open => open.role === 'worker')]
     await waitFor(() => !!leadWorker()?.sent.length)
     leadWorker().emit({ t: 'done', text: '완료' })
     await waitFor(() => status(second) === 'done')
 
-    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 29, weeklyWarnPercent: 80, freeAccountsFirst: false, body: '팀원 기준 변경' })
+    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 29, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '팀원 기준 변경' })
     const { taskIds: [blocked] } = service.orchestra.dispatch(conversation.id, [
       { title: '팀원 기준 적용', prompt: '읽기 전용 작업입니다.', files: [], worker: 'codex' }
     ])

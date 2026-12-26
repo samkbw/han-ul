@@ -35,13 +35,14 @@ export function keepTeamInstruction(teammateStopPercent: number): string {
 
 /** 팀원 규칙 부분(오케스트라일 때만) */
 export function workerRulesSection(userData: string, keep = false): string {
-  const { file, leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, body } = readWorkerRules(userData)
+  const { file, leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body } = readWorkerRules(userData)
   const exception = keep ? `\n${keepTeamInstruction(teammateStopPercent)}` : ''
   return `Teammate rules (user-editable file ${file}; edit that file when the user asks to change teammate rules):
 leadMarginPercent: ${leadMarginPercent}
 teammateStopPercent: ${teammateStopPercent}
 weeklyWarnPercent: ${weeklyWarnPercent}
-freeAccountsFirst: ${freeAccountsFirst}${exception}
+freeAccountsFirst: ${freeAccountsFirst}
+unlimitedAccountsFirst: ${unlimitedAccountsFirst}${exception}
 ${body}`
 }
 export function leadInstructions(userData: string, solo = false, keep = false): string {

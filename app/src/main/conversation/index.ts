@@ -972,7 +972,7 @@ export class Conversations {
     const candidate = busy ? undefined : this.accounts.cachedUsage()
       .filter(item => item.account.id !== account.id)
       .map(item => ({ ...item, live: liveUsageWindows(item.usage, now) }))
-      .filter(item => item.live.length > 0 && item.live.length === item.usage.windows.length &&
+      .filter(item => !item.usage.blocked && item.live.length > 0 && item.live.length === item.usage.windows.length &&
         item.live.every(w => w.percent < LEAD_USAGE_THRESHOLD))
       .sort((a, b) => Math.max(...a.live.map(w => w.percent)) - Math.max(...b.live.map(w => w.percent)))[0]?.account
     const target = candidate && { id: candidate.id, name: candidate.name, provider: candidate.provider }
@@ -1871,6 +1871,8 @@ export class Conversations {
           }
           if (event.t === 'notice' && event.kind === 'mcp/status') this.addNotice(id, info.account.id, event.text, event.kind)
           if (event.t === 'usage') this.accounts.rememberUsage(info.account.id, event.usage)
+          if (event.t === 'done' && !state.cancelled) this.accounts.unblock(info.account.id)
+          if (event.t === 'error' && event.blocked) this.accounts.block(info.account.id, event.blocked)
           if (event.t === 'context') { receivedContext = true; state.context = event.context }
           const awaitingInput = !!state.firstUserEchoId
           const inputConfirmed = state.firstInputConfirmed

@@ -1,11 +1,13 @@
 import type { Account, Usage } from '../adapters/types'
-import { comparisonWindow, usageGroup, usageWindowKind, windowPeriod, type UsageGroup } from '../../shared/usageWindows'
-import { DEFAULT_FREE_ACCOUNTS_FIRST, DEFAULT_LEAD_MARGIN_PERCENT, DEFAULT_TEAMMATE_STOP_PERCENT, DEFAULT_WEEKLY_WARN_PERCENT } from './workerRules'
+import { comparisonWindow, usageGroup, usageKnown, usageWindowKind, windowPeriod, type UsageGroup } from '../../shared/usageWindows'
+import { DEFAULT_FREE_ACCOUNTS_FIRST, DEFAULT_LEAD_MARGIN_PERCENT, DEFAULT_TEAMMATE_STOP_PERCENT, DEFAULT_UNLIMITED_ACCOUNTS_FIRST, DEFAULT_WEEKLY_WARN_PERCENT } from './workerRules'
 
 export type Candidate = { account: Account & { workerModel: string; teamExcluded?: boolean }; usage: Usage }
 function weekly(usage: Usage) { return usage.windows.find(w => usageWindowKind(w) === 'seven_day') }
-/** 비교 창(계정의 가장 짧은 창)의 남은 %. 어느 한도든 99% 이상이면 -1(맡기지 않음). */
+/** 비교 창(계정의 가장 짧은 창)의 남은 %. 어느 한도든 99% 이상이거나 한도에 막혔으면 -1(맡기지 않음). 한도 없는 계정은 비교하지 않으므로 늘 100. */
 export function headroom(usage: Usage): number {
+  if (usage.blocked) return -1
+  if (usage.unlimited) return 100
   const first = comparisonWindow(usage.windows)
   if (!first || usage.windows.some(w => w.percent >= 99)) return -1
   return 100 - first.percent
@@ -15,22 +17,25 @@ export function weeklyWarning(usage: Usage, weeklyWarnPercent = DEFAULT_WEEKLY_W
   const week = weekly(usage)
   return week && week.percent >= weeklyWarnPercent ? week.percent : undefined
 }
-/** 묶음 순서: 기본은 유료(5시간 창 있음) 먼저, freeAccountsFirst면 무료 먼저 */
-export function groupOrder(freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST): UsageGroup[] { return freeAccountsFirst ? ['free', 'paid'] : ['paid', 'free'] }
+/** 묶음 순서: 기본은 유료(5시간 창 있음) 먼저, freeAccountsFirst면 무료 먼저. 한도 없는 계정은 구독(유료·무료) 다음, unlimitedAccountsFirst면 맨 앞 */
+export function groupOrder(freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST, unlimitedAccountsFirst = DEFAULT_UNLIMITED_ACCOUNTS_FIRST): UsageGroup[] {
+  const subscription: UsageGroup[] = freeAccountsFirst ? ['free', 'paid'] : ['paid', 'free']
+  return unlimitedAccountsFirst ? ['unlimited', ...subscription] : [...subscription, 'unlimited']
+}
 /** 앞 묶음에 맡을 팀원이 있으면 그 묶음 안에서만 남은 %를 비교한다(기간이 다른 창끼리 비교하지 않음). 리드는 같은 묶음의 가장 여유 있는 팀원과 비교한다 */
-export function chooseWorker(candidates: Candidate[], leadId: string, worker?: string, leadMarginPercent = DEFAULT_LEAD_MARGIN_PERCENT, freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST): Candidate | undefined {
+export function chooseWorker(candidates: Candidate[], leadId: string, worker?: string, leadMarginPercent = DEFAULT_LEAD_MARGIN_PERCENT, freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST, unlimitedAccountsFirst = DEFAULT_UNLIMITED_ACCOUNTS_FIRST): Candidate | undefined {
   const selected = worker?.trim()
   const eligible = candidates
     .filter(c => !selected || c.account.id === selected || c.account.provider === selected.toLowerCase())
-    .map(candidate => ({ candidate, room: headroom(candidate.usage), group: usageGroup(candidate.usage.windows) }))
+    .map(candidate => ({ candidate, room: headroom(candidate.usage), group: candidate.usage.unlimited ? 'unlimited' as const : usageGroup(candidate.usage.windows) }))
     .filter(c => c.room >= 0)
     .sort((a, b) => b.room - a.room)
   const lead = eligible.find(c => c.candidate.account.id === leadId)
-  const group = groupOrder(freeAccountsFirst).find(g => eligible.some(c => c.group === g && c.candidate.account.id !== leadId))
+  const group = groupOrder(freeAccountsFirst, unlimitedAccountsFirst).find(g => eligible.some(c => c.group === g && c.candidate.account.id !== leadId))
   const teammate = eligible.find(c => c.group === group && c.candidate.account.id !== leadId)
   if (!teammate) return lead?.candidate
-  // leadMarginPercent: 같은 묶음 비교 창의 남은 양 차이(%p)
-  if (lead && lead.group === teammate.group && lead.room >= teammate.room + leadMarginPercent) return lead.candidate
+  // leadMarginPercent: 같은 묶음 비교 창의 남은 양 차이(%p). 한도 없는 묶음은 비교할 양이 없어 팀원에게 맡긴다
+  if (lead && group !== 'unlimited' && lead.group === teammate.group && lead.room >= teammate.room + leadMarginPercent) return lead.candidate
   return teammate.candidate
 }
 export function delegationNote(candidates: Candidate[], weeklyWarnPercent = DEFAULT_WEEKLY_WARN_PERCENT): string | undefined {
@@ -52,7 +57,8 @@ export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean,
   let available = false, stopped = false
   for (const { account, login, usage } of accounts) {
     if (account.id === leadId) continue
-    const reason = account.teamExcluded ? '팀원 제외' : login !== 'ok' ? '로그인 안 됨' : !usage?.windows.length ? '사용량 모름'
+    const reason = account.teamExcluded ? '팀원 제외' : login !== 'ok' ? '로그인 안 됨' : !usageKnown(usage) ? '사용량 모름'
+      : usage.blocked ? `한도에 막힘(${usage.blocked.reason})`
       : headroom(usage) < 0 ? '한도' : undefined
     if (reason) {
       reasons.push(`${account.name} ${reason}`)

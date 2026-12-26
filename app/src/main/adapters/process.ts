@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { AsyncResource } from 'node:async_hooks'
 import { turnTiming } from './timing'
 import { log } from '../log'
-import type { Account, AiEvent } from './types'
+import type { Account, AiEvent, UsageBlock } from './types'
 import { spawnInThread } from '../spawnThreads/client'
 import { RelayChild } from '../spawnThreads/relay'
 
@@ -117,10 +117,10 @@ export function lines(child: ChildProcessWithoutNullStreams, receive: (message: 
     try { turnTiming.getStore()?.mark('first-event'); receive(JSON.parse(line)) } catch (e) { log.warn('adapter', `invalid message: ${String(e)}`) }
   }))
 }
-export function aiError(message: string): AiEvent & { t: 'error' } {
-  const code = /not.logged.in|unauthorized|authentication|login|token_revoked|token[^.]{0,60}(revoked|invalidated)/i.test(message) ? 'not_logged_in'
+export function aiError(message: string, blocked?: UsageBlock): AiEvent & { t: 'error' } {
+  const code = blocked ? 'limit' : /not.logged.in|unauthorized|authentication|login|token_revoked|token[^.]{0,60}(revoked|invalidated)/i.test(message) ? 'not_logged_in'
     : /rate.limit|usage.limit|quota/i.test(message) ? 'limit' : /model/i.test(message) ? 'model' : 'process'
-  return { t: 'error', code, message }
+  return { t: 'error', code, message, ...(blocked ? { blocked } : {}) }
 }
 export function write(child: ChildProcessWithoutNullStreams, message: unknown): void {
   if (!child.stdin.destroyed) child.stdin.write(JSON.stringify(message) + '\n')

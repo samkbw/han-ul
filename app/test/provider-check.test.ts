@@ -150,8 +150,9 @@ test('Claude usage sessions leave model selection to the account configuration',
     return session
   }
   await assert.rejects(adapter.readUsage(account('claude')), /usage fixture complete/)
-  assert.equal(launches.length, 1)
-  assert.ok(!launches[0].includes('--model'))
+  // 메시지 없는 공식 조회로 못 읽었을 때만 메시지용 실행이 하나 더 뜬다
+  assert.equal(launches.length, 2)
+  assert.ok(launches.every(args => !args.includes('--model')))
 })
 
 

@@ -7,6 +7,7 @@ export const DEFAULT_LEAD_MARGIN_PERCENT = 20
 export const DEFAULT_TEAMMATE_STOP_PERCENT = 90
 export const DEFAULT_WEEKLY_WARN_PERCENT = 80
 export const DEFAULT_FREE_ACCOUNTS_FIRST = false
+export const DEFAULT_UNLIMITED_ACCOUNTS_FIRST = false
 const DEFAULT_FILE = 'worker-rules.default.md'
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m
 const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:[ \t]+#.*)?$/i
@@ -18,6 +19,8 @@ export interface WorkerRules {
   weeklyWarnPercent: number
   /** true면 무료 계정 묶음(5시간 창 없음)을 유료 묶음보다 먼저 쓴다 */
   freeAccountsFirst: boolean
+  /** true면 한도 없는 계정(API 키, 사용한 만큼 내는 계정)을 구독 계정보다 먼저 쓴다 */
+  unlimitedAccountsFirst: boolean
   body: string
 }
 
@@ -49,8 +52,8 @@ function readBoolean(values: string[] | undefined): boolean | undefined {
   return value === undefined ? undefined : value === 'true'
 }
 
-export function formatWorkerRules({ leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, body }: WorkerRulesContent): string {
-  return `---\nleadMarginPercent: ${leadMarginPercent}\nteammateStopPercent: ${teammateStopPercent}\nweeklyWarnPercent: ${weeklyWarnPercent}\nfreeAccountsFirst: ${freeAccountsFirst}\n---\n${body}`
+export function formatWorkerRules({ leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body }: WorkerRulesContent): string {
+  return `---\nleadMarginPercent: ${leadMarginPercent}\nteammateStopPercent: ${teammateStopPercent}\nweeklyWarnPercent: ${weeklyWarnPercent}\nfreeAccountsFirst: ${freeAccountsFirst}\nunlimitedAccountsFirst: ${unlimitedAccountsFirst}\n---\n${body}`
 }
 
 function readPercent(values: string[] | undefined): number {
@@ -80,8 +83,10 @@ export function parseWorkerDraft(text: string): WorkerRulesContent {
   assertPercent(weeklyWarnPercent, '7일 사용량 경고 기준')
   const freeAccountsFirst = readBoolean(fields.get('freeAccountsFirst'))
   if (freeAccountsFirst === undefined) throw new Error('무료 계정 먼저 쓰기에 true 또는 false를 입력해 주세요.')
-  if (fields.size !== 4) throw new Error('초안 머리에는 네 기준만 입력해 주세요.')
-  return { leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, body: text.slice(header[0].length) }
+  const unlimitedAccountsFirst = readBoolean(fields.get('unlimitedAccountsFirst'))
+  if (unlimitedAccountsFirst === undefined) throw new Error('한도 없는 계정 먼저 쓰기에 true 또는 false를 입력해 주세요.')
+  if (fields.size !== 5) throw new Error('초안 머리에는 다섯 기준만 입력해 주세요.')
+  return { leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body: text.slice(header[0].length) }
 }
 
 function parseRules(file: string, text: string): WorkerRules {
@@ -96,10 +101,12 @@ function parseRules(file: string, text: string): WorkerRules {
   if (fields.has('teammateStopPercent') && !validPercent(stop)) log.warn('worker-rules', `${file}: 잘못된 teammateStopPercent, 기본값 ${DEFAULT_TEAMMATE_STOP_PERCENT}% 사용`)
   if (fields.has('weeklyWarnPercent') && !validPercent(warn)) log.warn('worker-rules', `${file}: 잘못된 weeklyWarnPercent, 기본값 ${DEFAULT_WEEKLY_WARN_PERCENT}% 사용`)
   if (fields.has('freeAccountsFirst') && freeFirst === undefined) log.warn('worker-rules', `${file}: 잘못된 freeAccountsFirst, 기본값 ${DEFAULT_FREE_ACCOUNTS_FIRST} 사용`)
+  const unlimitedFirst = readBoolean(fields.get('unlimitedAccountsFirst'))
+  if (fields.has('unlimitedAccountsFirst') && unlimitedFirst === undefined) log.warn('worker-rules', `${file}: 잘못된 unlimitedAccountsFirst, 기본값 ${DEFAULT_UNLIMITED_ACCOUNTS_FIRST} 사용`)
   return { file, leadMarginPercent: validPercent(margin) ? margin : DEFAULT_LEAD_MARGIN_PERCENT,
     teammateStopPercent: validPercent(stop) ? stop : DEFAULT_TEAMMATE_STOP_PERCENT,
     weeklyWarnPercent: validPercent(warn) ? warn : DEFAULT_WEEKLY_WARN_PERCENT,
-    freeAccountsFirst: freeFirst ?? DEFAULT_FREE_ACCOUNTS_FIRST, body: header ? text.slice(header[0].length) : text }
+    freeAccountsFirst: freeFirst ?? DEFAULT_FREE_ACCOUNTS_FIRST, unlimitedAccountsFirst: unlimitedFirst ?? DEFAULT_UNLIMITED_ACCOUNTS_FIRST, body: header ? text.slice(header[0].length) : text }
 }
 
 export function readWorkerRules(userData: string): WorkerRules {
@@ -135,12 +142,13 @@ export function saveWorkerRules(userData: string, content: WorkerRulesContent, e
   return logOpSync('worker-rules', 'save', () => {
     if (expected) {
       const current = readWorkerRules(userData)
-      if (current.leadMarginPercent !== expected.leadMarginPercent || current.teammateStopPercent !== expected.teammateStopPercent || current.weeklyWarnPercent !== expected.weeklyWarnPercent || current.freeAccountsFirst !== expected.freeAccountsFirst || current.body !== expected.body) throw new Error('팀 규칙 파일이 그사이 바뀌었습니다. 덮어쓰지 않았습니다. 설정을 다시 열어 새 내용을 확인해 주세요.')
+      if (current.leadMarginPercent !== expected.leadMarginPercent || current.teammateStopPercent !== expected.teammateStopPercent || current.weeklyWarnPercent !== expected.weeklyWarnPercent || current.freeAccountsFirst !== expected.freeAccountsFirst || current.unlimitedAccountsFirst !== expected.unlimitedAccountsFirst || current.body !== expected.body) throw new Error('팀 규칙 파일이 그사이 바뀌었습니다. 덮어쓰지 않았습니다. 설정을 다시 열어 새 내용을 확인해 주세요.')
     }
     assertPercent(content.leadMarginPercent, '리드 배정 기준')
     assertPercent(content.teammateStopPercent, '팀원 배정 중단 기준')
     assertPercent(content.weeklyWarnPercent, '7일 사용량 경고 기준')
     if (typeof content.freeAccountsFirst !== 'boolean') throw new Error('무료 계정 먼저 쓰기를 켜거나 꺼 주세요.')
+    if (typeof content.unlimitedAccountsFirst !== 'boolean') throw new Error('한도 없는 계정 먼저 쓰기를 켜거나 꺼 주세요.')
     if (typeof content.body !== 'string') throw new Error('팀원 규칙 본문을 입력해 주세요.')
     return replaceRules(path.join(userData, 'worker-rules.md'), formatWorkerRules(content))
   })

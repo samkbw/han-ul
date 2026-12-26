@@ -1,6 +1,9 @@
 export type Provider = 'claude' | 'codex'
 export interface Account { id: string; provider: Provider; name: string; home: string }
-export interface Usage { windows: { label: string; percent: number; resetsAt?: number; minutes?: number; key?: string }[]; plan?: string; checkedAt: number }
+/** 사용·지출 한도에 막힌 계정. reason은 화면에 보이는 이유, resetsAt(초)은 AI가 알려 준 풀리는 시각 */
+export interface UsageBlock { reason: string; resetsAt?: number }
+/** unlimited: 구독 한도(5시간·7일)가 없다고 확인된 계정(windows는 빈 배열) */
+export interface Usage { unlimited?: true; blocked?: UsageBlock; windows: { label: string; percent: number; resetsAt?: number; minutes?: number; key?: string }[]; plan?: string; checkedAt: number }
 export interface ContextUsage { usedTokens: number; maxTokens: number; breakdown?: { totalTokens: number; maxTokens: number; percentage: number; categories: { name: string; tokens: number }[] } }
 export function contextUsage(usedTokens: unknown, maxTokens: unknown): ContextUsage | undefined {
   if (typeof usedTokens !== 'number' || !Number.isSafeInteger(usedTokens) || usedTokens < 0 ||
@@ -173,7 +176,7 @@ export type AiEvent =
   | { t: 'done'; text: string; elapsedMs?: number }
   /** 진행 알림(압축·재시도·모델 변경·경고). kind = 공식 메시지 이름, label = 한울의 짧은 한국어 이름, text·detail = 공식 값 그대로 */
   | { t: 'notice'; kind: string; label: string; text: string; detail?: string }
-  | { t: 'error'; code: 'not_logged_in' | 'limit' | 'model' | 'process' | 'other'; message: string }
+  | { t: 'error'; code: 'not_logged_in' | 'limit' | 'model' | 'process' | 'other'; message: string; blocked?: UsageBlock }
 export interface OpenOptions {
   acc: Account; cwd: string; conversationId?: string; role: 'lead' | 'worker'; model?: string; effort?: string; resumeId?: string
   title?: string; reviewOnly?: boolean
@@ -259,6 +262,8 @@ export interface Adapter {
   /** Per-model details from the CLI, in CLI order. */
   listModelInfo?(acc: Account): Promise<import('../../shared/ipc-types').ModelInfo[]>
   readUsage(acc: Account): Promise<Usage>
+  /** 팀원 실행이 오류 문장만 주는 AI에서, 끝난 턴의 공식 오류 코드로 한도에 막혔는지 읽는다 */
+  failureBlock?(acc: Account, sessionId: string): Promise<UsageBlock | undefined>
   open(opts: OpenOptions): Promise<Session>
 }
 

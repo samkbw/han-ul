@@ -23,11 +23,23 @@ import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, Login
 import { claudeModelInfo, unionEfforts } from './modelInfo'
 import { cancelPermissionRequest } from '../permission'
 import { claudeActivity, claudeActivityResult, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
-import type { Account, Adapter, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage } from './types'
+import type { Account, Adapter, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage, UsageBlock } from './types'
 
 /** initialize `account`: logged out (empty CLAUDE_CONFIG_DIR, observed) gives { tokenSource: 'none', apiProvider } and no email. */
 export function initializeLogin(account: any): 'ok' | 'logged_out' {
-  return !account || account.tokenSource === 'none' ? 'logged_out' : 'ok'
+  return !account || (account.tokenSource === 'none' && !claudeApiKey(account)) ? 'logged_out' : 'ok'
+}
+const claudeApiKey = (account: any): boolean => typeof account?.apiKeySource === 'string' && !!account.apiKeySource && account.apiKeySource !== 'none'
+/** 구독 한도가 없는 로그인(API 키, Bedrock·Vertex 등). 공식 AccountInfo 값만 본다 */
+export function claudeWithoutPlan(account: any): boolean {
+  return claudeApiKey(account) || (typeof account?.apiProvider === 'string' && account.apiProvider !== 'firstParty')
+}
+/** 오류로 끝난 턴이 한도에 막힌 것인지. 공식 SDKAssistantMessageError와 SDKRateLimitInfo만 보고, 잠깐 몰린 경우(rejected 없음)는 막힘이 아니다 */
+export function claudeBlock(error: unknown, limit: any): UsageBlock | undefined {
+  if (error === 'billing_error') return { reason: '결제·크레딧 문제' }
+  if (error === 'account_on_hold') return { reason: '계정 사용 정지' }
+  if (error !== 'rate_limit' || limit?.status !== 'rejected') return
+  return { reason: '사용 한도', ...(typeof limit.resetsAt === 'number' ? { resetsAt: limit.resetsAt } : {}) }
 }
 
 export function claudeSettings(value: any): ProgramSettings {
@@ -74,6 +86,8 @@ export class ClaudeAdapter implements Adapter {
   readonly pluginSessions = new Set<{ account: Account; cwd: string; session: Session; mods: ClaudeMods; reloadFailed?: () => void }>()
   private usage = new Map<string, Usage>()
   private probes = new Map<string, Promise<Usage>>()
+  /** 시작 정보로 본 계정별 '구독 한도 없는 로그인' 여부 */
+  private withoutPlan = new Map<string, boolean>()
   private planReads = new Map<string, Promise<Usage | undefined>>()
   constructor(private spawnFn: SpawnCli = spawnCli, private userData?: string) {}
   private installed?: Promise<{ installed: boolean; version?: string }>
@@ -113,6 +127,7 @@ export class ClaudeAdapter implements Adapter {
       const modelInfo = claudeModelInfo(info.models)
       log.info('claude', `model list from initialize: ${modelInfo.length} (overflow ${modelInfo.filter(m => m.overflow).length})`)
       const status = initializeLogin(info.account)
+      this.withoutPlan.set(acc.id, claudeWithoutPlan(info.account))
       log.info('claude', `check: login ${status} from initialize`)
       if (status === 'ok') await this.readPlanUsage(acc, ask)
       if (!modelInfo.length) return { ...installed, login: status, ...(status === 'ok' ? { efforts: ['default'] } : {}) }
@@ -136,7 +151,17 @@ export class ClaudeAdapter implements Adapter {
       const limits = answer?.rate_limits && typeof answer.rate_limits === 'object' ? answer.rate_limits : {}
       const windows = Object.entries(limits).flatMap(([label, w]: [string, any]) => w && typeof w.utilization === 'number' && Number.isFinite(w.utilization)
         ? [{ label, key: label, percent: w.utilization, ...(typeof w.resets_at === 'string' && Number.isFinite(Date.parse(w.resets_at)) ? { resetsAt: Date.parse(w.resets_at) / 1000 } : {}) }] : [])
-      if (!windows.length) { log.info('claude', `get_usage: no windows (available=${answer?.rate_limits_available}) ${Date.now() - started}ms`); return }
+      // 한도 없음: 구독이 아닌 로그인, 또는 구독이지만 5시간·7일 창이 모두 빈 계정(사용한 만큼 내는 Enterprise 등). rate_limits가 null이면 못 읽은 것이라 모름
+      const planWindow = windows.some(w => w.key !== 'extra_usage')
+      const unlimited = answer?.rate_limits_available === false ? this.withoutPlan.get(acc.id) === true
+        : answer?.rate_limits_available === true && !!answer.rate_limits && !planWindow
+      if (!planWindow) log.info('claude', `get_usage: no plan windows available=${answer?.rate_limits_available} withoutPlan=${this.withoutPlan.get(acc.id)} fields=${answer?.rate_limits ? Object.entries(limits).map(([k, v]) => `${k}:${v ? 'set' : 'empty'}`).join(',') : 'null'} unlimited=${unlimited} ${Date.now() - started}ms`)
+      if (unlimited) {
+        const usage: Usage = { windows: [], unlimited: true, ...(typeof answer.subscription_type === 'string' ? { plan: answer.subscription_type } : {}), checkedAt: Date.now() }
+        this.usage.set(acc.id, usage)
+        return usage
+      }
+      if (!windows.length) { if (this.usage.get(acc.id)?.unlimited) this.usage.delete(acc.id); return }
       const usage: Usage = { windows, ...(typeof answer.subscription_type === 'string' ? { plan: answer.subscription_type } : {}), checkedAt: Date.now() }
       this.usage.set(acc.id, usage)
       log.info('claude', `get_usage: ${windows.length} windows ${Date.now() - started}ms`)
@@ -229,6 +254,13 @@ export class ClaudeAdapter implements Adapter {
     if (pending) return pending
     if (resetsAt !== undefined) log.info('claude', `usage probe resumed: account=${acc.id} resetsAt=${resetsAt}`)
     const probe = (async () => {
+      // 로그인 방식을 아직 모르거나 한도 없는 계정이면 메시지 없이 공식 get_usage부터 읽는다(한도 없는 계정은 메시지마다 요금이 든다)
+      if (cached?.unlimited || !this.withoutPlan.has(acc.id)) {
+        await this.check(acc)
+        const read = this.usage.get(acc.id)
+        if (read && read !== cached) return read
+      }
+      if (this.withoutPlan.get(acc.id) || this.usage.get(acc.id)?.unlimited) throw new Error('사용량을 읽지 못했습니다.')
       const session = await this.open({ acc, cwd: acc.home, role: 'worker', instructions: '' })
       const timer = setTimeout(() => { void session.close() }, 60000)
       try {
@@ -365,6 +397,8 @@ export class ClaudeAdapter implements Adapter {
     const hiddenModes = new Set<string>()
     const permissionState = () => ({ mode: permissionMode, modes: chatPermissionModes.claude.filter(m => !hiddenModes.has(m)) })
     let suggest: ((value: string) => void) | undefined
+    // 이번 턴의 공식 오류 코드와 마지막 한도 상태(막힘 판단용)
+    let turnError: string | undefined, rateLimit: any
     let suggestionExpected = false
     let text = ''
     const localReplayReplies = new Map<string, string>()
@@ -892,6 +926,7 @@ export class ClaudeAdapter implements Adapter {
           }
           break
         case 'assistant':
+          if (!m.parent_tool_use_id && typeof m.error === 'string') turnError = m.error
           if (m.context_usage && !m.parent_tool_use_id) {
             const context = contextUsage(m.context_usage.total_tokens, m.context_usage.raw_max_tokens)
             if (context) queue?.push({ t: 'context', context })
@@ -1008,7 +1043,8 @@ export class ClaudeAdapter implements Adapter {
         }
         case 'rate_limit_event': {
           // 이벤트의 숫자는 쓰지 않는다(실제 이벤트엔 공식 utilization이 없음). 사용량이 바뀌었다는 신호로만 보고 공식 get_usage를 다시 읽는다
-          log.info('claude', 'rate_limit_event: refresh plan usage')
+          rateLimit = m.rate_limit_info
+          log.info('claude', `rate_limit_event: refresh plan usage status=${rateLimit?.status} type=${rateLimit?.rateLimitType}`)
           void this.refreshPlanUsage(opts.acc, (request, ms) => control(request, ms)).then(usage => { if (usage) queue?.push({ t: 'usage', usage }) })
           break
         }
@@ -1036,9 +1072,11 @@ export class ClaudeAdapter implements Adapter {
           // SDK TerminalReason이 중단을 가리키면 도구 실행 중 is_error가 함께 와도 정상적으로 턴을 닫는다.
           const interrupted = m.terminal_reason === 'aborted_streaming' || m.terminal_reason === 'aborted_tools'
           if (m.is_error) suggestionExpected = false
+          const failure = turnError; turnError = undefined
           if (m.is_error && !interrupted) {
             const error = (m.errors ?? [m.result ?? m.subtype]).join('\n')
-            queue?.push(aiError(error)); finishTurn('result', error)
+            if (failure) log.warn('claude', `turn error code=${failure} limit=${rateLimit?.status} overage=${rateLimit?.overageDisabledReason} errorCode=${rateLimit?.errorCode}`)
+            queue?.push(aiError(error, claudeBlock(failure, rateLimit))); finishTurn('result', error)
           } else if (holdForBackground() && queue) {
             const wasWaiting = heldText !== undefined
             heldText = text || m.result || ''

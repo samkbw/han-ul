@@ -26,7 +26,7 @@ import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSetti
 import { codexModelInfo, unionEfforts } from './modelInfo'
 import { codexAssistantText, codexTurnElapsed, contextUsage, elicitationCard, fileChangeList, officialFields } from './types'
 import { codexActivityWithDiffs } from '../progress/activityDiffs'
-import type { Account, Adapter, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage } from './types'
+import type { Account, Adapter, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
 
 export function codexSettings(value: any): ProgramSettings {
   return { model: value.config?.model ?? 'default', effort: value.config?.model_reasoning_effort ?? 'default' }
@@ -68,9 +68,18 @@ export function windowsSandboxFailure(message: string): boolean {
   return /CreateProcess(?:WithLogonW|AsUserW).*?(?:1385|(?:failed|error|오류)[: ]+5\b)|Windows sandbox.*?(?:1385|(?:failed|error|os error)[: ]+5\b)/is.test(message)
 }
 
-function usage(raw: any): Usage {
+/** 공식 CodexErrorInfo 중 사용·지출 한도에 막힌 코드. 잠깐 몰림(rateLimitExceeded·serverOverloaded)은 막힘이 아니다 */
+export function codexBlock(info: unknown): UsageBlock | undefined {
+  if (info === 'usageLimitExceeded') return { reason: '사용 한도' }
+  if (info === 'apiKeySpendLimitExceeded' || info === 'projectSpendLimitExceeded' || info === 'organizationSpendLimitExceeded' || info === 'gatewaySpendLimitExceeded') return { reason: '지출 한도' }
+}
+
+export function codexUsage(raw: any): Usage {
   const r = raw.rateLimits ?? raw
-  return { windows: ['primary', 'secondary'].filter(k => r[k]).map(k => {
+  const blocked: UsageBlock | undefined = r.spendControlReached === true
+    ? { reason: '지출 한도', ...(typeof r.individualLimit?.resetsAt === 'number' ? { resetsAt: r.individualLimit.resetsAt } : {}) }
+    : typeof r.rateLimitReachedType === 'string' ? { reason: /credits_depleted$/.test(r.rateLimitReachedType) ? '크레딧 부족' : '사용 한도' } : undefined
+  return { ...(!r.primary && !r.secondary && r.credits?.unlimited === true ? { unlimited: true as const } : {}), ...(blocked ? { blocked } : {}), windows: ['primary', 'secondary'].filter(k => r[k]).map(k => {
     const minutes = r[k].windowDurationMins
     const label = !minutes ? k : minutes % 1440 === 0 ? `${minutes / 1440}일` : minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`
     return { label, percent: r[k].usedPercent, resetsAt: r[k].resetsAt, ...(typeof minutes === 'number' ? { minutes } : {}) }
@@ -496,7 +505,28 @@ export class CodexAdapter implements Adapter {
     const features = await detectCodexFeatures(this.spawnFn, acc, this.fallbackFile ? path.join(path.dirname(this.fallbackFile), 'codex-features.json') : undefined)
     return followUpModes.filter(mode => features.enabled[(mode === 'queue' ? 'thread/queue' : `turn/${mode}`) as FeatureName])
   }
-  async readUsage(acc: Account): Promise<Usage> { return usage(await this.query(acc, 'account/rateLimits/read')) }
+  async readUsage(acc: Account): Promise<Usage> {
+    let raw: any
+    try { raw = await this.query(acc, 'account/rateLimits/read') }
+    catch (error) {
+      // 구독 로그인이 아니면 Codex가 사용량 조회를 거절한다. 공식 계정 종류로 한도 없는 계정인지 확인한다
+      const type = (await this.query(acc, 'account/read', { refreshToken: false })).account?.type
+      if (typeof type !== 'string' || type === 'chatgpt') throw error
+      log.info('codex', `usage ${acc.id}: no plan limits (account type ${type})`)
+      return { windows: [], unlimited: true, checkedAt: Date.now() }
+    }
+    const read = codexUsage(raw)
+    if (!read.windows.length) log.info('codex', `usage ${acc.id}: no windows, unlimited=${!!read.unlimited} fields=${Object.entries(raw.rateLimits ?? raw).filter(([, v]) => v != null).map(([k]) => k).join(',')}`)
+    return read
+  }
+  async failureBlock(acc: Account, sessionId: string): Promise<UsageBlock | undefined> {
+    try {
+      const { thread } = await this.query(acc, 'thread/read', { threadId: sessionId, includeTurns: true })
+      const info = thread.turns.at(-1)?.error?.codexErrorInfo
+      log.info('codex', `failed turn ${sessionId} code=${JSON.stringify(info ?? null)}`)
+      return codexBlock(info)
+    } catch (error) { log.warn('codex', `failed turn ${sessionId} code unavailable: ${String(error)}`) }
+  }
   async open(opts: OpenOptions): Promise<Session> {
     // 워커는 공식 `codex exec`로 돌린다(source 'exec' → 세션 목록에서 빠짐, 허용 창 없음). 리드만 app-server를 쓴다
     if (opts.role === 'worker') return openCodexExecWorker(this.spawnFn, opts)
@@ -1007,7 +1037,7 @@ export class CodexAdapter implements Adapter {
         case 'remoteControl/status/changed':
           if (rpc.proxy && remote.available) remote.update(p)
           break
-        case 'account/rateLimits/updated': queue?.push({ t: 'usage', usage: usage(p) }); break
+        case 'account/rateLimits/updated': queue?.push({ t: 'usage', usage: codexUsage(p) }); break
         case 'thread/tokenUsage/updated': {
           if (turnId && p.turnId !== turnId) break
           const context = contextUsage(p.tokenUsage?.last?.totalTokens, p.tokenUsage?.modelContextWindow)
@@ -1023,7 +1053,7 @@ export class CodexAdapter implements Adapter {
             void rpc.call('turn/start', { threadId: session.sessionId, sandboxPolicy: { type: 'dangerFullAccess' }, ...(effort && effort !== 'default' ? { effort } : {}), input: [{ type: 'text', text: '[HANUL:internal]\nWindows 격리 실행을 시작하지 못해 일반 실행으로 전환했습니다. 격리 오류로 실행되지 않은 명령만 다시 실행하고 원래 요청을 마무리하세요. 이미 성공한 작업은 반복하지 마세요.' }] }).catch(e => { queue?.push(aiError(String(e))); queue?.end(); queue = undefined })
             break
           }
-          if (p.turn?.error) queue?.push(aiError(p.turn.error.message))
+          if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexBlock(p.turn.error.codexErrorInfo)))
           else {
             const elapsedMs = codexTurnElapsed(p.turn)
             queue?.push({ t: 'done', text, ...(elapsedMs !== undefined ? { elapsedMs } : {}) })
@@ -1055,7 +1085,7 @@ export class CodexAdapter implements Adapter {
         case 'model/rerouted': if (typeof p.fromModel === 'string' && typeof p.toModel === 'string') queue?.push({ t: 'notice', kind: m.method, label: '모델 변경', text: `${p.fromModel} → ${p.toModel}`, ...(typeof p.reason === 'string' ? { detail: p.reason } : {}) }); break
         case 'error':
           if (p.willRetry === true && typeof p.error?.message === 'string') queue?.push({ t: 'notice', kind: 'error', label: '다시 시도', text: p.error.message, ...(typeof p.error.additionalDetails === 'string' && p.error.additionalDetails ? { detail: p.error.additionalDetails } : {}) })
-          if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p))); queue?.end(); queue = undefined }
+          if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
           break
         default: log.debug('codex', `skip ${m.method}`)
       }

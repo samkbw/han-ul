@@ -1,3 +1,4 @@
+import { TEAM_LABELS } from '../teamLabels'
 import type { FollowUpSettings, FollowUpMode } from '@shared/codexFollowups'
 import { MessengerSettingsFields } from '../messenger/MessengerSettingsFields'
 import { PluginsPanel } from './PluginsPanel'
@@ -92,7 +93,7 @@ function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh:
       <button disabled={!!busy || !row.installed || row.login !== 'ok'} title={row.isDefault ? '이 PC의 로그인이 끊깁니다(다른 프로그램 포함)' : '이 계정의 로그인을 끊습니다'}
         onClick={() => void run('연결을 끊는 중…', async () => { if (await api.invoke('accounts.logout', row.account.id)) { await loadInfo(true); await refresh() } })}>연결 끊기</button>
       {!row.isDefault && <button className="danger" disabled={!!busy} onClick={() => void run('계정을 지우는 중…', async () => { if (await api.invoke('accounts.remove', row.account.id)) await refresh() })}>계정 지우기</button>}
-      <button disabled={!!busy || row.login !== 'ok'} onClick={() => void run('사용량을 읽는 중…', async () => setUsage(await api.invoke('accounts.usage', row.account.id)))}>사용량 확인</button>
+      <button disabled={!!busy || row.login !== 'ok'} onClick={() => void run('사용량을 읽는 중…', async () => setUsage(await api.invoke('accounts.usage', row.account.id, undefined, true)))}>사용량 확인</button>
     </div>
     <div className="card-row">
       <span className="inline">일 맡을 때 <ModelSelect provider={row.account.provider} value={row.account.workerModel}
@@ -112,7 +113,7 @@ function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh:
       {!row.isDefault && <p>터미널에서는 이 계정의 설정 폴더를 사용해야 합니다: {row.account.provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'} = {row.account.home}</p>}
     </div>}
     {busy && <p role="status" className="muted"><span className="spinner" /> {busy}</p>}
-    {usage && <div className="usage fade-in">{usage.windows.map(w => <p key={w.label}>{usageWindowKind(w) === 'five_hour' ? '5시간' : usageWindowKind(w) === 'seven_day' ? '주간' : w.label}: <strong>{Math.round(w.percent * 10) / 10}%</strong> · 초기화: {w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString('ko-KR') : '알 수 없음'}</p>)}<small className="muted">확인: {new Date(usage.checkedAt).toLocaleString('ko-KR')}</small></div>}
+    {usage && <div className="usage fade-in">{usage.unlimited && <p>{TEAM_LABELS.usageUnlimited}</p>}{usage.blocked && <p>{TEAM_LABELS.usageBlocked(usage.blocked.reason, usage.blocked.resetsAt ? new Date(usage.blocked.resetsAt * 1000).toLocaleString('ko-KR') : undefined)}</p>}{usage.windows.map(w => <p key={w.label}>{usageWindowKind(w) === 'five_hour' ? '5시간' : usageWindowKind(w) === 'seven_day' ? '주간' : w.label}: <strong>{Math.round(w.percent * 10) / 10}%</strong> · 초기화: {w.resetsAt ? new Date(w.resetsAt * 1000).toLocaleString('ko-KR') : '알 수 없음'}</p>)}<small className="muted">확인: {new Date(usage.checkedAt).toLocaleString('ko-KR')}</small></div>}
     {error && <p role="alert" className="error-text">{error}</p>}
   </section>
 }

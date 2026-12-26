@@ -9,10 +9,10 @@ type LoadedRules = Omit<Rules, 'file'>
 
 const editorText = (body: string) => body.replace(/\r\n?/g, '\n')
 
-export function workerRulesChanged(loaded: LoadedRules | null, margin: string, stop: string, warn: string, freeFirst: boolean, body: string): boolean {
+export function workerRulesChanged(loaded: LoadedRules | null, margin: string, stop: string, warn: string, freeFirst: boolean, unlimitedFirst: boolean, body: string): boolean {
   return loaded !== null && (margin === '' || Number(margin) !== loaded.leadMarginPercent ||
     stop === '' || Number(stop) !== loaded.teammateStopPercent ||
-    warn === '' || Number(warn) !== loaded.weeklyWarnPercent || freeFirst !== loaded.freeAccountsFirst || body !== editorText(loaded.body))
+    warn === '' || Number(warn) !== loaded.weeklyWarnPercent || freeFirst !== loaded.freeAccountsFirst || unlimitedFirst !== loaded.unlimitedAccountsFirst || body !== editorText(loaded.body))
 }
 
 export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion: number; onDirtyChange: (dirty: boolean) => void }) {
@@ -21,6 +21,7 @@ export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion:
   const [stop, setStop] = useState('')
   const [warn, setWarn] = useState('')
   const [freeFirst, setFreeFirst] = useState(false)
+  const [unlimitedFirst, setUnlimitedFirst] = useState(false)
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
@@ -29,18 +30,19 @@ export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion:
 
   const [loaded, setLoaded] = useState<LoadedRules | null>(null)
   const readVersion = useRef<number | null>(null)
-  const dirty = workerRulesChanged(loaded, margin, stop, warn, freeFirst, body)
+  const dirty = workerRulesChanged(loaded, margin, stop, warn, freeFirst, unlimitedFirst, body)
   useLayoutEffect(() => {
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
   }, [dirty, onDirtyChange])
   const load = (rules: Rules) => {
-    setLoaded({ leadMarginPercent: rules.leadMarginPercent, teammateStopPercent: rules.teammateStopPercent, weeklyWarnPercent: rules.weeklyWarnPercent, freeAccountsFirst: rules.freeAccountsFirst, body: rules.body })
+    setLoaded({ leadMarginPercent: rules.leadMarginPercent, teammateStopPercent: rules.teammateStopPercent, weeklyWarnPercent: rules.weeklyWarnPercent, freeAccountsFirst: rules.freeAccountsFirst, unlimitedAccountsFirst: rules.unlimitedAccountsFirst, body: rules.body })
     setFile(rules.file)
     setMargin(String(rules.leadMarginPercent))
     setStop(String(rules.teammateStopPercent))
     setWarn(String(rules.weeklyWarnPercent))
     setFreeFirst(rules.freeAccountsFirst)
+    setUnlimitedFirst(rules.unlimitedAccountsFirst)
     setBody(editorText(rules.body))
   }
   useEffect(() => {
@@ -79,7 +81,7 @@ export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion:
       e.preventDefault()
       if (busy || !dirty || !loaded) return
       const nextBody = body === editorText(loaded.body) ? loaded.body : body
-      void work(() => api.invoke('rules.saveWorker', { leadMarginPercent: Number(margin), teammateStopPercent: Number(stop), weeklyWarnPercent: Number(warn), freeAccountsFirst: freeFirst, body: nextBody }, loaded))
+      void work(() => api.invoke('rules.saveWorker', { leadMarginPercent: Number(margin), teammateStopPercent: Number(stop), weeklyWarnPercent: Number(warn), freeAccountsFirst: freeFirst, unlimitedAccountsFirst: unlimitedFirst, body: nextBody }, loaded))
     }}>
       <p className="worker-rules-path mono small-text">{file}</p>
       <label>리드 배정 기준 (팀원보다 더 남은 양, %p) <input type="number" min="0" max="100" step="any" required
@@ -89,6 +91,7 @@ export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion:
       <label>7일 사용량 경고 기준 (%) <input type="number" min="0" max="100" step="any" required
         value={warn} onChange={e => { setWarn(e.target.value); setNote('') }} disabled={busy} /></label>
       <label className="switch"><input type="checkbox" role="switch" checked={freeFirst} onChange={e => { setFreeFirst(e.target.checked); setNote('') }} disabled={busy} /><span className="switch-track" />무료 계정 먼저 쓰기 (끄면 유료 계정 다음에 사용)</label>
+      <label className="switch"><input type="checkbox" role="switch" checked={unlimitedFirst} onChange={e => { setUnlimitedFirst(e.target.checked); setNote('') }} disabled={busy} /><span className="switch-track" />한도 없는 계정(API 키 등) 먼저 쓰기 (끄면 구독 계정 다음에 사용)</label>
       <textarea className="rules-direct-editor" aria-label="팀원 규칙 본문" value={body} onChange={e => { setBody(e.target.value); setNote('') }} disabled={busy} />
       <div className="card-row">
         <button type="submit" className="primary" disabled={busy || !dirty}>저장</button>

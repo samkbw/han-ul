@@ -332,7 +332,8 @@ export interface IpcChannels {
   'accounts.savePrivacy': (id: string, key: import('./accountPrivacy').PrivacyKey, enabled: boolean) => void
   'links.openWeb': (url: string) => void
   'links.openInWorkspace': (projectId: string, kind: 'browser' | 'preview', input: string) => string
-  'accounts.usage': (id: string, conversationId?: string) => Usage
+  /** recheck: 사용자가 누른 사용량 확인(한도에 막힌 표시를 풀고 다시 본다) */
+  'accounts.usage': (id: string, conversationId?: string, recheck?: boolean) => Usage
   'rules.get': () => ReturnType<Rules['snapshot']>
   'rules.getWorker': () => WorkerRules
   'rules.saveWorker': (content: WorkerRulesContent, expected?: WorkerRulesContent) => WorkerRules

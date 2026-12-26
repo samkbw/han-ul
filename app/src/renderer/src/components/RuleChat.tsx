@@ -66,7 +66,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
         if (proposed && (proposed.leadMarginPercent !== current.leadMarginPercent ||
           proposed.teammateStopPercent !== current.teammateStopPercent ||
           proposed.weeklyWarnPercent !== current.weeklyWarnPercent ||
-          proposed.freeAccountsFirst !== current.freeAccountsFirst || proposed.body !== current.body)) {
+          proposed.freeAccountsFirst !== current.freeAccountsFirst || proposed.unlimitedAccountsFirst !== current.unlimitedAccountsFirst || proposed.body !== current.body)) {
           setProposal({ kind: 'team', current, proposed })
         }
         return
@@ -163,6 +163,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
           <p>팀원 배정 중단 기준 (사용량 중 하나라도, %) · {proposal.current.teammateStopPercent} → {proposal.proposed.teammateStopPercent}</p>
           <p>7일 사용량 경고 기준 (%) · {proposal.current.weeklyWarnPercent} → {proposal.proposed.weeklyWarnPercent}</p>
           <p>무료 계정 먼저 쓰기 · {proposal.current.freeAccountsFirst ? '켬' : '끔'} → {proposal.proposed.freeAccountsFirst ? '켬' : '끔'}</p>
+          <p>한도 없는 계정 먼저 쓰기 · {proposal.current.unlimitedAccountsFirst ? '켬' : '끔'} → {proposal.proposed.unlimitedAccountsFirst ? '켬' : '끔'}</p>
           {proposal.current.body !== proposal.proposed.body && <div className="rule-draft-compare">
             <div><h5>현재 본문</h5><pre className="rules-file-preview">{proposal.current.body || '본문 없음'}</pre></div>
             <div><h5>저장할 본문</h5><pre className="rules-file-preview">{proposal.proposed.body || '본문 없음'}</pre></div>

@@ -49,7 +49,7 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
     <div className="activity-panes">
       {tabs.map(({ kind, label, content, name }, index) => {
         const selected = content.id === active
-        const following = follow.kinds[kind]
+        const following = follow.following[kind]
         const title = `${label} · ${name}`
         const select = () => activate(content.id)
         return <section className="activity-pane" key={kind}
@@ -78,7 +78,7 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
                 <div className="activity-tab-actions">
                   <button type="button" className="workspace-kind-close" aria-label={`${label} 따라보기`} title={followStatusTitle(following)}
                     disabled={!t.ready || !follow.settingsReady} aria-pressed={following}
-                    onClick={() => follow.setKind(kind, !following)}><FollowIcon enabled={following} /></button>
+                    onClick={() => follow.switchKind(kind)}><FollowIcon enabled={following} /></button>
                   <button type="button" className="workspace-kind-close" title={`${label} 내용 닫기`} aria-label={`${label} 내용 닫기`}
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => void t.closeTabs({ tabId: content.id })}>

@@ -18,6 +18,8 @@ export const TEAM_LABELS = {
   checking: '확인 중…',
   usageLoading: '사용량 확인 중…',
   usageUnknown: '알 수 없음',
+  usageUnlimited: '한도 없음',
+  usageBlocked: (reason: string, reset?: string) => `한도에 막힘 · ${reason}${reset ? ` · ${reset} 풀림` : ''}`,
   noAccounts: '연결된 계정이 없습니다. 설정 › 계정에서 로그인해 주세요.',
   noEmail: '알 수 없음',
   resetUnknown: '알 수 없음',

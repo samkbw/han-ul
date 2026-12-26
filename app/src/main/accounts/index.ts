@@ -4,7 +4,8 @@ import { rm } from 'node:fs/promises'
 import { isDefaultHome } from './loginInfo'
 import type { LoginInfo, ProviderStatus } from '../../shared/ipc-types'
 import path from 'node:path'
-import type { Account, Adapter, Provider, Usage } from '../adapters/types'
+import type { Account, Adapter, Provider, Usage, UsageBlock } from '../adapters/types'
+import { usageKnown } from '../../shared/usageWindows'
 import { claudeUsageResetAt } from '../adapters/claude'
 import { defaultAccount } from '../conversation'
 import { normalizeModels } from '../conversation/handoff'
@@ -18,6 +19,8 @@ const USAGE_WAIT_MS = 1_500
 
 export class Accounts {
   private cache = new Map<string, Usage>()
+  /** 작업 중 공식 오류로 한도에 막힌 계정. 풀리는 시각·성공한 답·사용량 확인·다시 로그인 때 푼다 */
+  private blocks = new Map<string, UsageBlock>()
   private usageReads = new Map<string, Promise<Usage | null>>()
   private infos = new Map<string, Promise<LoginInfo>>()
   /** 로그인 상태(공식 상태 명령). 로그인·연결 끊기·지우기·"다시 확인" 때만 다시 읽는다 */
@@ -60,13 +63,31 @@ export class Accounts {
   }
   rememberUsage(id: string, usage: Usage) {
     const known = this.cache.get(id)
-    if (usage.windows.length && (!known || usage.checkedAt >= known.checkedAt)) this.cache.set(id, usage)
+    if (usageKnown(usage) && (!known || usage.checkedAt >= known.checkedAt)) this.cache.set(id, usage)
   }
-  private forgetUsage(id: string): void { this.cache.delete(id); this.usageReads.delete(id) }
+  private forgetUsage(id: string): void { this.cache.delete(id); this.usageReads.delete(id); this.blocks.delete(id) }
+  block(id: string, block: UsageBlock): void {
+    // Codex 구독 계정은 사용량 조회가 막힘과 풀림을 직접 알려 준다
+    if (this.get(id).provider === 'codex' && this.cache.get(id)?.windows.length) { log.info('accounts', `block ${id}: left to the usage read`); return }
+    this.blocks.set(id, block)
+    log.warn('accounts', `blocked ${id} reason=${block.reason} resetsAt=${block.resetsAt ?? 'unknown'}`)
+    events.emit('account.changed', { accountId: id })
+  }
+  unblock(id: string): void {
+    if (!this.blocks.delete(id)) return
+    log.info('accounts', `unblocked ${id}`)
+    events.emit('account.changed', { accountId: id })
+  }
+  private withBlock(id: string, usage: Usage): Usage {
+    const block = this.blocks.get(id)
+    if (!block) return usage
+    if (block.resetsAt !== undefined && block.resetsAt * 1000 <= Date.now()) { this.blocks.delete(id); log.info('accounts', `block reset ${id}`); return usage }
+    return { ...usage, blocked: block }
+  }
   /** 기억해 둔 사용량(새로 읽지 않음) */
-  knownUsage(id: string): Usage | null { return this.cache.get(id) ?? null }
+  knownUsage(id: string): Usage | null { const usage = this.cache.get(id); return usage ? this.withBlock(id, usage) : null }
   cachedUsage() {
-    return [...this.cache].map(([id, usage]) => ({ account: this.get(id), usage }))
+    return [...this.cache].map(([id, usage]) => ({ account: this.get(id), usage: this.withBlock(id, usage) }))
   }
   async list(known: ProviderStatus[] = []) {
     for (const provider of ['claude', 'codex'] as const) defaultAccount(this.db, provider)
@@ -109,7 +130,7 @@ export class Accounts {
     const account = this.get(id)
     return logOp('accounts', `login ${id}`, async () => {
       await this.adapters[account.provider].login(account)
-      this.forgetLogin(id)
+      this.forgetLogin(id); this.forgetUsage(id)
       return this.loginStatus(account)
     })
   }
@@ -199,7 +220,7 @@ export class Accounts {
       const current = account ?? this.get(id)
       const pending: Promise<Usage | null> = logOp('accounts', `usage ${id}`, async () => {
         const usage = await this.adapters[current.provider].readUsage(current)
-        if (!usage.windows.length) throw new Error('사용량을 읽지 못했습니다.')
+        if (!usageKnown(usage)) throw new Error('사용량을 읽지 못했습니다.')
         return usage
       }).then(usage => {
         if (this.usageReads.get(id) !== pending) return null

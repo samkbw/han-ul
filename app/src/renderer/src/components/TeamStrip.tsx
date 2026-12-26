@@ -48,12 +48,14 @@ export function freeAccountNote(usage: TeamMember['usage'] | undefined, freeAcco
   return [period && `${period} 기준`, freeAccountsFirst ? '유료 계정보다 먼저 사용' : '유료 계정 다음에 사용'].filter(Boolean).join(' · ')
 }
 
-function AccountUsage({ member, now, loading, warnPercent, freeFirst }: { member?: TeamMember; now: number; loading: boolean; warnPercent?: number; freeFirst?: boolean }) {
+function AccountUsage({ member, now, loading, warnPercent, freeFirst, unlimitedFirst }: { member?: TeamMember; now: number; loading: boolean; warnPercent?: number; freeFirst?: boolean; unlimitedFirst?: boolean }) {
   const windows = usageWindows(member?.usage, now)
-  const freeNote = freeAccountNote(member?.usage, freeFirst)
+  const { unlimited, blocked } = member?.usage ?? {}
+  const freeNote = unlimited ? unlimitedFirst === undefined ? undefined : unlimitedFirst ? '구독 계정보다 먼저 사용' : '구독 계정 다음에 사용' : freeAccountNote(member?.usage, freeFirst)
   return <span className="team-usage">
     {windows.length ? windows.map(({ text, title }, index) => <span key={index} title={title}>{text}</span>)
-      : <span>{loading ? TEAM_LABELS.usageLoading : TEAM_LABELS.usageUnknown}</span>}
+      : <span>{loading ? TEAM_LABELS.usageLoading : unlimited ? TEAM_LABELS.usageUnlimited : TEAM_LABELS.usageUnknown}</span>}
+    {blocked && <span className="team-weekly-warn">{TEAM_LABELS.usageBlocked(blocked.reason, blocked.resetsAt ? new Date(blocked.resetsAt * 1000).toLocaleString('ko-KR') : undefined)}</span>}
     {freeNote && <span className="team-free-note">{freeNote}</span>}
     {weeklyWarn(member?.usage, warnPercent) && <span className="team-weekly-warn" title={`7일 사용량 ${warnPercent}% 이상`}>7일 사용량 주의</span>}
   </span>
@@ -87,9 +89,10 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
   const [now, setNow] = useState(Date.now)
   const [warnPercent, setWarnPercent] = useState<number>()
   const [freeFirst, setFreeFirst] = useState<boolean>()
+  const [unlimitedFirst, setUnlimitedFirst] = useState<boolean>()
   useEffect(() => {
     if (open !== 'team') return
-    void api.invoke('rules.getWorker').then(r => { setWarnPercent(r.weeklyWarnPercent); setFreeFirst(r.freeAccountsFirst) }).catch(e => console.warn('[team] worker rules', e))
+    void api.invoke('rules.getWorker').then(r => { setWarnPercent(r.weeklyWarnPercent); setFreeFirst(r.freeAccountsFirst); setUnlimitedFirst(r.unlimitedAccountsFirst) }).catch(e => console.warn('[team] worker rules', e))
   }, [open])
   const [accountsVersion, setAccountsVersion] = useState(0)
   const generation = useRef(0)
@@ -181,7 +184,7 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
     } catch (error) { onError(errText(error)) }
     finally { setSavingKeep(ids => ids.filter(id => id !== conversationId)) }
   }
-  const usage = (member?: TeamMember, warn = false) => <AccountUsage member={member} now={now} loading={!!member && pending.includes(member.accountId)} warnPercent={warn ? warnPercent : undefined} freeFirst={warn ? freeFirst : undefined} />
+  const usage = (member?: TeamMember, warn = false) => <AccountUsage member={member} now={now} loading={!!member && pending.includes(member.accountId)} warnPercent={warn ? warnPercent : undefined} freeFirst={warn ? freeFirst : undefined} unlimitedFirst={warn ? unlimitedFirst : undefined} />
   return <div className="team-strip" onMouseLeave={() => { if (!combined && !pinned && open === 'team') setOpen(null) }}>
     {combined ? <button ref={setTeamBtn} type="button" className="team-lead team-combined ghost small provider-mark"
       data-provider={lead?.provider} aria-haspopup="dialog" aria-expanded={showTeam} title="리드 변경과 팀원 현황"

@@ -560,7 +560,16 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
     id, title, team: !!taskId, files: [...files.values()].reverse()
   })) ?? []
   const visibleCounts = turn.current && turn.current === leadWork(work) ? turnCounts : new Map<string, TurnCount>()
-  return { enabled, settingsReady: legacyEnabled !== undefined, toggle, unseen, kinds, setKind, canFollow, paused: enabled && userPicked.current.has(pauseKey(pauseScope)) && workRunning(pauseScope),
+  const paused = enabled && userPicked.current.has(pauseKey(pauseScope)) && workRunning(pauseScope)
+  // 버튼이 보일 값: 저장된 설정이 켜져 있어도 멈춘 동안에는 꺼짐이다. 멈춘 버튼을 누르면 다시 따라본다
+  const following: Record<FollowKind, boolean> = { diff: kinds.diff && !paused, preview: kinds.preview && !paused, browser: kinds.browser && !paused }
+  const switchKind = (kind: FollowKind) => {
+    if (following[kind]) return setKind(kind, false)
+    if (!kinds[kind]) setKind(kind, true)
+    if (paused) resume.current()
+  }
+  const switchAll = () => paused ? resume.current() : toggle()
+  return { enabled, settingsReady: legacyEnabled !== undefined, toggle, unseen, kinds, setKind, canFollow, paused, following, active: enabled && !paused, switchKind, switchAll,
     userNavigation: () => navigation.current(), resume: () => resume.current(), turnCounts: visibleCounts, pickTurn, pickGit, groups, reveal, revealEditor: () => setReveal(value => value + 1),
   }
 }
