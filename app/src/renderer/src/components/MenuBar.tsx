@@ -11,7 +11,7 @@ import { AboutDialog } from '../help/AboutDialog'
 import { OpenSourceLicensesDialog } from '../help/OpenSourceLicensesDialog'
 import { checkUpdates, openLogs, openGithub } from '../help/actions'
 import { useUpdateState } from '../update/useUpdateState'
-import { updateMenuLabel } from '@shared/update'
+import { updateInProgress, updateMenuLabel } from '@shared/update'
 import '../update/update.css'
 import './menuBar.css'
 
@@ -168,7 +168,7 @@ export function MenuBar({ current, recent, onOpen, onRemove, actions }: {
         onClick={event => {
           setOpen(open === name ? null : name)
           if (open !== name && !event.detail) focusFirst()
-        }}>{name}{name === '도움말' && update?.status === 'ready' && update.settings?.mode !== 'none' && <span className="update-menu-dot" aria-label="업데이트 준비 완료" />}</button>
+        }}>{name}{name === '도움말' && update?.status === 'ready' && update.settings?.mode !== 'none' && <span className="update-menu-dot" aria-label="업데이트 준비 완료" />}{name === '도움말' && updateInProgress(update) && <span className="spinner update-menu-progress" role="img" aria-label={updateMenuLabel(update)} title={updateMenuLabel(update)} />}</button>
       {open === name && <div role="menu" aria-label={name} className="tree-menu project-menu-list"
         onMouseOver={event => {
           const button = (event.target as Element).closest('button')

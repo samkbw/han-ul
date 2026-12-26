@@ -4,6 +4,7 @@ import type { ElectronLicense, PackageLicense } from '@shared/help'
 import { api, errText } from '../api'
 import { holdTitleBar } from '../menuDismiss'
 import { useBackdropDismiss } from '../useBackdropDismiss'
+import { DialogHead } from '../components/DialogHead'
 import './licenses.css'
 
 export function OpenSourceLicensesDialog({ onClose }: { onClose: () => void }) {
@@ -25,7 +26,7 @@ export function OpenSourceLicensesDialog({ onClose }: { onClose: () => void }) {
         items[e.shiftKey ? items.length - 1 : 0]?.focus()
       }
     }}>
-      <h3 id="licenses-title">오픈소스 라이선스</h3>
+      <DialogHead onClose={onClose}><h3 id="licenses-title">오픈소스 라이선스</h3></DialogHead>
       <div className="license-links">
         <button type="button" onClick={() => open('electron')}>Electron 라이선스</button>
         <button type="button" onClick={() => open('chromium')}>Chromium 라이선스</button>

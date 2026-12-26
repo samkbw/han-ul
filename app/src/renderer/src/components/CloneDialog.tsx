@@ -4,6 +4,7 @@ import type { Project } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { CLONE_IDLE, cloneReducer, looksLikeGitUrl } from '../uiLogic'
 import { useBackdropDismiss } from '../useBackdropDismiss'
+import { DialogHead } from './DialogHead'
 
 const GIT_DOWNLOAD = 'https://git-scm.com/download/win'
 
@@ -33,7 +34,7 @@ export function CloneDialog({ onClose, onCloned }: { onClose: () => void; onClon
   const cancel = () => { if (state.cloneId) void api.invoke('git.cancelClone', state.cloneId).catch(e => setError(errText(e))); dispatch({ t: 'cancel' }) }
   return <div className="modal-backdrop" {...dismiss.backdrop}>
     <div className="modal clone-modal" role="dialog" aria-modal="true" aria-labelledby="clone-title">
-      <h3 id="clone-title">Git 리포지토리 복제</h3>
+      <DialogHead onClose={onClose} disabled={running}><h3 id="clone-title">Git 리포지토리 복제</h3></DialogHead>
       {available === null && <div className="skeleton-lines"><span /><span /></div>}
       {available === false && <div className="callout">
         <p>이 PC에 Git이 설치되어 있지 않아 복제할 수 없습니다.</p>

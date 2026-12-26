@@ -1,6 +1,7 @@
 import { contextLabel } from '@shared/presentation'
 import { useRef, useState } from 'react'
 import { useMenuDismiss } from '../useMenuDismiss'
+import { DialogHead } from './DialogHead'
 import { createPortal } from 'react-dom'
 import type { ContextUsage, Provider } from '@shared/ipc-types'
 
@@ -28,6 +29,7 @@ export function ContextIndicator({ provider, context }: { provider: Provider; co
   return <span ref={anchor}>
     <button type="button" className="muted small-text context-usage-toggle" title={title} aria-expanded={open} onClick={() => { place(); setOpen(!open) }}>{label}</button>
     {open && createPortal(<div role="dialog" className="context-usage-pop" aria-label="컨텍스트 사용량" style={{ position: 'fixed', ...position, zIndex: 1000, width: 300, maxWidth: (anchor.current?.closest('.chat')?.getBoundingClientRect().width ?? window.innerWidth) - 16, maxHeight: 360, overflow: 'auto', padding: 12, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, boxShadow: '0 4px 16px #0002' }}>
+      <DialogHead onClose={() => setOpen(false)}><strong>컨텍스트 사용량</strong></DialogHead>
       <div>{detail.totalTokens.toLocaleString()} / {detail.maxTokens.toLocaleString()} 토큰 · {detail.percentage}%</div>
       {detail.categories.map((category, index) => <div key={index} style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}><span>{category.name}</span><span>{category.tokens.toLocaleString()}</span></div>)}
       <button type="button" onClick={() => setOpen(false)}>닫기</button>

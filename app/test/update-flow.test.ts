@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { updateErrorText } from '../src/main/updateError'
 import { normalizeUpdateSettings, quietUpdate, updateMenuLabel, type UpdateState } from '../src/shared/update'
 
 const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
@@ -8,7 +9,8 @@ const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.m
 test('a deferred ready update remains available from the help menu', () => {
   const state: UpdateState = { currentVersion: '1.0.0', version: '2.0.0', status: 'ready', deferred: true }
   assert.equal(updateMenuLabel(state), '다시 시작하여 업데이트')
-  assert.equal(updateMenuLabel({ ...state, status: 'downloading' }), '업데이트 확인…')
+  assert.equal(updateMenuLabel({ ...state, status: 'downloading' }), '업데이트 다운로드 중…')
+  assert.equal(updateMenuLabel({ ...state, status: 'staging' }), '업데이트 미리 설치 중…')
 })
 
 test('update settings default to automatic and quiet, and none disables the ready menu', () => {
@@ -154,4 +156,11 @@ test('public updates keep signed URL queries out of the log', () => {
   assert.match(update, /function updaterLog[\s\S]*?\.replace\(.*'\$1\?\[redacted\]'\)/)
   const builder = readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(builder, /private:\s*true/)
+})
+
+test('업데이트 오류는 원문 대신 쉬운 문구로 보여 준다', () => {
+  const missing = Object.assign(new Error('Cannot find latest.yml: HttpError: 404 Headers: {}'), { code: 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND' })
+  assert.match(updateErrorText(missing), /아직 올라오지 않았습니다/)
+  assert.match(updateErrorText(new Error('net::ERR_INTERNET_DISCONNECTED')), /인터넷 연결/)
+  for (const error of [missing, new Error('HttpError: 500 Headers'), undefined]) assert.doesNotMatch(updateErrorText(error), /Http|Headers|undefined/)
 })

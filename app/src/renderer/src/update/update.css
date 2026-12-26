@@ -13,10 +13,8 @@
   gap: 10px;
   overflow: auto;
 }
-.update-window h2 {
-  margin: 0 0 4px;
-  font-size: 19px;
-}
+.update-window .dialog-head { align-self: stretch; margin-bottom: 4px; }
+.update-window h2 { font-size: 19px; }
 .update-window p { margin: 0; line-height: 1.6; }
 .update-release-notes { max-height: 55vh; overflow: auto; width: 100%; overflow-wrap: anywhere; }
 .update-versions { color: var(--muted); }
@@ -49,6 +47,7 @@
   color: var(--accent-fg);
   border-color: var(--accent);
 }
+.update-menu-progress { width: 10px; height: 10px; margin-inline-start: 4px; }
 .update-menu-dot {
   display: inline-block;
   width: 6px;

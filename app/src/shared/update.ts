@@ -40,6 +40,12 @@ export interface UpdateState {
   installerFallback?: boolean
 }
 
+// 새 버전을 받거나 미리 설치하는 중(메뉴의 진행 표시)
+export function updateInProgress(state: UpdateState | undefined): boolean {
+  return state?.settings?.mode !== 'none' && (state?.status === 'downloading' || state?.status === 'staging')
+}
+
 export function updateMenuLabel(state: UpdateState | undefined): string {
+  if (updateInProgress(state)) return state?.status === 'staging' ? '업데이트 미리 설치 중…' : '업데이트 다운로드 중…'
   return state?.settings?.mode !== 'none' && state?.status === 'ready' ? (state.installerFallback ? '설치 파일로 업데이트' : '다시 시작하여 업데이트') : '업데이트 확인…'
 }

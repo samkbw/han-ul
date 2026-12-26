@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import { errMsg, log } from './log'
+import { log } from './log'
+import { updateErrorText } from './updateError'
 import { updateCheckMessage, type UpdateCheck } from '../shared/help'
 
 export async function checkForUpdates(enabled = true): Promise<UpdateCheck> {
@@ -18,9 +19,9 @@ export async function checkForUpdates(enabled = true): Promise<UpdateCheck> {
         ? { status: 'downloading', version: checked.updateInfo.version }
         : { status: 'latest', version: app.getVersion() }
     } catch (error) {
-      // 상세 오류는 update.ts의 마스킹된 로그에 남기고 원문은 요청한 화면에 돌려준다.
+      // 상세 오류는 update.ts의 마스킹된 로그에 남기고 화면에는 쉬운 문구를 돌려준다.
       log.error('update-check', `확인 오류 ${Math.round(performance.now() - started)}ms`)
-      return { status: 'error', message: errMsg(error) }
+      return { status: 'error', message: updateErrorText(error) }
     }
   }
   log.info('update-check', updateCheckMessage(result))

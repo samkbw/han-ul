@@ -7,7 +7,6 @@
 .rules-problems { margin: 6px 0; padding-left: 18px; color: var(--warn-fg); }
 .rule-chat-overlay { position: fixed; inset: 0; display: grid; place-items: center; z-index: 100; background: var(--overlay-strong); }
 .rule-chat { width: min(620px, 92vw); max-height: 86vh; overflow: auto; padding: 20px; }
-.rule-chat header { justify-content: space-between; align-items: start; }
 .rule-chat-messages { max-height: 32vh; overflow: auto; margin: 12px 0; }
 .rule-chat .composer { margin-inline: 0; }
 .rule-chat-controls { justify-content: space-between; }

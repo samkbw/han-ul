@@ -1,3 +1,4 @@
+import { DialogHead } from './DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { applyTranscriptEvent } from '../../../shared/ipc-types'
 import type { Conversation, IpcChannels, Message, Provider } from '@shared/ipc-types'
@@ -123,8 +124,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
   }
   return <div className="rule-chat-overlay" {...dismiss.backdrop}>
     <section className="modal rule-chat" role="dialog" aria-modal="true" aria-label={`${title} · ${heading}`}>
-      <header className="card-row"><div><h3>{heading}</h3><p>적용 범위 · {title}</p></div>
-        <button disabled={busy} onClick={onClose}>닫기</button></header>
+      <DialogHead onClose={onClose} disabled={busy}><div><h3>{heading}</h3><p>적용 범위 · {title}</p></div></DialogHead>
       {!session && !(onApplyWorker && messages.length) && <label>대화할 AI <select value={provider} disabled={busy} onChange={event => setProvider(event.target.value as Provider)}>
         <option value="claude">Claude</option><option value="codex">Codex</option>
       </select></label>}

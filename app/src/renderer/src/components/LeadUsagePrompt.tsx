@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { LeadUsageChoice, LeadUsageNotice } from '@shared/leadUsage'
+import { DialogHead } from './DialogHead'
 
 function UsageDetails({ notice }: { notice: LeadUsageNotice }) {
   return <ul>{notice.windows.map(window => {
@@ -41,14 +42,14 @@ export function LeadUsagePrompt({ notice, onChoice, onClose }: {
       // 좌우·위아래 방향키 모두 버튼 사이를 옮긴다
       const forward = event.key === 'ArrowRight' || event.key === 'ArrowDown'
       if (!forward && event.key !== 'ArrowLeft' && event.key !== 'ArrowUp') return
-      const buttons = Array.from(event.currentTarget.querySelectorAll('button'))
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('.dialog-actions button'))
       const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
       if (current < 0) return
       event.preventDefault()
       const step = forward ? 1 : -1
       buttons[(current + step + buttons.length) % buttons.length]?.focus()
     }}>
-    <h3>리드를 전환하고 보낼까요?</h3>
+    <DialogHead onClose={onClose}><h3>리드를 전환하고 보낼까요?</h3></DialogHead>
     <UsageDetails notice={notice} />
     <p>추천 리드: {notice.target?.name}</p>
     <p>‘갱신까지 묻지 않기’를 선택해도 이 메시지는 현재 리드에게 보내요.</p>

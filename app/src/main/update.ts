@@ -3,6 +3,7 @@ import { autoUpdater } from 'electron-updater'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { errMsg, log } from './log'
+import { updateErrorText } from './updateError'
 import { isNoticeWindow, showNotice } from './notify/popup'
 import { launchReplacement, markFailureNotified, stageUpdate } from './updateWindows/staged'
 import type { StageState } from './updateWindows/stageState'
@@ -447,7 +448,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       closeUpdateProgress()
       publish({ status: 'ready', deferred: false, preparing: false, message: errMsg(error) })
       openReady()
-    } else if (!downloadedFile) publish({ status: 'error', message: errMsg(error) })
+    } else if (!downloadedFile) publish({ status: 'error', message: updateErrorText(error) })
   })
   schedule()
   app.on('before-quit', () => {
