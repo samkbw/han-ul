@@ -1,23 +1,33 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { gitPart, gitWatched, stopWatch, watchProject } from '../src/main/projects/watcher'
+import { log } from '../src/main/log'
 import type { FsChangeEvent, GitChangeEvent } from '../src/shared/ipc-types'
 
+/** 감시가 준비되기 전에 만든 파일은 처음부터 있던 파일로 보므로 준비 신호를 기다린다 */
+const watchReady = (t: TestContext, dir: string) => new Promise<void>(resolve => {
+  const info = log.info
+  t.mock.method(log, 'info', (scope: string, message: string) => {
+    info(scope, message)
+    if (scope === 'watch' && message.startsWith(`ready ${dir} `)) resolve()
+  })
+})
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const until = async (check: () => boolean, ms = 5000) => { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error('timeout'); await sleep(50) } }
 
-test('watcher reports relative changes, ignores node_modules/.git, keeps one watcher and stops', async () => {
+test('watcher reports relative changes, ignores node_modules/.git, keeps one watcher and stops', async t => {
   const root = path.resolve(__dirname, '../.tmp-test'); mkdirSync(root, { recursive: true })
   const dir = mkdtempSync(path.join(root, '.watch-'))
   mkdirSync(path.join(dir, 'node_modules')); mkdirSync(path.join(dir, '.git'))
   const events: FsChangeEvent[] = []
   try {
+    const ready = watchReady(t, dir)
     await Promise.all([watchProject('p', dir, e => events.push(e)), watchProject('p', dir, e => events.push(e))])
-    await sleep(500)
+    await ready
     writeFileSync(path.join(dir, 'node_modules', 'x.js'), '1'); writeFileSync(path.join(dir, '.git', 'HEAD'), '1')
     writeFileSync(path.join(dir, 'a.txt'), 'a')
     await until(() => events.some(e => e.relPath === 'a.txt' && e.kind === 'add'))
@@ -32,15 +42,16 @@ test('watcher reports relative changes, ignores node_modules/.git, keeps one wat
   } finally { await stopWatch(); await rm(dir, { recursive: true, force: true }) }
 })
 
-test('watcher sends git signal only for .git HEAD/index/refs of each repo, not as file changes', async () => {
+test('watcher sends git signal only for .git HEAD/index/refs of each repo, not as file changes', async t => {
   const root = path.resolve(__dirname, '../.tmp-test'); mkdirSync(root, { recursive: true })
   const dir = mkdtempSync(path.join(root, '.watch-'))
   for (const d of ['.git/refs/heads', 'sub/.git/refs/heads', 'node_modules/x/.git']) mkdirSync(path.join(dir, d), { recursive: true })
   const events: FsChangeEvent[] = []
   const gits: GitChangeEvent[] = []
   try {
+    const ready = watchReady(t, dir)
     await watchProject('p', dir, e => events.push(e), 'g', e => gits.push(e))
-    await sleep(500)
+    await ready
     writeFileSync(path.join(dir, '.git', 'index.lock'), '1'); writeFileSync(path.join(dir, '.git', 'COMMIT_EDITMSG'), '1')
     writeFileSync(path.join(dir, 'node_modules', 'x', '.git', 'HEAD'), '1')
     await sleep(600)

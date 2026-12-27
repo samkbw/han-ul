@@ -16,7 +16,7 @@ const run = (events: any[]): ProgressState => {
 test('맡긴 일 상태: 실행 중 → 단계 → 질문/완료/오류/취소', () => {
   let s = run([{ t: 'task', status: 'running' }, { t: 'tool', name: 'Glob', phase: 'start' }])
   assert.equal(s[0].status, 'running'); assert.equal(STATUS_LABEL[s[0].status], '실행 중'); assert.match(s[0].step, /Glob/); assert.match(s[0].who, /리드가 acc에게 맡겼습니다/)
-  for (const [st, label] of [['question', '질문'], ['done', '완료'], ['error', '오류'], ['stopped', '중단']] as const) {
+  for (const [st, label] of [['question', '질문'], ['done', '완료'], ['error', '오류'], ['stopped', '중지']] as const) {
     s = run([{ t: 'task', status: 'running' }, { t: 'idle', status: st }])
     assert.equal(s[0].status, st); assert.equal(STATUS_LABEL[s[0].status], label)
   }
