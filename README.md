@@ -6,9 +6,15 @@
 
 Han-ul brings the official Claude Code and Codex tools into one Windows app. It runs the tools you install and sign in to as they are. A lead AI can split a task among other AI teammates.
 
-**The interface is currently in Korean only.**
+The interface is available in English and Korean, and you can add other languages with [language packs](TRANSLATING.md).
 
 ![Han-ul showing project files, the editor and an AI conversation side by side](.github/images/main.png)
+
+## Why Han-ul?
+
+Han-ul does not give Claude and Codex fixed roles such as "writes the code" or "reviews it". Either one can be the lead, and either one can write and review code.
+
+One lead keeps the conversation and the decisions, and hands work that can be split to teammates based on their remaining usage. When you need to, you can switch the lead mid-conversation, and the new lead can look up the earlier conversation. Your work keeps its flow without you moving between AIs and explaining everything from the start.
 
 ## Features
 
@@ -17,7 +23,7 @@ Han-ul brings the official Claude Code and Codex tools into one Windows app. It 
 - **Queued messages**: Send the next message while the AI is still answering, then edit it, cancel it or send it right away.
 - **Multiple accounts**: Add several Claude and Codex accounts and check their usage.
   - Work normally goes to teammate accounts. The lead's account is used only when it has more usage left than the teammates by at least the "Lead margin" in the team rules (default 10 percentage points). Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. That way the teammate and lead accounts take turns at a sensible pace, without work piling up on one account or switching too often.
-  - Accounts without 5-hour or weekly limits, such as API keys, are shown as unlimited ("한도 없음"). Their usage is not compared, and by default they get work after subscription accounts. You can change this order in the team rules.
+  - Accounts without 5-hour or weekly limits, such as API keys, are shown as unlimited. Their usage is not compared, and by default they get work after subscription accounts. You can change this order in the team rules.
   - Enterprise accounts have not been verified with a real account yet. For now, they are treated like subscription accounts if 5-hour or weekly limits are reported, and as unlimited if those limits are empty.
 - **Schedule**: Manage tasks and events on a calendar with reminders, or ask the AI to add them for you.
 - **Han-ul Mini**: Check conversations and your schedule in a small messenger-style window.
