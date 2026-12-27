@@ -16,7 +16,7 @@ import type { ConversationTitleEvent } from '../../shared/ipc-types'
 import { ClaudeAdapter, ClaudeFollowupTurnEnded, claudeTaskActivity, onClaudeBackgroundChanged, onClaudeInputSettled } from '../adapters/claude'
 import { CodexAdapter, CodexFollowupTurnEnded } from '../adapters/codex'
 import { aiError, endChildren } from '../adapters/process'
-import type { Account, Adapter, AiEvent, ContextUsage, Provider, Session, SubagentState } from '../adapters/types'
+import type { Account, Adapter, AiEvent, ContextUsage, LeadInput, Provider, Session, SubagentState } from '../adapters/types'
 import { events } from '../events'
 import { errMsg, log, logOp, logOpSync } from '../log'
 import { readPermissions, savePermissions, syncSessionPermission } from '../accounts/permissions'
@@ -1280,7 +1280,7 @@ export class Conversations {
         // 공식 대조(2026-12-15): Codex webview.asar 448563.52dbe3f1e8.js:51 — 예약 접수는 대기 목록에만 표시하고 본문은 서버 턴을 따라간다.
         if (mode !== 'steer') clearPending()
       } else {
-        const input = { images: delivery.images, userMessageId: pending.userMessageId }
+        const input = this.claudeInput(id, delivery.text, { images: delivery.images, userMessageId: pending.userMessageId })
         await session.enqueue(delivery.text, input)
       }
       this.touch(id)
@@ -1297,6 +1297,10 @@ export class Conversations {
       }
       throw error
     } finally { prepared?.cleanup() }
+  }
+  private claudeInput(id: string, text: string, input: LeadInput): LeadInput {
+    if (text.trimStart().startsWith('/')) return input
+    return { ...input, leadNote: onDelivery => this.orchestra.leadNote(id, onDelivery) }
   }
   private warnConcurrentProject(id: string): void {
     const cwd = realAbsolute(this.info(id).cwd).toLowerCase()
@@ -1820,7 +1824,7 @@ export class Conversations {
         text = delivery.text
         // '/' commands must remain at the start of the message.
         let confirmMode: (() => void) | undefined
-        const turnNote = !unsolicited && !state.unsolicitedStream && !text.trimStart().startsWith('/')
+        const turnNote = info.account.provider === 'codex' && !unsolicited && !state.unsolicitedStream && !text.trimStart().startsWith('/')
           ? await this.orchestra.leadNote(id, confirm => { confirmMode = confirm }) : undefined
         const session = state.session
         const startedAt = state.startedAt
@@ -1834,19 +1838,19 @@ export class Conversations {
         const incoming = unsolicited ?? state.unsolicitedStream
         state.unsolicitedStream = undefined
         // 워커 결과는 사용자 말이 아닌 입력(synthetic)으로 보낸다(Claude 공식 isSynthetic, Codex는 무시)
-        const input = { images: delivery.images, ...(userMessageId ? { userMessageId } : {}), ...(synthetic ? { synthetic } : {}) }
+        const input: LeadInput = {
+          ...(delivery.images.length ? { images: delivery.images } : {}),
+          ...(userMessageId ? { userMessageId } : {}),
+          ...(synthetic ? { synthetic } : {})
+        }
+        const options = info.account.provider === 'claude' ? this.claudeInput(id, text, input) : {
+          ...input, ...(turnNote ? { note: turnNote } : {}), ...(ideContext ? { ideContext } : {})
+        }
         if (synthetic) log.info('conversation', `worker delivery sending as synthetic input ${id}`)
-        if (!unsolicited && incoming) await (session as Session & { enqueue(text: string, options?: typeof input): Promise<void> }).enqueue(text, input)
+        if (!unsolicited && incoming) await (session as Session & ActiveInputSession).enqueue(text, options)
         state.preparingSend = false
         // Claude는 받은 글을 되돌려줄 때 확정된다. Codex·명령·다른 답에 이어 넣은 글은 보내면 들어간 것으로 본다
         state.delivered = info.account.provider !== 'claude' || !!incoming || text.trimStart().startsWith('/')
-        const options = {
-          ...(delivery.images.length ? { images: delivery.images } : {}),
-          ...(userMessageId ? { userMessageId } : {}),
-          ...(turnNote ? { note: turnNote } : {}),
-          ...(info.account.provider === 'codex' && ideContext ? { ideContext } : {}),
-          ...(synthetic ? { synthetic } : {})
-        }
         const stream = (incoming ?? session.send(text, Object.keys(options).length ? options : undefined))[Symbol.asyncIterator]()
         const first = stream.next()
         // Keep consuming the normal event stream even if the provider rejects the queued start.

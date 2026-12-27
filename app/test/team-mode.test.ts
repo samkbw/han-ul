@@ -12,9 +12,82 @@ import { openDb } from '../src/main/store/db'
 import { readSetting } from '../src/main/store/settings'
 import { readWorkerRules, saveWorkerRules } from '../src/main/orchestra/workerRules'
 import { Accounts } from '../src/main/accounts'
-import type { Adapter, Provider } from '../src/main/adapters/types'
+import type { Adapter, AiEvent, LeadInput, Provider } from '../src/main/adapters/types'
 import { fixture, waitFor } from './fakes'
 import { Orchestra } from '../src/main/orchestra'
+import { EventQueue } from '../src/main/adapters/process'
+
+for (const unsolicited of [true, false]) {
+  test(`Claude ${unsolicited ? 'unsolicited' : 'user'} turn receives the mode change on the next input`, async () => {
+    const f = fixture()
+    const service = f.createService()
+    f.adapters.claude.readUsage = async () => usage(10)
+    f.adapters.codex.readUsage = async () => usage(90)
+    const queue = new EventQueue()
+    let receive!: (stream: AsyncIterable<AiEvent>) => void
+    const open = f.adapters.claude.open.bind(f.adapters.claude)
+    f.adapters.claude.open = async options => Object.assign(await open(options), {
+      onUnsolicited(handler: typeof receive) { receive = handler }
+    })
+    try {
+      const { id } = service.create(f.project.id, 'lead', 'claude')
+      service.send(id, 'first')
+      await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+      const lead = f.adapters.claude.sessions[0]
+      if (unsolicited) {
+        lead.emit({ t: 'done', text: 'ok' })
+        await waitFor(() => !service.snapshot(id).active)
+        receive(queue.read())
+        await waitFor(() => service.snapshot(id).active)
+      }
+      assert.equal((await service.orchestra.setKeepTeam(id, true)).solo, false)
+      let input: LeadInput | undefined
+      lead.enqueue = async (_text, options) => { input = options }
+      await service.send(id, 'next')
+      assert.ok(input?.leadNote)
+      assert.match(await lead.submitPrompt(input) ?? '', /back on/)
+      await service.send(id, 'again')
+      assert.equal(await lead.submitPrompt(input), undefined)
+    } finally {
+      queue.end()
+      await f.cleanup()
+    }
+  })
+}
+
+for (const ending of ['done', 'cancelled', 'reverted'] as const) {
+  test(`Claude handles a mode change before UserPromptSubmit (${ending})`, async () => {
+    const f = fixture()
+    const service = f.createService()
+    f.adapters.claude.readUsage = async () => usage(10)
+    f.adapters.codex.readUsage = async () => usage(90)
+    try {
+      const { id } = service.create(f.project.id, 'lead', 'claude')
+      const send = async (text: string) => {
+        service.send(id, text)
+        await waitFor(() => f.adapters.claude.sessions.at(-1)?.sent.at(-1) === text)
+        return f.adapters.claude.sessions.at(-1)!
+      }
+      const first = await send('first')
+      first.emit({ t: 'done', text: 'ok' })
+      await waitFor(() => !service.snapshot(id).active)
+      await service.orchestra.setKeepTeam(id, true)
+      const pending = await send('pending')
+      await waitFor(() => service.snapshot(id).messages.some(m => m.text === 'pending'))
+      if (ending === 'reverted') {
+        await service.orchestra.setKeepTeam(id, false)
+        assert.equal(await pending.submitPrompt(), undefined)
+      } else {
+        if (ending === 'cancelled') await service.cancel(id)
+        else pending.emit({ t: 'done', text: 'ok' })
+        await waitFor(() => !service.snapshot(id).active)
+        const next = await send('next')
+        assert.match(await next.submitPrompt() ?? '', /back on/)
+        assert.deepEqual(service.snapshot(id).messages.filter(m => m.role === 'user').map(m => m.text), ['first', 'pending', 'next'])
+      }
+    } finally { await f.cleanup() }
+  })
+}
 
 test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 공식 세션별로 기억한다', async () => {
   const f = fixture()
@@ -28,9 +101,10 @@ test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 
       service.send(id, text)
       await waitFor(() => f.adapters.claude.sessions.at(-1)?.sent.at(-1) === text)
       const session = f.adapters.claude.sessions.at(-1)!
+      const note = await session.submitPrompt()
       session.emit({ t: 'done', text: 'ok' })
       await waitFor(() => !service.snapshot(id).active)
-      return (session.sendOpts.at(-1) as { note?: string } | undefined)?.note
+      return note
     }
     const restart = async () => {
       await service.close()

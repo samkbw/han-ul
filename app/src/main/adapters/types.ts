@@ -221,6 +221,13 @@ export type McpServerConfig = { name: string } & ({ url: string } | { command: s
 export type PermissionHandler = (request: PermissionRequest) => Promise<PermissionAnswer>
 /** 사용자가 아닌 입력 표시(워커 결과 전달) */
 export type SyntheticInput = { synthetic?: boolean }
+export type LeadInput = SyntheticInput & {
+  images?: import('../attachments').ImageInput[]
+  userMessageId?: string
+  note?: string
+  /** Claude가 이 입력의 UserPromptSubmit을 실행할 때 현재 모드로 안내를 만든다. */
+  leadNote?: (onDelivery: (confirm: () => void) => void) => Promise<string | undefined>
+}
 export interface Session {
   followupModes?(): import('../../shared/codexFollowups').FollowUpMode[]
   followups?(): import('../conversation/followups').FollowupSnapshot
@@ -262,7 +269,7 @@ export interface Session {
   /** model: Codex applies it from this turn on (turn/start). Claude ignores it; the caller reopens with --resume --model. */
   /** Han-ul per-turn context for the model; must not be stored as part of the user message. */
   /** synthetic: 사용자가 아닌 입력(워커 결과). Claude는 공식 isSynthetic 입력으로 보낸다 */
-  send(text: string, opts?: { note?: string; model?: string; effort?: string; images?: import('../attachments').ImageInput[]; userMessageId?: string; ideContext?: import('../../shared/ipc-types').CodexIdeContext } & SyntheticInput): AsyncIterable<AiEvent>
+  send(text: string, opts?: LeadInput & { model?: string; effort?: string; ideContext?: import('../../shared/ipc-types').CodexIdeContext }): AsyncIterable<AiEvent>
   cancel(): Promise<void>
   /** 멈춘 뒤에도 프로그램이 살아 있어 이어 쓸 수 있다(없으면 닫고 다시 연다) */
   alive?(): boolean

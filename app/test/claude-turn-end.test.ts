@@ -5,9 +5,10 @@ import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
 import { test } from 'node:test'
 import { ClaudeAdapter, claudeTaskActivity } from '../src/main/adapters/claude'
-import type { AiEvent } from '../src/main/adapters/types'
+import type { AiEvent, LeadInput } from '../src/main/adapters/types'
 import { mapClaudeMessages } from '../src/main/transcript'
 import { applyTranscriptEvent, mergeTranscript, type Message } from '../src/shared/ipc-types'
+import { fixture } from './fakes'
 
 async function open(role: 'lead' | 'worker' = 'lead', capabilities = ['msg_lifecycle_v1']) {
   const child = new EventEmitter()
@@ -41,6 +42,77 @@ async function collect(events: AsyncIterable<AiEvent>) {
 
 const lifecycle = (id: string, state: string) => ({ type: 'command_lifecycle', command_uuid: id, state })
 const replay = (id: string) => ({ type: 'user', isReplay: true, uuid: id, message: { content: id } })
+
+test('Claude answers the prompt hook with the original error when leadNote fails', async () => {
+  const f = fixture()
+  const { session, emit, requests } = await open()
+  const { orchestra } = f.createService()
+  let failure: Error | undefined
+  let delivered = false
+  try {
+    const turn = collect(session.send('question', {
+      userMessageId: 'question',
+      async leadNote(onDelivery) {
+        onDelivery(() => { delivered = true })
+        try { return await orchestra.leadNote('missing-conversation') }
+        catch (error) { failure = error as Error; throw error }
+      }
+    }))
+    emit(lifecycle('question', 'started'))
+    emit({ type: 'control_request', request_id: 'hook-error', request: {
+      subtype: 'hook_callback', callback_id: 'hanul-note', input: { hook_event_name: 'UserPromptSubmit', prompt: 'question' }
+    } })
+    await new Promise(resolve => setImmediate(resolve))
+    emit({ type: 'result', user_message_uuid: 'question', result: 'ok' })
+    await turn
+    assert.ok(failure)
+    assert.deepEqual(requests.filter(m => m.response?.request_id === 'hook-error'), [{
+      type: 'control_response', response: { subtype: 'error', request_id: 'hook-error', error: failure.message }
+    }])
+    assert.equal(delivered, false)
+  } finally { await f.cleanup() }
+})
+
+test('Claude sends the mode note once for the started input, even across a turn boundary', async () => {
+  const { session, emit, requests } = await open()
+  const turns: Promise<AiEvent[]>[] = []
+  session.onUnsolicited?.(stream => { turns.push(collect(stream)) })
+  const delivered: string[] = []
+  const input = (id: string): LeadInput => ({
+    userMessageId: id,
+    async leadNote(onDelivery) {
+      onDelivery(() => delivered.push(id))
+      return 'private mode note'
+    }
+  })
+  const hook = async (prompt: string) => {
+    emit({ type: 'control_request', request_id: prompt, request: {
+      subtype: 'hook_callback', callback_id: 'hanul-note', input: { hook_event_name: 'UserPromptSubmit', prompt }
+    } })
+    await new Promise(resolve => setImmediate(resolve))
+    return requests.at(-1).response.response
+  }
+  const first = collect(session.send('first', input('first')))
+  emit(lifecycle('first', 'started'))
+  const enqueue = (session as typeof session & { enqueue(text: string, options: LeadInput): Promise<void> }).enqueue
+  await enqueue('cancelled', input('cancelled'))
+  emit(lifecycle('cancelled', 'queued'))
+  emit(lifecycle('cancelled', 'cancelled'))
+  await enqueue('next', input('next'))
+  emit(lifecycle('next', 'queued'))
+  emit({ type: 'result', user_message_uuid: 'first', result: 'ok' })
+  await first
+  assert.deepEqual(delivered, [])
+  assert.deepEqual(await hook('unrelated'), {})
+  emit(lifecycle('next', 'started'))
+  assert.deepEqual(await hook('next'), { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'private mode note' } })
+  assert.deepEqual(delivered, ['next'])
+  assert.deepEqual(await hook('next'), {})
+  emit({ type: 'result', user_message_uuid: 'next', result: 'ok' })
+  const events = await turns[0]
+  assert.deepEqual(events.filter(e => e.t === 'user').map(e => e.text), ['next'])
+  assert.equal(requests.find(m => m.uuid === 'next').message.content, 'next')
+})
 
 test('one official result ends a turn with two absorbed inputs', { timeout: 2000 }, async () => {
   const { session, emit } = await open()

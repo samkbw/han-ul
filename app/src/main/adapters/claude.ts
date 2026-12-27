@@ -15,7 +15,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { chatPermissionModes, readPermissions, unsupportedChatModes } from '../accounts/permissions'
 import { saveClaudeModel } from '../accounts/claudeModel'
 import { turnTiming } from './timing'
-import { log, logOp } from '../log'
+import { errMsg, log, logOp } from '../log'
 import { claudeSubagentEnd, claudeSubagentStart, claudeTaskState, isClaudeSubagentTool, subagentDuration, type ClaudeSubagent } from './subagent'
 import { aiError, command, EventQueue, killChild, lines, onChildShutdown, spawnCli, visibleLogin, write, type SpawnCli } from './process'
 import { claudeCommands } from '../commands'
@@ -24,7 +24,7 @@ import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, Login
 import { claudeModelInfo, unionEfforts } from './modelInfo'
 import { cancelPermissionRequest } from '../permission'
 import { claudeActivity, claudeActivityResult, claudeQuestionResult, claudeQuestions, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
-import type { Account, Adapter, AiErrorCode, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage, UsageBlock } from './types'
+import type { Account, Adapter, AiErrorCode, TranscriptActivity, LeadInput, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, Usage, UsageBlock } from './types'
 
 /** initialize `account`: logged out (empty CLAUDE_CONFIG_DIR, observed) gives { tokenSource: 'none', apiProvider } and no email. */
 export function initializeLogin(account: any): 'ok' | 'logged_out' {
@@ -313,7 +313,7 @@ export class ClaudeAdapter implements Adapter {
     // 총괄 세션: 시작 정보(명령·스킬 목록)를 프롬프트 없이 받아 '/' 목록에 쓴다
     const initId = opts.role === 'lead' ? crypto.randomUUID() : undefined
     if (initId) write(child, { type: 'control_request', request_id: initId, request: { subtype: 'initialize', hooks: { UserPromptSubmit: [{ hookCallbackIds: ['hanul-note'] }] } } })
-    let note = ''
+    const promptNotes = new Map<string, { prompt: string; note?: string; leadNote?: LeadInput['leadNote'] }>()
     let queue: EventQueue | undefined
     let turnStartedAt = 0
     let reportsCommandLifecycle = false
@@ -333,6 +333,7 @@ export class ClaudeAdapter implements Adapter {
       if (!ids.length) return
       for (const id of ids) {
         pendingUsers.get(id)?.finishCancel?.(signal === 'cancelled' || signal === 'interrupt cancelled' ? 'cancelled' : signal === 'completed' ? 'started' : 'settled')
+        promptNotes.delete(id)
         pendingUsers.delete(id); unacknowledgedSends.delete(id); queuedCommands.delete(id); taggedUserSends.delete(id)
       }
       log.info('claude', `input settled (${signal}): ${ids.join(', ')}`)
@@ -367,6 +368,9 @@ export class ClaudeAdapter implements Adapter {
       queue.end()
       localReplayReplies.clear()
       startedUsers.clear()
+      for (const id of promptNotes.keys()) {
+        if (!queuedCommands.has(id) && !unacknowledgedSends.has(id)) promptNotes.delete(id)
+      }
       queue = undefined; heldText = undefined
       if (sendingNow) {
         sendingNow = false
@@ -440,8 +444,12 @@ export class ClaudeAdapter implements Adapter {
     // 총괄만 시작 응답을 기다린다(일 맡은 세션은 바로 준비됨)
     if (!initId) markReady()
     /** 공식 SDK 사용자 메시지: uuid를 한울이 정해 보내면 CLI가 같은 uuid로 돌려주고(isReplay) 세션 기록에도 그 uuid로 남는다 */
-    const writeUser = (prompt: string, images?: import('../attachments').ImageInput[], userMessageId?: string, synthetic?: boolean) => {
+    const writeUser = (prompt: string, input: LeadInput = {}) => {
+      const { images, userMessageId, synthetic } = input
       const uuid = userMessageId ?? crypto.randomUUID()
+      if (opts.role === 'lead' && (input.leadNote || input.note)) {
+        promptNotes.set(uuid, { prompt, note: input.note, leadNote: input.leadNote })
+      }
       if (!synthetic && startsLocalCommandOutput(prompt)) taggedUserSends.add(uuid)
       if (!synthetic) pendingUsers.set(uuid, { t: 'user', id: uuid, text: prompt, ...(images?.length ? { images: images.map(image => image.path) } : {}) })
       // 워커 결과: 공식 SDK의 사용자 아닌 입력(isSynthetic + client_composed, origin 생략). CLI는 되돌려 주지 않으므로 같은 uuid로 화면에 직접 넘긴다
@@ -449,6 +457,30 @@ export class ClaudeAdapter implements Adapter {
       if (reportsCommandLifecycle || !queue) unacknowledgedSends.add(uuid)
       if (synthetic) queue?.push({ t: 'user', id: uuid, text: prompt })
       log.info('claude', `sent ${synthetic ? 'synthetic worker' : 'user'} message ${uuid}`)
+    }
+    const submitPrompt = async (requestId: string, request: { callback_id: string; input?: { prompt: string } }) => {
+      const started = Date.now()
+      log.info('claude', 'note hook start')
+      let note: string | undefined
+      let confirm: (() => void) | undefined
+      if (request.callback_id === 'hanul-note') {
+        // CLI는 여러 대기 글을 한 번에 시작할 수 있다. 훅에 UUID가 없어 공식 started 순서로 첫 입력을 찾는다.
+        const id = reportsCommandLifecycle
+          ? [...startedUsers].find(uuid => promptNotes.has(uuid))
+          : [...promptNotes].find(([, item]) => item.prompt === request.input?.prompt || !request.input)?.[0]
+        const input = id === undefined ? undefined : promptNotes.get(id)
+        if (id !== undefined && input) {
+          promptNotes.delete(id)
+          note = input.leadNote ? await input.leadNote(delivered => { confirm = delivered }) : input.note
+        }
+      } else log.warn('claude', `unknown hook callback ${request.callback_id}`)
+      const response = note ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: note } } : {}
+      const message = { type: 'control_response', response: { subtype: 'success', request_id: requestId, response } }
+      child.stdin.write(JSON.stringify(message) + '\n', error => {
+        if (error) { log.error('claude', `note hook write: ${error.message}`); return }
+        if (note) confirm?.()
+        log.info('claude', `note hook complete ${Date.now() - started}ms`)
+      })
     }
     const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer?: ReturnType<typeof setTimeout> }>()
     const control = async (request: Record<string, unknown>, ms = 10000): Promise<any> => {
@@ -569,10 +601,10 @@ export class ClaudeAdapter implements Adapter {
           await control({ subtype: 'apply_flag_settings', settings: { effortLevel: value } })
         }
       },
-      async enqueue(prompt, options?: Parameters<ActiveInputSession['enqueue']>[1] & SyntheticInput) {
+      async enqueue(prompt, options?: LeadInput) {
         if (dead || !queue && !unsolicited) throw new ClaudeFollowupTurnEnded(t('ai:claudeIdle'))
         // 공식 대조(2026-12-15): VS Code Claude extension.js:2873 — interrupt와 같은 채널에서 이후 io_message도 전달한다.
-        writeUser(prompt, options?.images, options?.userMessageId, options?.synthetic)
+        writeUser(prompt, options)
         log.info('claude', 'queued input on running process')
       },
       sessionId: initialSessionId,
@@ -663,7 +695,6 @@ export class ClaudeAdapter implements Adapter {
       async *send(prompt, sendOpts) {
         if (queue) throw new Error(t('ai:replying'))
         if (dead) { yield aiError('Claude process exited'); return }
-        note = opts.role === 'lead' ? sendOpts?.note ?? '' : ''
         timing = turnTiming.getStore()
         const current = new EventQueue()
         queue = current; text = ''; resetBlocks(); streamingId = undefined
@@ -671,7 +702,7 @@ export class ClaudeAdapter implements Adapter {
         turnStartedAt = Date.now()
         log.info('claude', 'turn start (local input)')
         suggestionExpected = !prompt.trimStart().startsWith('/')
-        writeUser(prompt, sendOpts?.images, sendOpts?.userMessageId, sendOpts?.synthetic)
+        writeUser(prompt, sendOpts)
         yield* current.read()
       },
       alive() { return !dead },
@@ -755,7 +786,7 @@ export class ClaudeAdapter implements Adapter {
         queue = new EventQueue(); text = ''; resetBlocks(); streamingId = undefined
         turnStartedAt = Date.now()
         log.info('claude', 'turn start (unsolicited)')
-        note = ''; timing = undefined; suggestionExpected = false
+        timing = undefined; suggestionExpected = false
         unsolicited(queue.read())
       }
       if (queue) timing?.mark('first-event')
@@ -795,12 +826,10 @@ export class ClaudeAdapter implements Adapter {
         }
         case 'control_request': {
           if (m.request?.subtype === 'hook_callback') {
-            const started = Date.now()
-            log.info('claude', 'note hook start')
-            const known = m.request.callback_id === 'hanul-note'
-            if (!known) log.warn('claude', `unknown hook callback ${m.request.callback_id}`)
-            write(child, { type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: known && note ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: note } } : {} } })
-            log.info('claude', `note hook complete ${Date.now() - started}ms`)
+            void submitPrompt(m.request_id, m.request).catch(error => {
+              log.error('claude', `note hook: ${String(error)}`)
+              write(child, { type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: errMsg(error) } })
+            })
             break
           }
           if (m.request?.subtype === 'elicitation') { elicit(m.request_id, m.request); break }
@@ -865,6 +894,7 @@ export class ClaudeAdapter implements Adapter {
           else if (m.state === 'started') {
             queuedCommands.delete(m.command_uuid)
             const input = pendingUsers.get(m.command_uuid)
+            if (promptNotes.has(m.command_uuid) || input && queue) startedUsers.add(m.command_uuid)
             if (input) {
               delete input.queued
               input.finishCancel?.('started')
@@ -873,7 +903,6 @@ export class ClaudeAdapter implements Adapter {
             }
             if (input && queue) {
               pendingUsers.delete(input.id)
-              startedUsers.add(input.id)
               log.info('claude', `input started: ${input.id}`)
               queue.push(input)
             }

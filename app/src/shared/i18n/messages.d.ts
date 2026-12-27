@@ -899,7 +899,6 @@ declare module 'i18next' {
         "pretendardFont": "Pretendard (font)",
         "unknownLicense": "Unknown license",
         "mcpAuthActive": "MCP authentication is already in progress.",
-        "mcpAuthStart": "Codex could not start MCP authentication.",
         "mcpAuthUrl": "Could not open the MCP authentication URL.",
         "mcpAuthClosed": "MCP authentication stopped because the Codex connection closed.",
         "mcpAuthFailed": "Could not complete MCP authentication. Check the result in your browser.",

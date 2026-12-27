@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { McpServerConfig } from '../src/main/adapters/types'
-import type { Account, Adapter, AiEvent, OpenOptions, PermissionHandler, Provider, Session, Usage } from '../src/main/adapters/types'
+import type { Account, Adapter, AiEvent, LeadInput, OpenOptions, PermissionHandler, Provider, Session, Usage } from '../src/main/adapters/types'
 import { EventQueue } from '../src/main/adapters/process'
 import { Conversations } from '../src/main/conversation'
 import { PermissionQueue } from '../src/main/permission'
@@ -19,7 +19,7 @@ export class FakeSession implements Session {
   async readSettings() { return { ...this.settings } }
   async writeSettings(key: 'model' | 'effort', value: string) { this.settings[key] = value }
   sent: string[] = []
-  sendOpts: ({ model?: string } | undefined)[] = []
+  sendOpts: Parameters<Session['send']>[1][] = []
   closeCount = 0
   alive() { return this.closeCount === 0 }
   cancelCount = 0
@@ -29,7 +29,13 @@ export class FakeSession implements Session {
   private streamingId?: string
   constructor(public sessionId: string, private record: (role: string, text: string, id?: string) => string = () => `${Date.now()}-${Math.random()}`, private provider: Provider = 'claude') {}
   onPermission(handler: PermissionHandler): void { this.handler = handler }
-  async *send(text: string, opts?: { model?: string; userMessageId?: string }): AsyncIterable<AiEvent> {
+  async submitPrompt(input: LeadInput | undefined = this.sendOpts.at(-1)): Promise<string | undefined> {
+    let confirm: (() => void) | undefined
+    const note = await input?.leadNote?.(delivered => { confirm = delivered })
+    if (note) confirm?.()
+    return note
+  }
+  async *send(text: string, opts?: Parameters<Session['send']>[1]): AsyncIterable<AiEvent> {
     this.remaining = 1
     const id = this.record('user', text, opts?.userMessageId)
     this.sent.push(text)
@@ -40,7 +46,7 @@ export class FakeSession implements Session {
     queue.push({ t: 'user', id, text })
     yield* queue.read()
   }
-  async enqueue(text: string, opts?: { userMessageId?: string }): Promise<void> {
+  async enqueue(text: string, opts?: LeadInput): Promise<void> {
     const id = this.record('user', text, opts?.userMessageId); this.sent.push(text)
     this.queue?.push({ t: 'user', id, text })
     if (this.provider === 'claude') this.remaining++

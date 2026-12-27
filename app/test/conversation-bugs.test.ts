@@ -10,6 +10,7 @@ import { events } from '../src/main/events'
 import { mapClaudeMessages } from '../src/main/transcript'
 import { sessionService, setSessionService } from '../src/main/transcript/sessions'
 import { fixture, tick, waitFor } from './fakes'
+import { readSetting } from '../src/main/store/settings'
 
 test('after handoff a Claude background turn accepts input and can be stopped, while worker delivery makes input wait', async () => {
   const f = fixture()
@@ -209,6 +210,28 @@ async function finishWorker(f: ReturnType<typeof fixture>, service: ReturnType<R
   return taskId
 }
 const pendingOf = (service: object, id: string) => ((service as any).pending.get(id) ?? []) as { message: { task: { id: string } } }[]
+
+test('Claude saves the mode for a synthetic turn only after its prompt hook', async () => {
+  const f = fixture()
+  f.adapters.claude.readUsage = f.adapters.codex.readUsage = async () => ({ windows: [{ label: 'primary', percent: 20 }], checkedAt: Date.now() })
+  const service = f.createService()
+  try {
+    const { id, leadAccountId } = service.create(f.project.id, '워커 결과', 'claude')
+    service.send(id, 'first')
+    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    const lead = f.adapters.claude.sessions[0]
+    lead.emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(id).active)
+    const key = `orchestra.announced.${JSON.stringify([leadAccountId, lead.sessionId])}`
+    await service.orchestra.setKeepTeam(id, true)
+    await finishWorker(f, service, service.currentId(id))
+    await waitFor(() => service.snapshot(id).messages.some(m => m.kind === 'task_result'))
+    assert.equal(lead.sendOpts.at(-1)?.synthetic, true)
+    assert.equal(readSetting(f.db, key), JSON.stringify({ solo: false, keep: false }))
+    assert.match(await lead.submitPrompt() ?? '', /authorized continued team use/)
+    assert.equal(readSetting(f.db, key), JSON.stringify({ solo: false, keep: true }))
+  } finally { await f.cleanup() }
+})
 
 test('B: a worker delivery that fails before the lead answers keeps the result and retries after the next turn', async () => {
   const f = fixture()
