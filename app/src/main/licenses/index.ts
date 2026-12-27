@@ -6,7 +6,7 @@ import type { ElectronLicense, PackageLicense } from '../../shared/help'
 import { bundledAssetLicenses } from './bundledAssets'
 
 export function readHanulLicense(): Promise<string> {
-  return readFile(join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'LICENSE'), 'utf8')
+  return readFile(join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), '..'), 'LICENSE'), 'utf8')
 }
 
 export async function readOpenSourceLicenses(): Promise<PackageLicense[]> {
