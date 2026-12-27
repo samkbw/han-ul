@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readdirSync, rmdirSync, unlinkSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os' // 실제 상태 파일과 같은 AppData\Local 아래
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
@@ -262,8 +263,9 @@ const noProbe = process.platform !== 'win32' ? true : noInstaller
 const changesFile = 'hanul-stage-changes'
 const utf16 = (text: string) => Buffer.from(text, 'utf16le')
 
+type Release = (() => void | Promise<void>) | void
 // 현재 설치본과 새 버전: 바뀐 파일(실행 파일·version.txt), 그대로인 파일(held.txt), 새로 생긴 파일(added), 없어진 파일(removed).
-async function replaceScenario(name: string, prepare: (paths: { live: string, next: string, old: string, key: string, logFile: string, state: string }) => (() => void | Promise<void>) | void, ...extra: string[]) {
+async function replaceScenario(name: string, prepare: (paths: { live: string, next: string, old: string, key: string, logFile: string, state: string, extra: string[] }) => Release | Promise<Release>, ...extra: string[]) {
   mkdirSync(resolve('../probe'), { recursive: true })
   const base = mkdtempSync(resolve('../probe/한글 공백 교체 모드-'))
   // 상태 잠금 이름이 상태 폴더 이름으로 정해지므로 시험마다 다르게 둔다.
@@ -285,7 +287,7 @@ async function replaceScenario(name: string, prepare: (paths: { live: string, ne
   const key = probeRegistration(live)
   try {
     const state = join(folder, 'staged.json')
-    const release = prepare({ live, next, old, key, state, logFile: join(folder, 'replace-install.log') })
+    const release = await prepare({ live, next, old, key, state, extra, logFile: join(folder, 'replace-install.log') })
     writeFileSync(state, JSON.stringify({ installDir: live, registryKey: key, version: '2', phase: 'ready', reason: '', installerPath: installer }))
     const started = performance.now()
     const args = extra.includes('--recover=1')
@@ -363,6 +365,115 @@ const committed = ({ live, next, old, key }: { live: string, next: string, old: 
   reg('add', 'HKCU\\' + key, '/v', 'DisplayName', '/t', 'REG_SZ', '/d', 'Han-ul 2', '/f')
   reg('add', 'HKCU\\' + key, '/v', 'DisplayVersion', '/t', 'REG_SZ', '/d', '2', '/f')
 }
+
+// 설치 폴더의 Han-ul.exe(cmd.exe 복사본)를 본체로 띄우고, 그 본체를 부모로 하는 Han-ul.exe를 자식으로 띄운다.
+// 둘 다 시험이 연 파이프를 읽으며 멈춰 있어, 본체를 끝낸 뒤에도 자식은 release()를 부를 때까지 확실히 살아 있다.
+async function processTree(live: string, childArgs: string) {
+  const file = join(live, 'Han-ul.exe')
+  writeFileSync(file, Buffer.concat([readFileSync(join(process.env.SystemRoot!, 'System32', 'cmd.exe')), Buffer.from('old')]))
+  const pipe = String.raw`\\.\pipe\hanul-probe-` + randomUUID()
+  const sockets: Socket[] = []
+  const server = createServer()
+  const connected = new Promise<void>(done => server.on('connection', socket => {
+    socket.on('error', () => {}) // 읽던 프로세스가 끝나며 파이프를 닫는다.
+    if (sockets.push(socket) === 2) done()
+  }))
+  server.listen(pipe)
+  const parent = spawn(file, [`/d /c set /p x=<${pipe}`],
+    { windowsHide: true, windowsVerbatimArguments: true, argv0: `"${file}"`, stdio: 'ignore' })
+  const parentExited = once(parent, 'exit')
+  // Electron과 같은 명령줄(<실행 파일> 뒤 공백 하나)이 되도록 부모만 지정해 직접 띄운다.
+  const kernel = koffi.load('kernel32.dll')
+  const close = kernel.func('int __stdcall CloseHandle(intptr_t)')
+  const size = Buffer.alloc(8)
+  const initialize = kernel.func('int __stdcall InitializeProcThreadAttributeList(void *, uint32_t, uint32_t, void *)')
+  initialize(null, 1, 0, size)
+  const attributes = Buffer.alloc(Number(size.readBigUInt64LE()))
+  assert.ok(initialize(attributes, 1, 0, size))
+  const parentHandle = kernel.func('intptr_t __stdcall OpenProcess(uint32_t, int, uint32_t)')(0x80, 0, parent.pid) // PROCESS_CREATE_PROCESS
+  assert.ok(parentHandle)
+  const parentValue = Buffer.alloc(8)
+  parentValue.writeBigInt64LE(BigInt(parentHandle))
+  // PROC_THREAD_ATTRIBUTE_PARENT_PROCESS
+  assert.ok(kernel.func('int __stdcall UpdateProcThreadAttribute(void *, uint32_t, uintptr_t, void *, uintptr_t, void *, void *)')(attributes, 0, 0x20000, parentValue, 8, null, null))
+  const startup = Buffer.alloc(112) // STARTUPINFOEXW: 크기, 끝의 속성 목록 주소
+  startup.writeUInt32LE(startup.length)
+  startup.writeBigUInt64LE(BigInt(koffi.address(attributes)), 104)
+  const created = Buffer.alloc(24) // PROCESS_INFORMATION: 프로세스·스레드 핸들, PID
+  // EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW
+  assert.ok(kernel.func('int __stdcall CreateProcessW(str16, void *, void *, void *, int, uint32_t, void *, void *, void *, void *)')(
+    file, utf16(`"${file}" ${childArgs}/d /c set /p x=<${pipe}\0`), null, null, 0, 0x08080000, null, null, startup, created))
+  close(parentHandle)
+  close(created.readBigInt64LE(8))
+  // 자식이 끝난 뒤에도 이 핸들이 남아 다른 프로세스의 OpenProcess가 성공한다.
+  const handle = created.readBigInt64LE(0)
+  const child = created.readUInt32LE(16)
+  await connected
+  const wait = (ms: number) => kernel.func('uint32_t __stdcall WaitForSingleObject(intptr_t, uint32_t)')(handle, ms) as number
+  const release = () => { for (const socket of sockets) socket.destroy(); assert.equal(wait(10_000), 0) }
+  return {
+    parent: parent.pid!, child, release, childAlive: () => wait(0) === 258,
+    endParent: async () => { parent.kill(); await parentExited },
+    close: async () => {
+      release()
+      parent.kill()
+      await parentExited
+      close(handle)
+      server.close()
+    }
+  }
+}
+// 교체 로그에 문구가 나오면 한 번 실행한다.
+const onLog = (logFile: string, text: string, run: () => void) => {
+  const timer = setInterval(() => {
+    if (existsSync(logFile) && readUtf16(logFile).includes(text)) { clearInterval(timer); run() }
+  }, 5)
+  return () => clearInterval(timer)
+}
+
+describe('processes left by Han-ul', { concurrency: true, skip: noProbe, timeout: 120_000 }, () => {
+  for (const early of [false, true]) {
+    test('waits for an Electron child that outlives Han-ul' + (early ? ' when Han-ul exited before the installer looked' : ''), async () => {
+      let parent = 0, child = 0, alive = false
+      const { log, expectVersion } = await replaceScenario(early ? 'child-early' : 'child', async ({ live, logFile, extra }) => {
+        const tree = await processTree(live, '--type=utility ')
+        ;({ parent, child } = tree)
+        extra.push('--initiator=' + parent)
+        if (early) await tree.endParent()
+        const stops = [
+          onLog(logFile, `process ${parent} wait start`, () => { void tree.endParent() }),
+          onLog(logFile, `child process ${child} wait start`, () => { alive = tree.childAlive(); tree.release() })
+        ]
+        return async () => { for (const stop of stops) stop(); await tree.close() }
+      })
+      assert.match(log, new RegExp(early ? `process ${parent} (already exited|not open: win32=87)` : `process ${parent} wait complete: result=0`))
+      assert.equal(alive, true, log)
+      assert.match(log, new RegExp(`child process ${child} wait complete: result=0[\\s\\S]*initiator exited[\\s\\S]*found=0`))
+      expectVersion('new')
+    })
+  }
+
+  for (const [name, childArgs, initiator] of [
+    ['a Node-mode child of Han-ul', '', true], ['a tool connector started by another program', '', false],
+    ['an Electron child of another Han-ul', '--type=utility ', false]
+  ] as const) {
+    test('stops without waiting for ' + name, async () => {
+      let child = 0, alive = false
+      const { log, status, expectVersion } = await replaceScenario('connector', async ({ live, logFile, extra }) => {
+        const tree = await processTree(live, childArgs)
+        child = tree.child
+        if (initiator) extra.push('--initiator=' + tree.parent)
+        else await tree.endParent()
+        const stop = onLog(logFile, `process ${tree.parent} wait start`, () => { void tree.endParent() })
+        return async () => { stop(); alive = tree.childAlive(); await tree.close() }
+      })
+      assert.equal(alive, true, log)
+      assert.doesNotMatch(log, /child process \d+ wait start/)
+      assert.equal(status.reason, `Han-ul or the Han-ul tool connector is still running (pid ${child})`, log)
+      expectVersion('old')
+    })
+  }
+})
 
 describe('NSIS replacement mode', { concurrency: true, skip: noProbe, timeout: 120_000 }, () => {
   test('replaces only the changed files', async () => {
@@ -568,6 +679,21 @@ describe('NSIS replacement mode', { concurrency: true, skip: noProbe, timeout: 1
   })
 })
 
+// 프로세스 목록에 있던 한울이 확인 전에 끝나고 핸들만 남은 상황: 목록을 읽은 뒤 새 프로세스(목록의 끝)까지 가기 전에 끝낸다.
+// 그 상황이 만들어졌는지는 교체 로그로 확인한다. 시각을 맞춰야 하므로 동시에 도는 시험과 섞지 않는다.
+test('an ended Han-ul whose handle is still open is not reported as running', { skip: noProbe, timeout: 60_000 }, async () => {
+  let child = 0
+  const { log, expectVersion } = await replaceScenario('ended-handle', async ({ live, logFile }) => {
+    const tree = await processTree(live, '')
+    child = tree.child
+    await tree.endParent()
+    const stop = onLog(logFile, 'registration check complete', () => { setTimeout(tree.release, 50) })
+    return async () => { stop(); await tree.close() }
+  })
+  assert.match(log, new RegExp(`process ${child} already exited`))
+  expectVersion('new')
+})
+
 // 5초 안에 잠금을 풀어야 하므로 동시에 도는 시험과 섞지 않는다.
 test('a changed file held for a moment is retried once', { skip: noProbe, timeout: 60_000 }, async () => {
   const { log, expectVersion } = await replaceScenario('brief-lock', ({ live, logFile }) => {
@@ -642,10 +768,10 @@ test('Electron starts the replacement installer, exits, and the installer replac
       }
       copy(dist, to)
     }
-    // Wait for the probe and its Electron children, including a rollback launch.
+    // Wait for the probe and its Electron children, including a rollback launch. An ending process no longer has a readable path.
     const waitForProbe = () => {
       const wait = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-Process -Name Han-ul -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:HANUL_PROBE_EXE } | Wait-Process'],
+        'Get-Process -Name Han-ul -ErrorAction SilentlyContinue | Where-Object { !$_.Path -or $_.Path -eq $env:HANUL_PROBE_EXE } | Wait-Process'],
         { windowsHide: true, env: { ...process.env, HANUL_PROBE_EXE: join(live, 'Han-ul.exe') } })
       assert.equal(wait.status, 0, wait.stderr.toString())
     }
@@ -703,8 +829,12 @@ $ids = @($installer | ForEach-Object { [uint32]$_.ProcessId })
 $script:windows = 0; $script:visible = 0
 [Probe.Win]::EnumWindows({ param($h, $l) $id = [uint32]0; [void][Probe.Win]::GetWindowThreadProcessId($h, [ref]$id)
   if ($ids -contains $id) { $script:windows++; if ([Probe.Win]::IsWindowVisible($h)) { $script:visible++ } }; $true }, [IntPtr]::Zero) | Out-Null
-$children = @(Get-CimInstance Win32_Process | Where-Object { $ids -contains $_.ParentProcessId })
-@{ installers = $ids.Count; windows = $script:windows; visible = $script:visible; children = @($children | ForEach-Object { $_.Name }) } | ConvertTo-Json -Compress
+$processes = @(Get-CimInstance Win32_Process)
+$children = @($processes | Where-Object { $ids -contains $_.ParentProcessId })
+# 설치 파일이 하위 프로세스를 가려내는 기준: 명령줄이 "<실행 파일>" --type= 으로 시작한다.
+$electron = @($processes | Where-Object { $_.ParentProcessId -eq $env:HANUL_MAIN_PID -and $_.ExecutablePath -eq $env:HANUL_MAIN_EXE })
+$typed = @($electron | Where-Object { ([string]$_.CommandLine).StartsWith('"' + $env:HANUL_MAIN_EXE + '" --type=') })
+@{ installers = $ids.Count; windows = $script:windows; visible = $script:visible; children = @($children | ForEach-Object { $_.Name }); electron = $electron.Count -gt 0; typed = $typed.Count -eq $electron.Count } | ConvertTo-Json -Compress
 `
       writeFileSync(entry, `
 const { app } = require('electron')
@@ -722,7 +852,7 @@ app.whenReady().then(async () => {
   await launchReplacement(true, ${JSON.stringify(updater)}, true)
   if (!waiting()) await reached
   const inspected = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ${JSON.stringify(inspect)}],
-    { windowsHide: true, encoding: 'utf8', env: { ...process.env, HANUL_INSTALLER: ${JSON.stringify(installer)} } })
+    { windowsHide: true, encoding: 'utf8', env: { ...process.env, HANUL_INSTALLER: ${JSON.stringify(installer)}, HANUL_MAIN_PID: String(process.pid), HANUL_MAIN_EXE: process.execPath } })
   const children = app.getAppMetrics().map(({ pid, type }) => ({ pid, type }))
   writeFileSync(${JSON.stringify(resultFile)}, JSON.stringify({
     pid: process.pid, exe: process.execPath, children, confirmed: true, inspected: inspected.stdout.trim(), error: inspected.stderr
@@ -750,11 +880,10 @@ app.whenReady().then(async () => {
       const parentExited = Math.round(performance.now() - started)
       assert.equal(parent.status, 0, parent.error?.message + '\n' + parent.stderr)
       const result = JSON.parse(readFileSync(resultFile, 'utf8'))
-      console.log(JSON.stringify(result))
       assert.equal(result.exe, join(live, 'Han-ul.exe'))
       assert.equal(result.confirmed, true)
       const inspected = JSON.parse(result.inspected || '{}')
-      assert.deepEqual(inspected, { installers: 1, windows: 0, visible: 0, children: [] }, result.error)
+      assert.deepEqual(inspected, { installers: 1, windows: 0, visible: 0, children: [], electron: true, typed: true }, result.error)
       await restarted
       const log = readUtf16(logFile)
       assert.ok(log.includes(`process ${result.pid} wait complete: result=0`))

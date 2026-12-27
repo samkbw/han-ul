@@ -99,7 +99,7 @@
   LangString hanulRemoveAllUsersFailed ${LANG_ENGLISH} "Could not remove the existing all-users installation of Han-ul. Approve the administrator request and install again. ($R0)"
   LangString hanulRemoveAllUsersFailed ${LANG_KOREAN} "기존 모든 사용자용 한울을 제거하지 못했습니다. 관리자 권한 요청을 승인하고 다시 설치해 주세요. ($R0)"
   LangString hanulAllUsersInstalled ${LANG_ENGLISH} "Han-ul is already installed for all users. Update it with [Everyone on this PC], or remove it in Windows Settings and install with [Only for me]."
-  LangString hanulAllUsersInstalled ${LANG_KOREAN} "모든 사용자용 한울이 이미 설치되어 있습니다. [모든 사용자]로 업데이트하거나, Windows 설정에서 기존 설치를 제거한 뒤 [이 계정에만] 설치해 주세요."
+  LangString hanulAllUsersInstalled ${LANG_KOREAN} "모든 사용자용 한울이 이미 설치되어 있습니다. [이 PC의 모든 사용자]로 업데이트하거나, Windows 설정에서 기존 설치를 제거한 뒤 [나만 사용]으로 설치해 주세요."
   LangString hanulInstallFailed ${LANG_ENGLISH} "Could not complete the installation."
   LangString hanulInstallFailed ${LANG_KOREAN} "설치를 완료하지 못했습니다."
   LangString hanulOpenWith ${LANG_ENGLISH} "Open with Han-ul"
@@ -844,6 +844,7 @@
 
   # 설치 폴더의 Han-ul.exe로 실행 중인 프로세스(앱·hanul-mcp 연결기 포함) PID를 $hanulReplaceFound에 둔다(없으면 0).
   # 프로세스를 열 수 없거나 목록을 끝까지 읽지 못하면 사용 중으로 본다.
+  # 종료 코드가 정해진 프로세스는 이미 끝났거나 끝나는 중이므로(이때 경로를 읽지 못할 수 있음) 핸들로 마저 기다리고 실행 중으로 보지 않는다.
   Function HanulReplaceFindRunning
     Push $0
     Push $1
@@ -870,7 +871,8 @@
       ${While} $2 != 0
         System::Call '*$1(i,i,i.r5,i,i,i,i,i,i,&w260 .r4)'
         ${If} $4 == "${APP_EXECUTABLE_FILENAME}"
-          System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r5) p.r6 ?e'
+          # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+          System::Call 'kernel32::OpenProcess(i 0x101000, i 0, i r5) p.r6 ?e'
           Pop $7
           ${If} $6 == 0
             ${If} $7 != 87 # ERROR_INVALID_PARAMETER: already exited
@@ -880,12 +882,22 @@
           ${Else}
             StrCpy $7 ${NSIS_MAX_STRLEN}
             System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w.r8, *i r7) i.r9'
-            System::Call 'kernel32::CloseHandle(p r6)'
             ${If} $9 == 0
             ${OrIf} $8 == "$hanulReplaceLive\${APP_EXECUTABLE_FILENAME}"
-              StrCpy $hanulReplaceFound $5
-              ${Break}
+              StrCpy $7 -1
+              System::Call 'kernel32::GetExitCodeProcess(p r6, *i .r8) i.r9'
+              ${If} $9 != 0
+              ${AndIf} $8 != 259 # STILL_ACTIVE
+                System::Call 'kernel32::WaitForSingleObject(p r6, i -1) i.r7'
+                ${hanulReplaceLog} "process $5 already exited: result=$7"
+              ${EndIf}
+              ${If} $7 != 0
+                System::Call 'kernel32::CloseHandle(p r6)'
+                StrCpy $hanulReplaceFound $5
+                ${Break}
+              ${EndIf}
             ${EndIf}
+            System::Call 'kernel32::CloseHandle(p r6)'
           ${EndIf}
         ${EndIf}
         System::Call 'kernel32::Process32NextW(p r0, p r1) i.r2 ?e'
@@ -910,17 +922,173 @@
     Pop $0
   FunctionEnd
 
+  # PID $5가 Electron 하위 프로세스인지 $R5(1/0)에 둔다. $1: 실행 파일 경로.
+  # Chromium은 하위 프로세스를 항상 "<실행 파일>" --type=<종류>로 띄운다. ELECTRON_RUN_AS_NODE로 뜬 연결기·CLI는 첫 인자가 스크립트나 -e다.
+  # 명령줄은 WMI Win32_Process.CommandLine으로 읽는다. 읽지 못하면 하위 프로세스로 보지 않는다(끝나는 중이면 HanulReplaceFindRunning이 마저 기다린다).
+  Function HanulReplaceIsElectronChild
+    Push $0
+    Push $2
+    Push $3
+    Push $4
+    Push $7
+    Push $8
+    Push $9
+    StrCpy $R5 0
+    StrCpy $8 ""
+    StrCpy $9 '"$1" --type='
+    # IWbemLocator
+    System::Call 'ole32::CoCreateInstance(g "{4590F811-1D3A-11D0-891F-00AA004B2E24}", p 0, i 1, g "{DC12A687-737F-11CF-884D-00AA004B2E24}", *p .r0) i.r3'
+    ${If} $3 == 0
+      System::Call 'oleaut32::SysAllocString(w "ROOT\CIMV2") p.r4'
+      # IWbemLocator::ConnectServer → IWbemServices
+      System::Call '$0->3(p r4, p 0, p 0, p 0, i 0, p 0, p 0, *p .r2) i.r3'
+      System::Call 'oleaut32::SysFreeString(p r4)'
+      ${If} $3 == 0
+        # RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE
+        System::Call 'ole32::CoSetProxyBlanket(p r2, i 10, i 0, p 0, i 3, i 3, p 0, i 0) i.r3'
+        ${If} $3 == 0
+          StrCpy $7 'Win32_Process.Handle="$5"'
+          System::Call 'oleaut32::SysAllocString(w r7) p.r4'
+          # IWbemServices::GetObject → IWbemClassObject
+          System::Call '$2->6(p r4, i 0, p 0, *p .r7, p 0) i.r3'
+          System::Call 'oleaut32::SysFreeString(p r4)'
+          ${If} $3 == 0
+            System::Alloc 16 # VARIANT
+            Pop $4
+            System::Call 'oleaut32::VariantInit(p r4)'
+            # IWbemClassObject::Get
+            System::Call '$7->4(w "CommandLine", i 0, p r4, p 0, p 0) i.r3'
+            System::Call '$7->2()'
+            ${If} $3 == 0
+              System::Call '*$4(&i2 .r3, &i6, p .r7)'
+              ${If} $3 == 8 # VT_BSTR
+                StrLen $3 $9
+                IntOp $3 $3 + 1
+                System::Call 'kernel32::lstrcpynW(w .r8, p r7, i r3)'
+              ${EndIf}
+              StrCpy $3 0
+            ${EndIf}
+            System::Call 'oleaut32::VariantClear(p r4)'
+            System::Free $4
+          ${EndIf}
+        ${EndIf}
+        System::Call '$2->2()'
+      ${EndIf}
+      System::Call '$0->2()'
+    ${EndIf}
+    ${If} $8 == $9
+      StrCpy $R5 1
+    ${ElseIf} $8 == ""
+      ${hanulReplaceLog} "process $5 command line not read: result=$3"
+    ${EndIf}
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $0
+  FunctionEnd
+
+  # 끝난 본체(PID $0, 실행 파일 $1)가 띄운 Electron 하위 프로세스가 끝날 때까지 핸들로 기다린다.
+  # Electron은 하위 프로세스를 모두 본체가 직접 띄우므로 직계 자식만 본다. 나머지 Han-ul.exe는 HanulReplaceFindRunning이 판정한다.
+  # PID 재사용은 생성 시각으로 거른다. $2(본체 핸들)를 쥔 동안은 본체 PID가 재사용되지 않으므로 본체 생성 뒤 ~ 목록을 읽기 전에 생긴 것만,
+  # 본체가 이미 사라졌으면($2=0) 본체가 띄운 이 설치 프로그램보다 먼저 생긴 것만 본체의 자식으로 본다.
+  Function HanulReplaceWaitChildren
+    Push $3
+    Push $4
+    Push $5
+    Push $6
+    Push $7
+    Push $8
+    Push $9
+    Push $R3
+    Push $R4
+    Push $R5
+    StrCpy $R3 0
+    ${If} $2 != 0
+      System::Call 'kernel32::GetProcessTimes(p r2, *l .R3, *l, *l, *l) i.r3'
+      System::Call 'kernel32::GetSystemTimePreciseAsFileTime(*l .R4)'
+    ${Else}
+      System::Call 'kernel32::GetProcessTimes(p -1, *l .R4, *l, *l, *l) i.r3'
+    ${EndIf}
+    StrCpy $6 -1
+    ${If} $3 != 0
+      System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p.r6'
+    ${EndIf}
+    ${If} $6 == -1
+      ${hanulReplaceLog} "child process list not read"
+    ${Else}
+      StrCpy $7 $6
+      System::Alloc 556
+      Pop $8
+      System::Call '*$8(i 556)'
+      System::Call 'kernel32::Process32FirstW(p r7, p r8) i.r9'
+      ${While} $9 != 0
+        System::Call '*$8(i,i,i.r5,i,i,i,i.r3,i,i,&w260 .r4)'
+        ${If} $4 == "${APP_EXECUTABLE_FILENAME}"
+        ${AndIf} $3 == $0
+          System::Call 'kernel32::OpenProcess(i 0x101000, i 0, i r5) p.r6'
+          ${If} $6 != 0
+            StrCpy $3 ${NSIS_MAX_STRLEN}
+            System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w.r4, *i r3) i.r3'
+            ${If} $3 != 0
+            ${AndIf} $4 == $1
+              System::Call 'kernel32::GetProcessTimes(p r6, *l .r4, *l, *l, *l) i.r3'
+              ${If} $3 != 0
+                System::Int64Op $4 >= $R3
+                Pop $3
+                ${If} $3 != 0
+                  System::Int64Op $4 <= $R4
+                  Pop $3
+                ${EndIf}
+              ${EndIf}
+              ${If} $3 != 0
+                Call HanulReplaceIsElectronChild
+                ${If} $R5 == 1
+                  ${hanulReplaceLog} "child process $5 wait start"
+                  System::Call 'kernel32::WaitForSingleObject(p r6, i -1) i.r3'
+                  ${hanulReplaceLog} "child process $5 wait complete: result=$3"
+                ${EndIf}
+              ${EndIf}
+            ${EndIf}
+            System::Call 'kernel32::CloseHandle(p r6)'
+          ${EndIf}
+        ${EndIf}
+        System::Call 'kernel32::Process32NextW(p r7, p r8) i.r9'
+      ${EndWhile}
+      System::Free $8
+      System::Call 'kernel32::CloseHandle(p r7)'
+    ${EndIf}
+    Pop $R5
+    Pop $R4
+    Pop $R3
+    Pop $9
+    Pop $8
+    Pop $7
+    Pop $6
+    Pop $5
+    Pop $4
+    Pop $3
+  FunctionEnd
+
   # PID($0)의 실행 파일이 $1이면 프로세스 핸들로 끝날 때까지 기다린다(시간 제한·재시도 없음).
+  # $1이 한울이면 이어서 본체가 띄운 하위 프로세스도 기다린다.
   Function HanulReplaceWaitProcess
     Push $2
     Push $3
     Push $4
     Push $5
+    Push $6
+    StrCpy $6 0 # 본체가 끝난 것을 확인했으면 1
     # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
     System::Call 'kernel32::OpenProcess(i 0x101000, i 0, i r0) p.r2 ?e'
     Pop $3
     ${If} $2 == 0
       ${hanulReplaceLog} "process $0 not open: win32=$3"
+      ${If} $3 == 87 # ERROR_INVALID_PARAMETER: already exited
+        StrCpy $6 1
+      ${EndIf}
     ${Else}
       StrCpy $4 ${NSIS_MAX_STRLEN}
       System::Call 'kernel32::QueryFullProcessImageNameW(p r2, i 0, w.r3, *i r4) i.r5'
@@ -929,17 +1097,45 @@
         ${hanulReplaceLog} "process $0 wait start"
         System::Call 'kernel32::WaitForSingleObject(p r2, i -1) i.r5'
         ${hanulReplaceLog} "process $0 wait complete: result=$5"
+        ${If} $5 == 0
+          StrCpy $6 1
+        ${EndIf}
       ${Else}
-        ${hanulReplaceLog} "process $0 is another program: $3"
+        ${If} $5 != 0
+          ${hanulReplaceLog} "process $0 is another program: $3"
+          StrCpy $6 1
+        ${Else}
+          # 끝났거나 끝나는 중인 프로세스는 경로를 읽지 못한다. 종료 코드가 정해졌으면 마저 끝날 때까지 기다린다.
+          System::Call 'kernel32::GetExitCodeProcess(p r2, *i .r4) i.r5'
+          ${If} $5 != 0
+          ${AndIf} $4 != 259 # STILL_ACTIVE
+            System::Call 'kernel32::WaitForSingleObject(p r2, i -1) i.r5'
+            ${hanulReplaceLog} "process $0 already exited: result=$5"
+            ${If} $5 == 0
+              StrCpy $6 1
+            ${EndIf}
+          ${Else}
+            ${hanulReplaceLog} "process $0 path not read"
+          ${EndIf}
+        ${EndIf}
+        # 이 PID가 본체였는지 확인할 수 없으므로 본체 핸들로 쓰지 않는다.
+        System::Call 'kernel32::CloseHandle(p r2)'
+        StrCpy $2 0
       ${EndIf}
+    ${EndIf}
+    ${If} $6 == 1
+    ${AndIf} $1 == "$hanulReplaceLive\${APP_EXECUTABLE_FILENAME}"
+      Call HanulReplaceWaitChildren
+    ${EndIf}
+    ${If} $2 != 0
       System::Call 'kernel32::CloseHandle(p r2)'
     ${EndIf}
+    Pop $6
     Pop $5
     Pop $4
     Pop $3
     Pop $2
   FunctionEnd
-
 
   # 진단 기록용: 옮기지 못한 파일($0)을 Windows Restart Manager에 등록해 파일을 연 프로세스를 찾는다(프로세스 종료 없음).
   # 결과: $hanulReplaceHolders(찾은 프로세스 "이름 (pid N, 종류)" 목록), $R0(실패 이유에 붙일 문구).
