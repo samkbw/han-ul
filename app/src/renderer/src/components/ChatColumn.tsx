@@ -100,7 +100,7 @@ export function ChatColumn({ open, conversation, projectId, provider, children, 
           return next
         })}>{children}</ChatColumnView>
     })}
-    {permission && <PermissionDialog key={permission.id} request={permission} />}
+    {permission && <PermissionDialog key={permission.id} request={permission} visible={open} />}
   </div>
 }
 

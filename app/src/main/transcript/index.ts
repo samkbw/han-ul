@@ -1,6 +1,6 @@
 import { FileChanges } from '../results/changes'
 import { codexSubagentEvents, type CodexSubagents } from '../adapters/subagent'
-import { withCodexAgentStates } from '../adapters/types'
+import { claudeQuestionResult, withCodexAgentStates } from '../adapters/types'
 import { claudeActivity, claudeActivityResult, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, codexAssistantText, codexTurnElapsed, fileChangeList } from '../adapters/types'
 import { claudeActivityDiffs, claudeToolOutput, codexActivityWithDiffs } from '../progress/activityDiffs'
 import { parseHandoff } from '../conversation/handoff'
@@ -151,13 +151,15 @@ export function mapClaudeMessages(records: unknown[], accountId: string, cwd = p
     const tool = tools.get(block.tool_use_id)
     if (tool?.activity) {
       tool.activity.status = status
+      const output = claudeToolOutput(record, block.tool_use_id)
+      if (tool.activity.question) tool.activity.question = claudeQuestionResult(tool.activity.question, block, output)
       if (showToolOutput && block.content !== undefined) tool.activity.output = block.content
       if (subagent) {
         tool.activity.taskId = subagent.taskId
         if (subagent.durationMs !== undefined) tool.activity.durationMs = subagent.durationMs
       }
       if (status === 'completed') {
-        const diffs = claudeActivityDiffs(tool.activity, claudeToolOutput(record, block.tool_use_id))
+        const diffs = claudeActivityDiffs(tool.activity, output)
         if (diffs) tool.activity.diffs = diffs
       } else delete tool.activity.diffs
     }

@@ -3,6 +3,10 @@
 .mini-composer { flex: none; display: flow-root; min-width: 0; z-index: 2; }
 .mini-composer .composer textarea { max-height: 9.5em; }
 .mini-composer .error-text { margin: 4px 12px; }
+.messenger-room-view { position: relative; }
+.messenger-room-view:has(> .question-slot [data-folded="false"]) .composer { display: none; }
+.messenger-room-view .question-content { max-height: 30vh; }
+.mini-permission > .claude-question { max-height: 60vh; }
 .mini-resume { display: flex; align-items: center; gap: 5px; padding: 3px 12px 0; }
 .mini-fold { margin-inline-start: auto; }
 .mini-permission {

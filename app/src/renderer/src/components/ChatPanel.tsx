@@ -16,6 +16,7 @@ import { applyEchoMessages, applyTranscriptEvent, noticeLine, restoreInputText, 
 import { CommandPalette, type PaletteItem } from './CommandPalette'
 import { claudeCommandHighlight, composerCommandKey } from './Composer'
 import { ComposerBar } from './ComposerBar'
+import { setQuestionSlot } from './PermissionDialog'
 import { SessionPicker, useListedTitle } from './SessionPicker'
 import { withOutputStyles, outputStyleCommands, agentCommands, filterCommands, moveIndex, paletteQuery, pickCommand, withHanulActions, hanulAction, opensMcpSettings, opensPluginsSettings } from '../commandPalette'
 import { claudeMentionAt, formatClaudeFileMention, replaceClaudeMention, type ClaudeFileMention } from '../claudeMentions'
@@ -527,6 +528,24 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   const [jumpTaskId, setJumpTaskId] = useState<string | null>(null)
   const timeline = useMemo(() => transcriptTimeline(messages, workerTasks), [messages, workerTasks])
   const jumpIndex = jumpTaskId ? timeline?.findIndex(message => message.kind === 'task_dispatch' && message.taskId === jumpTaskId) : undefined
+  const bindQuestionSlot = useCallback((slot: HTMLDivElement | null) => {
+    setQuestionSlot(slot)
+    if (!slot) return
+    // 리드와 팀원 기록이 함께 쓰는 질문 창의 높이를 대화 끝 여백에 반영한다.
+    const container = slot.parentElement!
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height
+      container.toggleAttribute('data-under-card', height > 0)
+      container.style.setProperty('--question-height', `${height}px`)
+    })
+    observer.observe(slot)
+    return () => {
+      observer.disconnect()
+      container.removeAttribute('data-under-card')
+      container.style.removeProperty('--question-height')
+      setQuestionSlot(null)
+    }
+  }, [])
   const { chatBody, chatContent, followsLatest, setHasNewContent, claudeSentAt, claudeGlide, scrollHandlers, latestButton, historyStart, olderButton } =
     useTranscriptScroll(conversationId, timeline, cards, leadProvider, !selectedWorker && !selectedSubagent, turnActive, thinking, progress, workerTasks, jumpIndex)
   useLayoutEffect(() => {
@@ -1042,7 +1061,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       </div>}
       {conversation && !snapshot && !awaitingDraftSnapshot && showLoading && <div className="chat-empty" role="status"><p className="muted">대화를 불러오는 중…</p></div>}
       {olderButton}
-      <div ref={chatContent}>
+      <div ref={chatContent} className="chat-content">
         {transcript}
         {leadResponding && !['lead', 'activity'].includes(snapshot?.messages.at(-1)?.role ?? '') &&
           (name === 'Claude' ? snapshot?.progress && <div className="thinking" role="status">{snapshot.progress}</div> :
@@ -1250,6 +1269,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
     }} /></div>}
     </aside>
+    <div ref={bindQuestionSlot} className="question-slot" />
   </>
 }
 
@@ -1539,7 +1559,7 @@ function WorkerHistoryBody({ conversationId, task, messages, onFile, onError, ch
   const transcript = useTranscript({ timeline: messages, historyStart, turnActive: running, leadProvider: task.provider, requestId: messages?.findLast(message => message.role === 'user')?.id,
     onFile, setError: onError, onReplyError, readOnly: true, instructionId, sentFileContext: showToolOutput ? undefined : sentFileContext, showToolOutput, subagents, onViewSubagent })
   return <>
-    <div className="chat-body" ref={chatBody} aria-live="polite" {...scrollHandlers}>{olderButton}<div ref={chatContent}>{transcript}{children}</div></div>
+    <div className="chat-body" ref={chatBody} aria-live="polite" {...scrollHandlers}>{olderButton}<div ref={chatContent} className="chat-content">{transcript}{children}</div></div>
     {latestButton}
   </>
 }

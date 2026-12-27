@@ -22,7 +22,7 @@ import { parseClaudeStatus } from '../accounts/loginInfo'
 import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, LoginInfo, ModelInfo, SlashCommand } from '../../shared/ipc-types'
 import { claudeModelInfo, unionEfforts } from './modelInfo'
 import { cancelPermissionRequest } from '../permission'
-import { claudeActivity, claudeActivityResult, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
+import { claudeActivity, claudeActivityResult, claudeQuestionResult, claudeQuestions, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
 import type { Account, Adapter, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage, UsageBlock } from './types'
 
 /** initialize `account`: logged out (empty CLAUDE_CONFIG_DIR, observed) gives { tokenSource: 'none', apiProvider } and no email. */
@@ -812,7 +812,7 @@ export class ClaudeAdapter implements Adapter {
           const server = r.mcp_server?.name
           const input = r.input ?? {}
           const permission: PermissionRequest = { id: m.request_id, provider: 'claude', accountId: opts.acc.id, accountName: opts.acc.name, accountHome: opts.acc.home,
-            sessionId: session.sessionId, ...(tool === 'AskUserQuestion' ? { card: { type: 'question' as const, questions: input.questions ?? [] } } : tool === 'ExitPlanMode' ? { card: { type: 'plan' as const, input } } : {}), fileAction: tool === 'Write' && input.file_path ? existsSync(path.resolve(opts.cwd, input.file_path)) ? 'edit' : 'create' : undefined, kind: server || tool.startsWith('mcp__') ? 'mcp' : input.command ? 'command' : input.file_path ? 'file' : 'other',
+            sessionId: session.sessionId, ...(tool === 'AskUserQuestion' ? { card: { type: 'question' as const, questions: claudeQuestions(input), answers: input.answers } } : tool === 'ExitPlanMode' ? { card: { type: 'plan' as const, input } } : {}), fileAction: tool === 'Write' && input.file_path ? existsSync(path.resolve(opts.cwd, input.file_path)) ? 'edit' : 'create' : undefined, kind: server || tool.startsWith('mcp__') ? 'mcp' : input.command ? 'command' : input.file_path ? 'file' : 'other',
             title: typeof r.title === 'string' ? stripVTControlCharacters(r.title) : undefined, displayName: typeof r.display_name === 'string' ? stripVTControlCharacters(r.display_name) : undefined, description: typeof r.description === 'string' ? stripVTControlCharacters(r.description) : undefined, decisionReason: typeof r.decision_reason === 'string' ? stripVTControlCharacters(r.decision_reason) : undefined, blockedPath: typeof r.blocked_path === 'string' ? stripVTControlCharacters(r.blocked_path) : undefined, canAlwaysAllow: Array.isArray(r.permission_suggestions) && r.permission_suggestions.length > 0 && r.suppress_always_allow_rule !== true,
             tool: server ? `${server}/${tool}` : tool, detail: input.command ?? input.file_path ?? JSON.stringify(input), raw: r, cwd: opts.cwd }
           const started = Date.now()
@@ -826,6 +826,12 @@ export class ClaudeAdapter implements Adapter {
               const updatedInput = tool === 'AskUserQuestion' && typeof answer === 'object'
                 ? { ...input, answers: Object.fromEntries(Object.entries(answer.answers ?? {}).map(([q, labels]) => [q, labels.join(', ')])) } : input
               const message = typeof answer === 'object' ? answer.message || 'Cancelled by user' : 'Denied by host app'
+              const activity = activities.get(r.tool_use_id)
+              if (activity?.question && permission.card?.type === 'question') {
+                activity.question = allow ? { questions: activity.question.questions, answers: updatedInput.answers }
+                  : { questions: activity.question.questions, cancelled: true }
+                queue?.push({ t: 'activity', id: r.tool_use_id, activity: { ...activity, status: allow ? 'completed' : 'cancelled' } })
+              }
               write(child, { type: 'control_response', response: {
                 subtype: 'success', request_id: m.request_id,
                 response: allow ? { behavior: 'allow', updatedInput, ...(answer === 'always' ? { updatedPermissions: r.permission_suggestions } : {}) } : { behavior: 'deny', message }
@@ -1017,7 +1023,9 @@ export class ClaudeAdapter implements Adapter {
                 if (!sub || sub.taskId && !launched) activities.delete(block.tool_use_id)
                 else activity.status = status
                 const duration = sub && !launched ? subagentDuration(m.tool_use_result?.totalDurationMs) : undefined
-                const diffs = status === 'completed' ? claudeActivityDiffs(activity, claudeToolOutput(m, block.tool_use_id)) : undefined
+                const result = claudeToolOutput(m, block.tool_use_id)
+                if (activity.question) activity.question = claudeQuestionResult(activity.question, block, result)
+                const diffs = status === 'completed' ? claudeActivityDiffs(activity, result) : undefined
                 queue?.push({ t: 'activity', id: block.tool_use_id, activity: { ...activity, status, ...(diffs ? { diffs } : {}), ...(duration !== undefined ? { durationMs: duration } : {}) } })
               }
             }

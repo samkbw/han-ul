@@ -1,18 +1,33 @@
-import { QuestionCard } from './QuestionCard'
+import { ClaudeQuestionCard, QuestionCard } from './QuestionCard'
+import { createPortal } from 'react-dom'
 import { PlanCard } from './PlanCard'
 import { ElicitationCard } from './ElicitationCard'
 import { PermissionDetails } from './PermissionDetails'
 import type { PermissionAnswer } from '../../../main/adapters/types'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { permissionRequester, type PermissionPopup } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { monaco } from '../monaco-setup'
 
-export function PermissionDialog({ inline = false, request: tabRequest }: { inline?: boolean; request?: PermissionPopup | null }) {
+// 탭과 미니 창의 권한 요청은 서로 다른 경로로 오지만 현재 대화의 입력 자리 하나를 쓴다.
+let questionSlot: HTMLDivElement | null = null
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+export function setQuestionSlot(element: HTMLDivElement | null) {
+  questionSlot = element
+  listeners.forEach(listener => listener())
+}
+
+export function PermissionDialog({ inline = false, request: tabRequest, visible = true }: { inline?: boolean; request?: PermissionPopup | null; visible?: boolean }) {
   const [legacyRequest, setRequest] = useState<PermissionPopup | null>(null)
   const tabControlled = tabRequest !== undefined
   const inlineCard = inline || tabControlled
   const request = tabControlled ? tabRequest : legacyRequest
+  const slot = useSyncExternalStore(subscribe, () => questionSlot)
+  const question = request?.provider === 'claude' && request.card?.type === 'question' ? request.card : null
   const [error, setError] = useState('')
   useEffect(() => {
     if (tabControlled) return
@@ -55,12 +70,17 @@ export function PermissionDialog({ inline = false, request: tabRequest }: { inli
     try { await api.invoke('permission.answer', request.id, choice) } catch (e) { setError(errText(e)) }
   }
   useEffect(() => {
-    if (!request || tabControlled) return
+    if (!request || tabControlled || question) return
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') void answer('deny') }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [request, tabControlled])
+  }, [request, tabControlled, question])
   if (!request) return null
+  if (question) {
+    const card = <ClaudeQuestionCard key={request.id} questions={question.questions} initialAnswers={question.answers}
+      onAnswer={answer} visible={visible} error={error} />
+    return slot ? createPortal(card, slot) : <div className={inlineCard ? 'mini-permission' : 'modal-backdrop'}>{card}</div>
+  }
   const titleId = tabControlled ? 'tab-permission-title' : 'permission-title'
   // 꼭 답해야 하는 창이라 바깥을 눌러도 답하지 않는다(Esc는 거부)
   return <div className={inlineCard ? 'mini-permission' : 'modal-backdrop'}>

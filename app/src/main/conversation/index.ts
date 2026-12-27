@@ -2419,15 +2419,20 @@ export class Conversations {
     if (!result.unavailable || result.current.length || !previous) {
       const elapsed = new Map<string, number>()
       const thinkingDuration = new Map<string, number>()
+      const answered = new Map<string, NonNullable<Message['activity']>>()
       for (const item of [...messages, ...(this.runningFor(id)?.items ?? [])]) {
         if (item.sessionId && item.sessionId !== sessionId) continue
         if (item.elapsedMs !== undefined)
           for (const source of [item.id, ...(item.sourceIds ?? [])]) elapsed.set(source, item.elapsedMs)
         if (item.activity?.type === 'thinking' && item.activity.durationMs !== undefined)
           thinkingDuration.set(item.id, item.activity.durationMs)
+        if (item.activity?.question?.answers || item.activity?.question?.cancelled)
+          answered.set(item.id, item.activity)
       }
       messages = [...result.previous, ...result.current.map(message => ({
         ...message, sessionId, elapsedMs: message.elapsedMs ?? [message.id, ...(message.sourceIds ?? [])].map(source => elapsed.get(source)).find(value => value !== undefined),
+        ...(message.activity?.question && !message.activity.question.answers && !message.activity.question.cancelled && answered.has(message.id)
+          ? { activity: answered.get(message.id) } : {}),
         ...(message.activity?.type === 'thinking' && message.activity.durationMs === undefined && thinkingDuration.has(message.id)
           ? { activity: { ...message.activity, durationMs: thinkingDuration.get(message.id) } } : {})
       }))]

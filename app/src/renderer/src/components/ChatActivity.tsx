@@ -8,6 +8,7 @@ import { CopyButton } from './CopyButton'
 import { ProgressDiffs } from './ProgressCards'
 import type { SubagentTask } from './SubagentTranscript'
 import { useWorkerClock } from './WorkerTabs'
+import { QuestionHistory } from './QuestionCard'
 
 const activityLabels: Record<string, string> = {
   commandExecution: '명령 실행',
@@ -59,6 +60,7 @@ export const ClaudeActivity = memo(function ClaudeActivity({ activity, running, 
   showOutput?: boolean
 }) {
   const state = claudeToolState(activity.status, running)
+  if (activity.question) return <QuestionHistory question={activity.question} pending={state === 'progress' && running} />
   const input = activity.input
   const command = activity.name === 'Bash' && input && typeof input === 'object' && 'command' in input && typeof input.command === 'string' ? input.command : ''
   const label = <span role={state === 'progress' ? 'status' : undefined}>

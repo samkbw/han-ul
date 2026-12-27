@@ -17,10 +17,15 @@ export type ElicitationValue = string | number | boolean | string[]
 export type PermissionAnswer = 'allow' | 'deny' | 'always' | { decision: 'allow' | 'deny'; answers?: Record<string, string[]>; message?: string; content?: Record<string, ElicitationValue> }
 /** MCP 서버가 묻는 입력(공식 elicitation). schema·url·message는 AI가 준 값 그대로. order: Claude property_order(없으면 schema 순서) */
 export interface ElicitationCard { type: 'elicitation'; serverName: string; message: string; mode: 'form' | 'url'; url?: string; schema?: Record<string, unknown>; order?: string[] }
-export interface InputQuestion { id?: string; header: string; question: string; options?: { label: string; description?: string }[] | null; multiSelect?: boolean; isOther?: boolean; isSecret?: boolean }
+export interface InputQuestion { id?: string; header: string; question: string; options?: { label: string; description?: string; preview?: string }[] | null; multiSelect?: boolean; isOther?: boolean; isSecret?: boolean }
+export interface ClaudeQuestion {
+  questions: InputQuestion[]
+  answers?: Record<string, string>
+  cancelled?: boolean
+}
 export interface PermissionRequest {
   title?: string; displayName?: string; description?: string; decisionReason?: string; blockedPath?: string
-  card?: { type: 'question'; questions: InputQuestion[] } | { type: 'plan'; input: Record<string, unknown> } | ElicitationCard
+  card?: { type: 'question'; questions: InputQuestion[]; answers?: Record<string, string> } | { type: 'plan'; input: Record<string, unknown> } | ElicitationCard
 
   id: string; provider: Provider; accountId: string; sessionId: string
   fileAction?: 'create' | 'edit'; accountName?: string; accountHome?: string; canAlwaysAllow?: boolean; taskTitle?: string
@@ -39,6 +44,7 @@ export interface PermissionRequest {
  */
 export interface TranscriptActivity {
   name: string
+  question?: ClaudeQuestion
   input?: unknown
   type?: string
   server?: string
@@ -74,14 +80,42 @@ export function claudeThinking(block: any, duration: unknown): TranscriptActivit
   }
 }
 
+export function claudeQuestions(input: any): InputQuestion[] {
+  if (!Array.isArray(input?.questions)) return []
+  return input.questions.filter((q: any) => typeof q?.question === 'string').map((q: any) => ({
+    ...q, options: Array.isArray(q.options) ? q.options.filter((option: any) => typeof option?.label === 'string') : []
+  }))
+}
+
 export function claudeActivity(block: any): TranscriptActivity | undefined {
   if (!block || !['tool_use', 'server_tool_use', 'mcp_tool_use'].includes(block.type) ||
       typeof block.id !== 'string' || typeof block.name !== 'string' || !block.name) return
+  const questions = block.name === 'AskUserQuestion' ? claudeQuestions(block.input) : []
   return {
     name: block.name,
+    ...(questions.length ? { question: { questions } } : {}),
     ...(block.input !== undefined ? { input: block.input } : {}),
     ...(typeof block.server_name === 'string' ? { server: block.server_name } : {})
   }
+}
+
+/** SDK 메시지에는 도구 결과의 본문만 남을 수 있다. 질문 순서와 원문을 기준으로 답을 읽는다. */
+export function claudeQuestionResult(question: ClaudeQuestion, block: any, result: any): ClaudeQuestion {
+  if (block.is_error) return { questions: question.questions, cancelled: true }
+  const text = typeof block.content === 'string' ? block.content : block.content?.[0]?.text
+  const answers = question.questions.flatMap(({ question: key }, index) => {
+    const answer = result?.answers?.[key] ?? question.answers?.[key]
+    if (typeof answer === 'string') return [[key, answer]]
+    if (typeof text !== 'string') return []
+    const marker = `"${key}"="`
+    const start = text.indexOf(marker)
+    if (start < 0) return []
+    const from = start + marker.length
+    const next = question.questions.slice(index + 1).map(q => text.indexOf(`, "${q.question}"="`, from)).find(pos => pos >= 0)
+    const end = text.lastIndexOf('"', next ?? text.length)
+    return end >= from ? [[key, text.slice(from, end)]] : []
+  })
+  return { questions: question.questions, answers: Object.fromEntries(answers) }
 }
 
 export function claudeActivityResult(block: any): 'failed' | 'completed' | undefined {
