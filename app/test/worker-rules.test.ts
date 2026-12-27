@@ -128,7 +128,7 @@ test('한도 계정을 제외하고 지정한 AI 또는 계정 안에서 선택�
   const teammate = candidate('팀원', 100, 'codex')
   assert.equal(chooseWorker([lead, teammate], leadId), lead)
   assert.equal(chooseWorker([lead, teammate], leadId, 'Codex'), undefined)
-  const claude = candidate('Claude 팀원', 29)
+  const claude = candidate('Claude 팀원', 19)
   const codex = candidate('Codex 팀원', 1, 'codex')
   assert.equal(chooseWorker([lead, claude, codex], leadId, 'Claude'), claude)
   assert.equal(chooseWorker([lead, claude, codex], leadId, 'Codex'), codex)
@@ -139,7 +139,7 @@ test('파일이 없으면 원본으로 생성하고 기존 파일은 그대로 �
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-worker-rules-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const { file, leadMarginPercent, teammateStopPercent, weeklyWarnPercent } = readWorkerRules(dir)
-  assert.equal(leadMarginPercent, 20)
+  assert.equal(leadMarginPercent, 10)
   assert.equal(teammateStopPercent, 90)
   assert.equal(weeklyWarnPercent, 80)
   assert.deepEqual(readFileSync(file), readFileSync(defaults))
@@ -154,7 +154,7 @@ test('파일이 없으면 원본으로 생성하고 기존 파일은 그대로 �
   assert.deepEqual(saveWorkerRules(dir, edited), { file, ...edited })
   assert.deepEqual(readWorkerRules(dir), { file, ...edited })
   const reset = resetWorkerRules(dir)
-  assert.equal(reset.leadMarginPercent, 20)
+  assert.equal(reset.leadMarginPercent, 10)
   assert.equal(reset.teammateStopPercent, 90)
   assert.deepEqual(readFileSync(file), readFileSync(defaults))
 })
@@ -167,7 +167,7 @@ test('잘못된 기준은 경고하고 30을 쓰며 본문과 원본을 유지�
   for (const value of ['문자', '', '-1', '101', '"20"', 'Infinity', 'NaN']) {
     const text = `---\nleadMarginPercent: ${value}\n---\n사용자 본문\n`
     writeFileSync(file, text, 'utf8')
-    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 20, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '사용자 본문\n' })
+    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 10, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '사용자 본문\n' })
     assert.equal(readFileSync(file, 'utf8'), text)
   }
   assert.equal(warn.mock.callCount(), 7)
@@ -187,7 +187,7 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
     const { claude: lead, codex: teammate } = f.adapters
     const usage = (percent: number) => async () => candidate('fixture', percent).usage
     lead.readUsage = usage(10)
-    teammate.readUsage = usage(29)
+    teammate.readUsage = usage(19)
     const dispatch = (title: string) => service.orchestra.dispatch(conversation.id, [{ title, prompt: `${title}. 읽기 전용 작업.`, files: [] }]).taskIds[0]
     const status = (id: string) => service.orchestra.status(conversation.id, id)[0]?.status
     const first = dispatch('팀원 배정')
@@ -195,14 +195,14 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
     teammate.sessions[0].emit({ t: 'done', text: '완료' })
     await waitFor(() => status(first) === 'done')
 
-    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '기준 변경' })
+    saveWorkerRules(f.dir, { leadMarginPercent: 9, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '기준 변경' })
     const second = dispatch('리드 배정')
     const leadWorker = () => lead.sessions[lead.opens.findIndex(open => open.role === 'worker')]
     await waitFor(() => !!leadWorker()?.sent.length)
     leadWorker().emit({ t: 'done', text: '완료' })
     await waitFor(() => status(second) === 'done')
 
-    saveWorkerRules(f.dir, { leadMarginPercent: 19, teammateStopPercent: 29, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '팀원 기준 변경' })
+    saveWorkerRules(f.dir, { leadMarginPercent: 9, teammateStopPercent: 19, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '팀원 기준 변경' })
     const { taskIds: [blocked] } = service.orchestra.dispatch(conversation.id, [
       { title: '팀원 기준 적용', prompt: '읽기 전용 작업입니다.', files: [], worker: 'codex' }
     ])

@@ -3,7 +3,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import path from 'node:path'
 import { log, logOpSync } from '../log'
 
-export const DEFAULT_LEAD_MARGIN_PERCENT = 20
+export const DEFAULT_LEAD_MARGIN_PERCENT = 10
 export const DEFAULT_TEAMMATE_STOP_PERCENT = 90
 export const DEFAULT_WEEKLY_WARN_PERCENT = 80
 export const DEFAULT_FREE_ACCOUNTS_FIRST = false

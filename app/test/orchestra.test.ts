@@ -151,10 +151,10 @@ test('worker question reaches lead; popup includes account and title; read-only 
   } finally { await runtime.close(); permissions.denyAll('test'); await f.cleanup() }
 })
 
-test('choice compares five-hour remaining percent only, skips exhausted accounts, and prefers the teammate when headroom differs by less than 20', () => {
+test('choice compares five-hour remaining percent only, skips exhausted accounts, and prefers the teammate when headroom differs by less than 10', () => {
   const now = Date.now()
   const candidate = (id: string, percent: number, hours = 5, weekly = 10): Candidate => ({ account: { id, provider: id === 'lead' ? 'claude' : 'codex', name: id, home: id, workerModel: 'default' }, usage: { checkedAt: now, windows: [{ label: 'primary', minutes: 300, percent, resetsAt: now / 1000 + hours * 3600 }, { label: 'secondary', minutes: 10080, percent: weekly }] } })
-  const lead = candidate('lead', 70), worker = candidate('worker', 89)
+  const lead = candidate('lead', 70), worker = candidate('worker', 79)
   assert.equal(chooseWorker([lead, worker], 'lead', undefined)?.account.id, 'worker')
   assert.equal(headroom(candidate('worker', 70, 1).usage), headroom(lead.usage))
   assert.equal(headroom(candidate('worker', 10, 5, 99).usage), -1)
@@ -179,13 +179,13 @@ test('free accounts (no five-hour window) compare only within their group; paid 
   assert.equal(headroom(free('f', 3).usage), 97)
   assert.equal(headroom(claudeLead.usage), 50)
   // 무료가 더 여유 있어도 기본은 유료 묶음 먼저
-  assert.equal(chooseWorker([claudeLead, paid('p', 60), free('f', 1)], 'lead')?.account.id, 'p')
-  assert.equal(chooseWorker([claudeLead, paid('p', 60), free('f', 1)], 'lead', undefined, 30, true)?.account.id, 'f')
+  assert.equal(chooseWorker([claudeLead, paid('p', 59), free('f', 1)], 'lead')?.account.id, 'p')
+  assert.equal(chooseWorker([claudeLead, paid('p', 59), free('f', 1)], 'lead', undefined, 30, true)?.account.id, 'f')
   // 유료 팀원이 한도면 무료 묶음, 리드(유료)와는 비교하지 않는다
   assert.equal(chooseWorker([claudeLead, paid('p', 99), free('f', 80)], 'lead')?.account.id, 'f')
   // 리드는 같은 묶음 팀원과만 비교
   assert.equal(chooseWorker([claudeLead, paid('p', 90)], 'lead')?.account.id, 'lead')
-  assert.equal(chooseWorker([claudeLead, paid('p', 69), free('f', 0)], 'lead')?.account.id, 'p')
+  assert.equal(chooseWorker([claudeLead, paid('p', 59), free('f', 0)], 'lead')?.account.id, 'p')
   assert.equal(chooseWorker([free('f', 99)], 'lead'), undefined)
 })
 

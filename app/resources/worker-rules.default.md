@@ -1,5 +1,5 @@
 ---
-leadMarginPercent: 20
+leadMarginPercent: 10
 teammateStopPercent: 90
 weeklyWarnPercent: 80
 freeAccountsFirst: false
