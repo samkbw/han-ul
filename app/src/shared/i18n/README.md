@@ -1,0 +1,8 @@
+# Adding messages
+
+- Use flat, descriptive camelCase keys such as `update:preparing`. Keep shared labels in `common`, AI and team events in `ai`, and other main-process errors, dialogs and tray text in `main`. Use the feature group for everything else. Put editor, AI task and Git text in `workspace`.
+- Edit both locale files. Run `node src/shared/i18n/generate-types.mjs` from `app` after English changes to refresh typed keys and placeholders. English supplies missing translations.
+- Use `t('chat:welcome', { name })` for `{{name}}`. Keep placeholder names identical. Pass a numeric `count` for plurals. English uses `item_one` and `item_other`, Korean uses `item_other`. Call `t('chat:item', { count })`.
+- Keep JSX sentences together with `<Trans i18nKey="chat:details" components={{ link: <a href={url} /> }} />`. Use `<link>…</link>` in the message. Keep URLs and handlers in code.
+- For Korean particles, rephrase around variable names or select the particle by the final sound. Avoid appending a fixed particle to arbitrary names.
+- Keep logs untranslated. Use IDs and state for behavior. Never branch on displayed text.

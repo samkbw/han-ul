@@ -52,6 +52,8 @@ import {
   type IpcChannel, type IpcChannels, type IpcResult
 } from '../shared/ipc-types'
 import { errMsg, log, logOp } from './log'
+import { i18n } from '../shared/i18n'
+import { DISPLAY_LANGUAGE_CHANNEL } from '../shared/ipc-types'
 import { createMainConfirm } from './confirm'
 import { events } from './events'
 import { listDir, readEditorChunk, readText, writeText } from './projects/files'
@@ -139,6 +141,10 @@ export interface WindowOpener { newMain(): void; openMain(): Promise<void>; open
   /** 알림에서 대화를 열 본창(없으면 만든다) */ mainForNotice(): BrowserWindow
   /** 메신저 방을 연다: 방 창이 있으면 그 창, 없으면 미니 창 */ openMessengerRoom(roomId: string): void
   /** 미리 만들어 둔 창(예비 창): 창 목록에는 없지만 설정 변경(테마·글꼴·배율 등)은 받는다 */ spareWindows(): BrowserWindow[] }
+
+export function registerLanguageIpc(): void {
+  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => i18n.language)
+}
 
 export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, windows: WindowRoles, opener: WindowOpener,
   notifySchedule: (notices: ScheduleNotice[], rooms: Map<string, string>, seen: (roomId: string) => boolean) => void) {

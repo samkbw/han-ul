@@ -2,7 +2,8 @@
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell, screen, dialog, powerMonitor } from 'electron'
 import { join } from 'node:path'
 import { WindowRoles, FRAME_OPTIONS, launchRole, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
-import { registerIpc } from './ipc'
+import { registerIpc, registerLanguageIpc } from './ipc'
+import { initAppLanguage } from './i18n'
 import { readStage, launchReplacement } from './updateWindows/staged'
 import { startUpdates, quitWithUpdate, readUpdateSettings } from './update'
 import { closeUpdateProgress, isUpdateWindow, showUpdateProgress } from './updateWindows/windows'
@@ -449,13 +450,6 @@ function createWindow(kind: WindowKind, roomId?: string, hidden = false): Browse
 app.whenReady().then(async () => {
   if (!primary) return
   nativeTheme.themeSource = 'system'
-  let showingStartupProgress = false
-  const showStartupProgress = () => {
-    if (showingStartupProgress) return
-    showingStartupProgress = true
-    void showUpdateProgress('한울 시작 중…', ICON)
-  }
-  if (updatedLaunch) showStartupProgress()
   try {
     db = openDb(join(app.getPath('userData'), 'han-ul.db'))
   } catch (e) {
@@ -464,6 +458,16 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
+  log.info('i18n', 'initializing')
+  await initAppLanguage(db)
+  registerLanguageIpc()
+  let showingStartupProgress = false
+  const showStartupProgress = () => {
+    if (showingStartupProgress) return
+    showingStartupProgress = true
+    void showUpdateProgress('한울 시작 중…', ICON)
+  }
+  if (updatedLaunch) showStartupProgress()
   let stagedUpdate = await readStage(showStartupProgress)
   const updateSettings = readUpdateSettings(db)
   if (!updatedLaunch && stagedUpdate && (stagedUpdate.phase !== 'ready' ||

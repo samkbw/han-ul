@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { errMsg, log } from '../log'
 import { traceUpdateWindow } from './timing'
+import { i18n } from '../../shared/i18n'
 
 export function isUpdateWindow(win: BrowserWindow): boolean {
   return win === progress
@@ -35,7 +36,7 @@ export async function showUpdateProgress(message: '업데이트 준비 중…' |
     win.once('closed', resolve)
   })
   win.webContents.on('will-navigate', event => event.preventDefault())
-  const query = { update: message === '한울 시작 중…' ? 'starting' : 'preparing' }
+  const query = { lang: i18n.language, update: message === '한울 시작 중…' ? 'starting' : 'preparing' }
   const devUrl = process.env.ELECTRON_RENDERER_URL
   try {
     timing.mark('load-call')

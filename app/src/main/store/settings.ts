@@ -4,6 +4,10 @@ import type { PaneWidths, TerminalLayout } from '../../shared/ipc-types'
 import { clampTerminal } from '../../shared/terminalLayout'
 import { clampPanes } from '../../shared/panes'
 
+export function getDisplayLanguage(db: DB): string {
+  return readSetting(db, 'displayLanguage') ?? 'system'
+}
+
 export function getNotificationsEnabled(db: DB): boolean {
   const row = db.prepare("SELECT value FROM settings WHERE key='notifications'").get() as { value: string } | undefined
   return row ? row.value === '1' : true

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { progressMessage } from '../src/renderer/src/updateWindow/progressMessage'
+import { initI18n } from '../src/shared/i18n'
 import { updateErrorText } from '../src/main/updateError'
 import { normalizeUpdateSettings, quietUpdate, releaseNotesFor, updateMenuLabel, type UpdateState } from '../src/shared/update'
 
@@ -79,7 +81,7 @@ test('startup progress is tied to updated launch and first app window ready', ()
   assert.match(source('main/update.ts'), /await showUpdateProgress\('업데이트 준비 중…'/)
 })
 
-test('only transition progress uses a separate sandboxed window', () => {
+test('only transition progress uses a separate sandboxed window', async () => {
   const config = readFileSync(new URL('../electron.vite.config.ts', import.meta.url), 'utf8')
   const windows = source('main/updateWindows/windows.ts')
   assert.match(config, /update: resolve\('src\/renderer\/update.html'\)/)
@@ -88,8 +90,11 @@ test('only transition progress uses a separate sandboxed window', () => {
   assert.equal((windows.match(/new BrowserWindow/g) ?? []).length, 1)
   assert.doesNotMatch(windows, /openUpdateWindow|renderer\/index\.html|data:text\/html/)
   const entry = source('renderer/src/updateWindow/main.tsx')
-  assert.match(entry, /한울 시작 중…/)
-  assert.match(entry, /업데이트 준비 중…/)
+  assert.match(windows, /lang: i18n.language/)
+  assert.match(entry, /textContent = progressMessage\(view\)/)
+  await initI18n('ko')
+  assert.equal(progressMessage('starting'), '한울 시작 중…')
+  assert.equal(progressMessage('preparing'), '업데이트 준비 중…')
   assert.doesNotMatch(entry, /import\('\.\/notice'\)/)
 })
 

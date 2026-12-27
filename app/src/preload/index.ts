@@ -1,6 +1,6 @@
 import { CODEX_PLUGINS_CHANGED } from '../shared/codexPlugins'
 import { CLAUDE_MODS_CHANGED } from '../shared/claudePlugins'
-import { BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, type SubagentTranscriptEvent } from '../shared/ipc-types'
+import { DISPLAY_LANGUAGE_CHANNEL, BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, type SubagentTranscriptEvent } from '../shared/ipc-types'
 import { CHAT_TABS_EVENT } from '../shared/chatTabs'
 import { OPEN_SCHEDULE_NOTICE_EVENT, SCHEDULE_EVENT } from '../shared/schedule'
 import { FAVORITES_EVENT } from '../shared/favorites'
@@ -31,6 +31,7 @@ ipcRenderer.on(OPEN_CONVERSATION_EVENT, (_event, conversation: OpenConversationE
 })
 
 const api: Api = {
+  displayLanguage: (): Promise<string> => ipcRenderer.invoke(DISPLAY_LANGUAGE_CHANNEL),
   windowAssignment: () => ipcRenderer.invoke(WINDOW_ASSIGNMENT_CHANNEL),
   windowRendered: () => ipcRenderer.invoke(WINDOW_RENDERED_CHANNEL),
   updateSettings: patch => ipcRenderer.invoke(UPDATE_SETTINGS_CHANNEL, patch),

@@ -464,6 +464,7 @@ export type SettingsChange = 'theme' | 'workspace' | 'fonts' | 'display' | 'zoom
 /** 본체 → 화면: '한울로 열기'로 받은 경로가 있다(window.takeOpenPaths로 가져간다) */
 export const OPEN_PATHS_EVENT = 'window.openPaths'
 /** 화면 → 본체: 이 창의 배정(종류·방)을 기다려 받는다. 미리 만들어 둔 창(예비 창)은 꺼낼 때 배정된다 */
+export const DISPLAY_LANGUAGE_CHANNEL = 'app.displayLanguage'
 export const WINDOW_ASSIGNMENT_CHANNEL = 'window.assignment'
 export const WINDOW_RENDERED_CHANNEL = 'window.rendered'
 /** room: 메신저 방 하나만 보이는 방 창의 방 번호 */
@@ -486,6 +487,7 @@ export interface OpenConversationEvent { projectId: string; conversationId: stri
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; outsidePath?: string }
 
 type Api0 = {
+  displayLanguage(): Promise<string>
   windowAssignment(): Promise<WindowAssignment>
   windowRendered(): Promise<void>
   updateSettings(patch: Partial<import('./update').UpdateSettings>): Promise<void>
