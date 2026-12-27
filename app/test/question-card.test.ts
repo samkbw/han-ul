@@ -5,7 +5,39 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { mapClaudeMessages } from '../src/main/transcript'
 
 Object.defineProperty(globalThis, 'React', { configurable: true, value: React })
-const { ClaudeQuestionCard, QuestionHistory, questionKey } = require('../src/renderer/src/components/QuestionCard')
+const { ClaudeQuestionCard, QuestionHistory, questionKey, restoreQuestionFocus } = require('../src/renderer/src/components/QuestionCard')
+
+function restoredFocus(owned: boolean, active: string, next?: 'question' | 'permission') {
+  let focused = active
+  const control = (name: string) => ({ focus: () => { focused = name } })
+  const doc = {
+    body: 'body', activeElement: active,
+    querySelector: (selector: string) => {
+      if (next === 'question' && selector.startsWith('.claude-question')) return {}
+      if (next === 'permission' && selector === '.permission-modal') return { querySelector: () => control('permission') }
+      return null
+    }
+  }
+  const card = { ownerDocument: doc, contains: (target: string) => target === 'card' }
+  restoreQuestionFocus(card, owned, control('composer'))
+  return focused
+}
+
+test('접힌 카드와 답변·취소로 사라진 카드에서 입력창으로 초점을 돌린다', () => {
+  assert.equal(restoredFocus(true, 'card'), 'composer')
+  assert.equal(restoredFocus(true, 'body'), 'composer')
+})
+
+test('카드에 초점이 없었거나 전송 중 다른 곳으로 옮겼으면 유지한다', () => {
+  assert.equal(restoredFocus(false, 'body'), 'body')
+  for (const target of ['editor', 'terminal']) assert.equal(restoredFocus(true, target), target)
+})
+
+test('다음 요청과 전송 실패로 남은 질문 창이 입력창보다 우선한다', () => {
+  assert.equal(restoredFocus(true, 'body', 'permission'), 'permission')
+  assert.equal(restoredFocus(true, 'body', 'question'), 'body')
+  assert.equal(restoredFocus(true, 'card', 'question'), 'card')
+})
 
 const questions = [
   { header: '색', question: '어떤 색?', options: [{ label: '파랑', preview: '바다' }, { label: '초록', preview: '숲' }] },

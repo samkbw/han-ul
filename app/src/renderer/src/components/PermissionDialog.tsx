@@ -4,20 +4,20 @@ import { PlanCard } from './PlanCard'
 import { ElicitationCard } from './ElicitationCard'
 import { PermissionDetails } from './PermissionDetails'
 import type { PermissionAnswer } from '../../../main/adapters/types'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react'
 import { permissionRequester, type PermissionPopup } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { monaco } from '../monaco-setup'
 
 // 탭과 미니 창의 권한 요청은 서로 다른 경로로 오지만 현재 대화의 입력 자리 하나를 쓴다.
-let questionSlot: HTMLDivElement | null = null
+let questionSlot: { element: HTMLDivElement; input: RefObject<HTMLTextAreaElement | null> } | null = null
 const listeners = new Set<() => void>()
 function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
 }
-export function setQuestionSlot(element: HTMLDivElement | null) {
-  questionSlot = element
+export function setQuestionSlot(element: HTMLDivElement | null, input?: RefObject<HTMLTextAreaElement | null>) {
+  questionSlot = element && input ? { element, input } : null
   listeners.forEach(listener => listener())
 }
 
@@ -78,8 +78,8 @@ export function PermissionDialog({ inline = false, request: tabRequest, visible 
   if (!request) return null
   if (question) {
     const card = <ClaudeQuestionCard key={request.id} questions={question.questions} initialAnswers={question.answers}
-      onAnswer={answer} visible={visible} error={error} />
-    return slot ? createPortal(card, slot) : <div className={inlineCard ? 'mini-permission' : 'modal-backdrop'}>{card}</div>
+      onAnswer={answer} visible={visible} error={error} composer={slot?.input} />
+    return slot ? createPortal(card, slot.element) : <div className={inlineCard ? 'mini-permission' : 'modal-backdrop'}>{card}</div>
   }
   const titleId = tabControlled ? 'tab-permission-title' : 'permission-title'
   // 꼭 답해야 하는 창이라 바깥을 눌러도 답하지 않는다(Esc는 거부)

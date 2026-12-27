@@ -529,7 +529,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   const timeline = useMemo(() => transcriptTimeline(messages, workerTasks), [messages, workerTasks])
   const jumpIndex = jumpTaskId ? timeline?.findIndex(message => message.kind === 'task_dispatch' && message.taskId === jumpTaskId) : undefined
   const bindQuestionSlot = useCallback((slot: HTMLDivElement | null) => {
-    setQuestionSlot(slot)
+    setQuestionSlot(slot, inputRef)
     if (!slot) return
     // 리드와 팀원 기록이 함께 쓰는 질문 창의 높이를 대화 끝 여백에 반영한다.
     const container = slot.parentElement!

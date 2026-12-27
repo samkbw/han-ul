@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { ClaudeQuestion, InputQuestion, PermissionAnswer } from '../../../main/adapters/types'
 
 export function QuestionHistory({ question, pending }: { question: ClaudeQuestion; pending: boolean }) {
@@ -43,8 +43,18 @@ function initialChoice(q: InputQuestion, answer: string | undefined) {
   return { selected, other }
 }
 
-export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initialAnswers }: QuestionProps & {
+export function restoreQuestionFocus(card: HTMLElement, owned: boolean, input: HTMLTextAreaElement | null) {
+  const doc = card.ownerDocument
+  if (!owned || !input || (doc.activeElement !== doc.body && !card.contains(doc.activeElement))) return
+  if (doc.querySelector('.claude-question[data-folded="false"]')) return
+  const permission = doc.querySelector<HTMLElement>('.permission-modal')
+  const target = permission ? permission.querySelector<HTMLElement>('button:enabled, input:enabled, textarea:enabled') : input
+  target?.focus({ preventScroll: true })
+}
+
+export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initialAnswers, composer }: QuestionProps & {
   visible: boolean; error: string; initialAnswers?: Record<string, string>
+  composer?: RefObject<HTMLTextAreaElement | null>
 }) {
   const [initial] = useState(() => questions.map(q => initialChoice(q, initialAnswers?.[q.question])))
   const [tab, setTab] = useState(0)
@@ -55,6 +65,8 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
   const [focused, setFocused] = useState(selected[0]?.[0] ?? 0)
   const [hovered, setHovered] = useState<number>()
   const optionsRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const ownsFocus = useRef(false)
   const otherRef = useRef<HTMLInputElement>(null)
   const question = questions[tab]
   const options = question?.options ?? []
@@ -62,6 +74,13 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
   const preview = options[hovered ?? focused]?.preview
   const answers = questions.map((q, index) => selected[index].map(row => q.options?.[row]?.label ?? other[index]).filter(value => value.trim()))
   const ready = answers.length > 0 && answers.every(value => value.length > 0)
+
+  // 접기와 제거 모두 DOM 변경이 끝나 입력창이 다시 보일 때 초점을 돌려준다.
+  useEffect(() => {
+    const card = cardRef.current
+    if (folded || !card) return
+    return () => restoreQuestionFocus(card, ownsFocus.current, composer?.current ?? null)
+  }, [folded, composer])
 
   useLayoutEffect(() => {
     if (!visible || folded) return
@@ -71,6 +90,8 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
   }, [tab, folded, visible])
 
   const send = async (cancel: boolean) => {
+    // 전송 중 버튼과 입력칸이 비활성화돼도 카드가 초점을 유지한다.
+    if (ownsFocus.current) cardRef.current?.focus({ preventScroll: true })
     setBusy(true)
     try {
       await onAnswer(cancel ? { decision: 'deny', message: 'User cancelled the question' } : {
@@ -112,7 +133,9 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
     } else choose(row, action === 'toggle')
   }
 
-  return <div className="claude-question" role="dialog" aria-label="Claude 질문" data-folded={folded} onKeyDown={keyDown}>
+  return <div ref={cardRef} tabIndex={-1} className="claude-question" role="dialog" aria-label="Claude 질문"
+    data-folded={folded} onKeyDown={keyDown} onFocusCapture={() => { ownsFocus.current = true }}
+    onBlurCapture={event => { ownsFocus.current = event.currentTarget.contains(event.relatedTarget) }}>
     <div className="question-header">
       <div role="tablist" aria-label="질문">
         {questions.map((q, index) => <button key={index} type="button" role="tab" aria-selected={index === tab}
