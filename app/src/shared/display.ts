@@ -1,5 +1,5 @@
 // 화면 설정: 테마 고르기(시스템 따르기·고대비), 확대/축소, 간격, 움직임 줄이기
-import { normalizeTheme, isDarkTheme, type ThemeName } from './ipc-types'
+import { normalizeTheme, isDarkTheme, type ThemeName } from './theme'
 
 /** VS Code window.autoDetectColorScheme·autoDetectHighContrast와 같은 뜻 */
 export interface ThemeConfig {

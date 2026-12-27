@@ -53,7 +53,9 @@ import {
   type IpcChannel, type IpcChannels, type IpcResult
 } from '../shared/ipc-types'
 import { errMsg, log, logOp } from './log'
-import { i18n } from '../shared/i18n'
+import { activeLanguage } from '../shared/i18n'
+import { languagePackDir } from './i18n'
+import { createLanguagePacks } from './languagePacks'
 import { DISPLAY_LANGUAGE_CHANNEL } from '../shared/ipc-types'
 import { createMainConfirm } from './confirm'
 import { events } from './events'
@@ -136,6 +138,7 @@ import { ensureSdk, sdkStatus, setSdkDialogParent } from './sdk'
 /** 창 열기(index.ts): 새 본창, 본창·미니 창을 앞으로(없으면 새로), 설정 창, 메신저 방 창 */
 export interface WindowOpener { newMain(): void; openMain(): Promise<void>; openMini(): Promise<void>; openSettings(target?: Parameters<IpcChannels['team.mode']>[0]): void; openRoom(roomId: string): void; roomWindows(): string[]
   openScheduleDetail(id: string, date: string): void
+  /** 평소 끄기와 같은 정리를 거쳐 한울을 다시 시작 */ restart(): void
   settingsTeamTarget?(): Parameters<IpcChannels['team.mode']>[0] | undefined
   settingsWindow?(): BrowserWindow | undefined
   /** 안 읽음 합이 바뀜(트레이·작업표시줄 배지) */ unreadChanged(total: number): void
@@ -144,7 +147,7 @@ export interface WindowOpener { newMain(): void; openMain(): Promise<void>; open
   /** 미리 만들어 둔 창(예비 창): 창 목록에는 없지만 설정 변경(테마·글꼴·배율 등)은 받는다 */ spareWindows(): BrowserWindow[] }
 
 export function registerLanguageIpc(): void {
-  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => i18n.language)
+  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => activeLanguage())
 }
 
 export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, windows: WindowRoles, opener: WindowOpener,
@@ -161,6 +164,22 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const getWindow = (): BrowserWindow | null => caller() ?? registry.focusedOrLast() ?? null
   setSdkDialogParent(getWindow)
   const confirm = createMainConfirm(getWindow)
+  const jsonFilter = [{ name: 'JSON', extensions: ['json'] }]
+  const languagePacks = createLanguagePacks({
+    db, dir: languagePackDir(), preferred: () => app.getPreferredSystemLanguages(), confirm: confirm.ask, changed: () => settingsChanged('language'),
+    openFile: async () => {
+      const win = getWindow()
+      const opts: Electron.OpenDialogOptions = { title: t('settings:addPack'), properties: ['openFile'], filters: jsonFilter }
+      const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+      return r.canceled ? null : r.filePaths[0] ?? null
+    },
+    saveFile: async defaultPath => {
+      const win = getWindow()
+      const opts: Electron.SaveDialogOptions = { title: t('settings:createPack'), defaultPath, filters: jsonFilter }
+      const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+      return r.canceled || !r.filePath ? null : r.filePath
+    }
+  })
   let shortcutKeys = readShortcutKeys(db)
   const browsers = new BrowserTabs(getWindow, () => shortcutKeys)
   const chatTabs = new ChatTabs(registry, {
@@ -1275,6 +1294,12 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       }
       return shortcutKeys
     },
+    'settings.language': () => languagePacks.view(),
+    'settings.setLanguage': setting => languagePacks.setLanguage(setting),
+    'settings.createLanguagePack': () => languagePacks.createTemplate(),
+    'settings.addLanguagePack': () => languagePacks.add(),
+    'settings.removeLanguagePack': code => languagePacks.remove(code),
+    'app.restart': () => opener.restart(),
     'settings.theme': () => display.theme(),
     'settings.setTheme': theme => display.setTheme(theme),
     'settings.themeConfig': config => display.themeConfig(config),

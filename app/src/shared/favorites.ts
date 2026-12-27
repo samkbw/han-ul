@@ -1,4 +1,5 @@
 import { i18n, t } from './i18n'
+export { FAVORITES_EVENT } from './channels'
 export const FAVORITE_FORMS = {
   method: { get label() { return t('main:method') }, icon: '📝', action: 'input', contentError: (value: string, skill: boolean) =>
     skill && /\s|^[$/]/.test(value) ? t('main:invalidSkill') : undefined },
@@ -26,7 +27,6 @@ export interface Favorite extends Omit<FavoriteDraft, 'form'> {
 export interface FavoriteProposal extends FavoriteDraft {
   id: string
 }
-export const FAVORITES_EVENT = 'favorites.changed'
 export let FAVORITE_REQUEST: string
 function updateFavoriteRequest() {
   FAVORITE_REQUEST = t('main:favoriteRequest')

@@ -2,11 +2,8 @@
 import { i18n, t } from './i18n'
 import { formatDate } from './i18n/format'
 import { localDay, shiftDay } from './scheduleDate'
+export { MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT } from './channels'
 
-export const MESSENGER_EVENT = 'messenger.changed'
-export const OPEN_MESSENGER_ROOM_EVENT = 'messenger.openRoom'
-/** 따로 창으로 열린 방 번호 목록(방 창이 열리거나 닫힐 때 모든 창에) */
-export const ROOM_WINDOWS_EVENT = 'messenger.roomWindows'
 /** 목록에서 방을 누를 때: 따로 창으로 열려 있으면 그 창을 앞으로, 아니면 이 창에서 연다 */
 export const roomOpenTarget = (roomId: string, inWindows: readonly string[]): 'window' | 'here' => inWindows.includes(roomId) ? 'window' : 'here'
 

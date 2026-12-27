@@ -27,6 +27,11 @@ export function clampBounds(bounds: Bounds, displays: Bounds[], mode: ScreenMode
 
 /** Windows 시작 시 실행으로 켜졌다는 표시(로그인 항목 인자) */
 export const LOGIN_FLAG = '--hanul-login'
+/** 다시 시작할 때 넘길 실행 인자: 옵션만 남기고 연 파일·폴더와 이번 실행에만 맞는 표시(자동 실행·업데이트 직후)는 뺀다. 개발 실행은 앱 경로를 지킨다 */
+export const restartArgs = (argv: readonly string[], packaged: boolean): string[] => [
+  ...(packaged ? [] : argv.slice(1, 2)),
+  ...argv.slice(packaged ? 1 : 2).filter(arg => arg.startsWith('-') && arg !== LOGIN_FLAG && arg !== '--updated')
+]
 /** 처음 띄울 창: Windows 시작 시 실행이면 트레이만(설정을 켰으면 미니 창도), 아니면 '실행할 때 열 창'. null = 창 없이 트레이만 */
 export const launchRole = (argv: readonly string[], openOnLaunch: WindowRole, loginShowMini: boolean): WindowRole | null => argv.includes(LOGIN_FLAG) ? (loginShowMini ? 'mini' : null) : openOnLaunch
 interface Shown { isVisible(): boolean; isMinimized(): boolean }

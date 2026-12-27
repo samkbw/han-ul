@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import { formatDate, formatNumber, formatScheduleDate, formatScheduleTime } from './i18n/format'
+export { SCHEDULE_EVENT, OPEN_SCHEDULE_NOTICE_EVENT } from './channels'
 export type Repeat = 'once' | 'daily' | 'weekly' | 'monthly'
 export type MonthRule = 'date' | 'lastDay' | 'lastWeekday' | 'lastWeek'
 export type WeekendRule = 'keep' | 'skip' | 'previous' | 'next'
@@ -64,8 +65,6 @@ export const DEFAULT_SCHEDULE_SETTINGS: ScheduleSettings = {
 export const DEFAULT_SUMMARY_TIMES = ['09:00', '13:00', '17:00'] as const
 export const UNTIMED_REMINDER_TIME = '09:00'
 export const validScheduleTime = (value: unknown): value is string => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-export const SCHEDULE_EVENT = 'schedule.changed'
-export const OPEN_SCHEDULE_NOTICE_EVENT = 'schedule.openNotice'
 export function weekdays(): string[] {
   return Array.from({ length: 7 }, (_, day) => formatDate(new Date(2026, 0, 4 + day), { weekday: 'short' }))
 }

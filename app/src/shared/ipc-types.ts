@@ -1,5 +1,6 @@
 import { t } from './i18n'
 import { formatNumber } from './i18n/format'
+import type { ThemeName } from './theme'
 import type { ShortcutId, ShortcutKeys } from './shortcuts'
 import type { CodexPluginAction, CodexPluginsScreen, CodexPluginsChanged } from './codexPlugins'
 import type { PluginsScreen, PluginAction, ModSnapshot, ModRender, ModAction } from './claudePlugins'
@@ -7,6 +8,7 @@ import type { WorkspaceState } from '../renderer/src/workspace/types'
 // 화면(renderer) ↔ 본체(main) 사이의 채널과 타입. 두 쪽이 같이 쓴다.
 import type { Account, AiEvent, PermissionRequest, Provider, TranscriptActivity } from '../main/adapters/types'
 import type { ChatPermissionState, ContextUsage, Usage } from '../main/adapters/types'
+export { FS_CHANGED_EVENT, GIT_CHANGED_EVENT, WINDOW_FRAME_EVENT, WINDOW_STATE_EVENT, SETTINGS_CHANGED_EVENT, OPEN_PATHS_EVENT, DISPLAY_LANGUAGE_CHANNEL, WINDOW_ASSIGNMENT_CHANNEL, WINDOW_RENDERED_CHANNEL, CHAT_EVENT, SUBAGENT_TRANSCRIPT_EVENT, PERMISSION_EVENT, TAB_PERMISSION_EVENT, CONFIRM_EVENT, OPEN_CONVERSATION_EVENT, GIT_CLONE_EVENT, TERMINAL_EVENT, BROWSER_EVENT } from './channels'
 export type { Usage }
 export type { TranscriptActivity }
 /** One file payload from an official tool result. */
@@ -228,13 +230,7 @@ export type RewindPreview = { supported: false } | ({ supported: true } & Rewind
 export interface RewindOutcome { unsupported?: 'code' | 'conversation'; codeRewound: boolean; conversation: Conversation | null; prompt: string | null; skippedLinks?: number }
 export type ScreenMode = 'basic' | 'advanced'
 /** 화면 테마(색 묶음). gray·black·hcDark는 다크. hcLight·hcDark는 고대비 */
-export const THEMES = ['sky', 'beige', 'gray', 'black', 'hcLight', 'hcDark'] as const
-export type ThemeName = typeof THEMES[number]
-export const normalizeTheme = (value: unknown): ThemeName => THEMES.includes(value as ThemeName) ? value as ThemeName : 'sky'
-export const DARK_THEMES: readonly ThemeName[] = ['gray', 'black', 'hcDark']
-export const HIGH_CONTRAST_THEMES: readonly ThemeName[] = ['hcLight', 'hcDark']
-export const isHighContrastTheme = (theme: unknown): boolean => HIGH_CONTRAST_THEMES.includes(normalizeTheme(theme))
-export const isDarkTheme = (theme: unknown): boolean => DARK_THEMES.includes(normalizeTheme(theme))
+export * from './theme'
 /** Models the account can pick. 'default' is always first. note: plain Korean when the list could not be read. */
 /** CLI 모델 정보. overflow는 Claude의 접기 표시, hidden은 Codex의 선택 목록 제외 표시. */
 export interface ModelInfo { value: string; displayName: string; description?: string; efforts: string[]; overflow?: boolean; hidden?: boolean; resolvedModel?: string }
@@ -425,6 +421,17 @@ export interface IpcChannels {
   'follow.activeLead': (projectId: string) => string | null
   /** 사용자가 바꾼 단축키. 값을 주면 저장한다 */
   'settings.shortcuts': (keys?: ShortcutKeys) => ShortcutKeys
+  /** 표시 언어 설정과 고를 수 있는 언어(기본 제공·추가한 언어 팩) */
+  'settings.language': () => import('./i18n/packTypes').LanguageView
+  /** 저장만 하고 다시 시작한 뒤 적용된다 */
+  'settings.setLanguage': (setting: string) => import('./i18n/packTypes').LanguageView
+  /** 영어 견본 저장. 취소하면 false */
+  'settings.createLanguagePack': () => boolean
+  /** 파일을 골라 검사하고 추가. 취소하면 null */
+  'settings.addLanguagePack': () => import('./i18n/packTypes').AddPackResult | null
+  'settings.removeLanguagePack': (code: string) => import('./i18n/packTypes').LanguageView
+  /** 평소 끄기와 같은 정리를 거쳐 다시 시작 */
+  'app.restart': () => void
   'settings.theme': () => ThemeName
   'settings.setTheme': (theme: ThemeName) => ThemeName
   /** 테마 고르기 설정(시스템 따르기·라이트/다크용 테마·시스템 고대비 따르기). 값을 주면 저장한다. settings.theme은 이걸 반영한 실제 테마 */
@@ -454,42 +461,21 @@ export interface IpcChannels {
 
 export type IpcChannel = keyof IpcChannels
 
-/** 본체 → 화면 이벤트 */
-export const FS_CHANGED_EVENT = 'fs.changed'
-export const GIT_CHANGED_EVENT = 'git.changed'
-export const WINDOW_FRAME_EVENT = 'window.frame'
-/** 창 설정(고정·실행할 때 열 창 등)이 바뀌었을 때 각 창에 그 창 상태를 알림 */
-export const WINDOW_STATE_EVENT = 'window.state'
-/** 다른 창(설정 창 등)에서 앱 설정이 바뀜: theme 테마, workspace 미니 작업 폴더, fonts 글꼴, display 간격·움직임, zoom 배율 */
-export const SETTINGS_CHANGED_EVENT = 'settings.changed'
-export type SettingsChange = 'theme' | 'workspace' | 'fonts' | 'display' | 'zoom'
-/** 본체 → 화면: '한울로 열기'로 받은 경로가 있다(window.takeOpenPaths로 가져간다) */
-export const OPEN_PATHS_EVENT = 'window.openPaths'
-/** 화면 → 본체: 이 창의 배정(종류·방)을 기다려 받는다. 미리 만들어 둔 창(예비 창)은 꺼낼 때 배정된다 */
-export const DISPLAY_LANGUAGE_CHANNEL = 'app.displayLanguage'
-export const WINDOW_ASSIGNMENT_CHANNEL = 'window.assignment'
-export const WINDOW_RENDERED_CHANNEL = 'window.rendered'
+export type SettingsChange = 'theme' | 'workspace' | 'fonts' | 'display' | 'zoom' | 'language'
 /** room: 메신저 방 하나만 보이는 방 창의 방 번호 */
 export interface WindowAssignment { kind: WindowRole | 'room'; room?: string }
 /** '한울로 열기'·연결 프로그램 요청: 파일은 편집기 탭, 폴더는 그 프로젝트 */
 export type OpenPathRequest = { kind: 'file'; path: string } | { kind: 'folder'; project: Project }
-export const CHAT_EVENT = 'chat.event'
-export const SUBAGENT_TRANSCRIPT_EVENT = 'chat.subagentTranscript.event'
 export type SubagentTranscriptEvent = { subscription: string } & ({ messages: Message[] } | { error: string })
 /** 진행 알림(AiEvent notice)의 진행 줄 글: 한울의 짧은 이름 + AI가 준 값 그대로 */
 export const noticeLine = (e: { label: string; text: string }): string => e.text ? `${e.label}: ${e.text}` : e.label
-export const PERMISSION_EVENT = 'permission.event'
-export const TAB_PERMISSION_EVENT = 'permission.tabs'
-/** 본체 → 화면 확인 요청: 한울 확인 팝업으로 묻고 'confirm.answer'로 답한다 */
-export const CONFIRM_EVENT = 'confirm.request'
 export type ConfirmPopup = { id: string; title: string; message?: string; details?: string[]; confirmLabel?: string; cancelLabel?: string; alwaysLabel?: string; danger?: boolean }
-export const OPEN_CONVERSATION_EVENT = 'notify.open'
 export interface OpenConversationEvent { projectId: string; conversationId: string; conversation?: Conversation; project?: Project }
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; outsidePath?: string }
 
 type Api0 = {
-  displayLanguage(): Promise<string>
+  displayLanguage(): Promise<import('./i18n/packTypes').ActiveLanguage>
   windowAssignment(): Promise<WindowAssignment>
   windowRendered(): Promise<void>
   updateSettings(patch: Partial<import('./update').UpdateSettings>): Promise<void>
@@ -647,7 +633,6 @@ export interface IpcChannels {
   /** 공식 딥 링크로 데스크톱 앱을 프로젝트 폴더에서 연다. 앱이 없으면 notice */
   'app.openDesktop': (projectId: string, provider: Provider) => { opened: boolean; notice?: string }
 }
-export const GIT_CLONE_EVENT = 'git.clone'
 
 // ---- 프로젝트 다루기 (2026-11-24): 고급=VS Code처럼 프로젝트 하나, 기본=작업 폴더 하나 ----
 /** 기본 모드 작업 폴더와 그 폴더의 (숨은) 프로젝트 */
@@ -743,7 +728,6 @@ export interface IpcChannels {
   /** CLI 답 상태(Claude 공식 훅). unknown이면 끄기 선택을 보인다. */
   'cli.state': (terminalId: string) => 'busy' | 'idle' | 'unknown'
 }
-export const TERMINAL_EVENT = 'terminal.event'
 export type Api = Api0 & { onCodexPluginsChanged(cb: (event: CodexPluginsChanged) => void): () => void; onClaudeModsChanged(cb: (sessionId: string) => void): () => void; onBrowser(cb: (e: BrowserEvent) => void): () => void; onTerminal(cb: (e: TerminalEvent) => void): () => void }
 
 export interface OfficialSession { id: string; title: string; lastModified: number; createdBy?: string; tag?: string; archived?: boolean; provider?: Provider; accountId?: string }
@@ -762,7 +746,6 @@ export interface ActiveInputSession {
   resumeFollowups?(): Promise<void>
 }
 
-export const BROWSER_EVENT = 'browser.event'
 export type PreviewFileTarget = { path: string; format: 'markdown' | 'web' | 'mermaid'; outside: boolean }
 export type ResultTarget = { kind: 'browser'; url: string } | ({ kind: 'preview' } & PreviewFileTarget)
 export type ResolvedFile = { absolutePath: string; outside: boolean; relPath: string; isDirectory: boolean; previewFormat?: PreviewFileTarget['format'] }

@@ -1,6 +1,6 @@
 import type { Conversation, WorkActivity } from './ipc-types'
+export { CHAT_TABS_EVENT } from './channels'
 
-export const CHAT_TABS_EVENT = 'chat.tabs.changed'
 
 export type ChatSession = Pick<Conversation, 'id' | 'provider' | 'leadAccountId'>
 export const sessionKey = (session: ChatSession): string => session.id

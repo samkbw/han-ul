@@ -8,6 +8,9 @@ import { clampPanes } from '../../shared/panes'
 export function getDisplayLanguage(db: DB): string {
   return readSetting(db, 'displayLanguage') ?? 'system'
 }
+export function setDisplayLanguage(db: DB, setting: string): void {
+  saveSetting(db, 'displayLanguage', setting)
+}
 
 export function getNotificationsEnabled(db: DB): boolean {
   const row = db.prepare("SELECT value FROM settings WHERE key='notifications'").get() as { value: string } | undefined

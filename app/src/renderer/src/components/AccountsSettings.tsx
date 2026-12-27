@@ -24,6 +24,7 @@ import { EffortSelect } from './EffortSelect'
 import { RulesMerge, RulesSettings, type RulesSettingsHandle } from './RulesSettings'
 import { OPEN_ON_LAUNCH_OPTIONS } from '../uiLogic'
 import { FontSettings } from '../settings/FontSettings'
+import { LanguageSettings } from '../settings/LanguageSettings'
 import { DisplaySettings } from '../settings/DisplaySettings'
 import { useWindowState } from '../useScreenMode'
 import { ScheduleSettingsFields } from '../schedule/ScheduleSettingsFields'
@@ -296,6 +297,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
             <select aria-label={t('settings:closeAction')} value={win.closeAction} onChange={e => win.setCloseAction(e.target.value as CloseAction)}>
               <option value="tray">{t('settings:keepInTray')}</option><option value="quit">{t('settings:quit')}</option>
             </select><p className="muted">{t('settings:closeHint')}</p></label>
+          <LanguageSettings onError={setError} />
           <DisplaySettings onError={setError} />
           <div className="field"><span>{t('settings:miniFolder')}</span>
             <p className="card-row"><span className="mono small-text" title={workspace ?? ''}>{workspace ?? t('settings:reading')}</span>

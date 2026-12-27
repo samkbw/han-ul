@@ -1,4 +1,5 @@
 import { initI18n, i18n, t } from '../../shared/i18n'
+import type { ActiveLanguage } from '../../shared/i18n/packTypes'
 // Each request has its own environment; SDK account configuration never touches the main process.
 // Runs as a worker thread (own env copy; no new process, so the main loop is never blocked) or, as a fallback, a forked process.
 import { parentPort, workerData } from 'node:worker_threads'
@@ -8,12 +9,12 @@ import { withCompactHistory } from '../transcript/compactHistory'
 import { forkPoint } from './fork'
 import { localSdk } from '../sdk/location'
 
-export type Request = { language?: string; action: 'list' | 'info' | 'read' | 'tag' | 'archive' | 'unarchive' | 'rename' | 'fork'; cwd: string; sessionId?: string; tag?: string; title?: string; messageId?: string; sdkUrl?: string }
+export type Request = { language?: ActiveLanguage; action: 'list' | 'info' | 'read' | 'tag' | 'archive' | 'unarchive' | 'rename' | 'fork'; cwd: string; sessionId?: string; tag?: string; title?: string; messageId?: string; sdkUrl?: string }
 export async function handle(request: Request, reply: (message: { data?: unknown; error?: string; code?: string }) => void,
   load: () => Promise<typeof import('@anthropic-ai/claude-agent-sdk')> = () => import(/* @vite-ignore */ request.sdkUrl ?? localSdk())): Promise<void> {
   try {
     const sdk = await load()
-    if (!i18n.isInitialized) await initI18n(request.language ?? 'ko')
+    if (!i18n.isInitialized) await initI18n(request.language?.code ?? 'ko', request.language?.packs)
     const need = (name: string) => { if (typeof (sdk as any)[name] !== 'function') throw Object.assign(new Error(name === 'listSessions' ? t('ai:listUnsupported') : t('ai:unsupportedMethod', { name: name })), { code: 'UNSUPPORTED_METHOD' }) }
     let data: unknown
     if (request.action === 'list') {

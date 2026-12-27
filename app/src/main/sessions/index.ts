@@ -1,4 +1,4 @@
-import { i18n, t } from '../../shared/i18n'
+import { activeLanguage, t } from '../../shared/i18n'
 import { fork } from 'node:child_process'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -38,7 +38,7 @@ async function claudeCall(account: Account, request: ClaudeRequest): Promise<any
   request = { ...request, sdkUrl: await ensureSdk() }
   const script = path.join(__dirname, 'session-reader.js')
   const env = { ...process.env, CLAUDE_CONFIG_DIR: account.home }
-  request = { ...request, language: i18n.language }
+  request = { ...request, language: activeLanguage() }
   return claudeInThread(script, env, request).catch(error => {
     if (!(error instanceof ThreadUnavailable)) throw error
     log.warn('sessions', `reader thread unavailable, using process: ${String(error.cause)}`)

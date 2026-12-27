@@ -1,12 +1,5 @@
 import { t } from './i18n'
-export const UPDATE_STATE_CHANNEL = 'update.state'
-export const UPDATE_STATE_EVENT = 'update.changed'
-export const UPDATE_CHECK_CHANNEL = 'update.check'
-export const UPDATE_DEFER_CHANNEL = 'update.defer'
-export const UPDATE_RELEASE_CHANNEL = 'update.release'
-export const UPDATE_RESTART_CHANNEL = 'update.restart'
-export const UPDATE_CLOSE_CHANNEL = 'update.close'
-export const UPDATE_SETTINGS_CHANNEL = 'update.settings'
+export { UPDATE_STATE_CHANNEL, UPDATE_STATE_EVENT, UPDATE_CHECK_CHANNEL, UPDATE_DEFER_CHANNEL, UPDATE_RELEASE_CHANNEL, UPDATE_RESTART_CHANNEL, UPDATE_CLOSE_CHANNEL, UPDATE_SETTINGS_CHANNEL } from './channels'
 export const UPDATE_MODES = ['default', 'start', 'manual', 'none'] as const
 export interface UpdateSettings {
   mode: typeof UPDATE_MODES[number]
@@ -36,7 +29,7 @@ export function releaseNotesFor(text: string, language: string): string {
     if (title) current = sections[title] = []
     else current?.push(line)
   }
-  const picked = language.toLowerCase().startsWith('ko') ? sections['한국어'] : sections.English
+  const picked = /^ko(?:-|$)/i.test(language) ? sections['한국어'] : sections.English
   return picked?.join('\n').trim() || text
 }
 

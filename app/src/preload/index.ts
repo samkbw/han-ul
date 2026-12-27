@@ -1,15 +1,21 @@
+import {
+  DISPLAY_LANGUAGE_CHANNEL, BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, CHAT_TABS_EVENT, OPEN_SCHEDULE_NOTICE_EVENT,
+  SCHEDULE_EVENT, FAVORITES_EVENT, MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT,
+  UPDATE_SETTINGS_CHANNEL, UPDATE_STATE_EVENT, UPDATE_STATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_RESTART_CHANNEL,
+  UPDATE_DEFER_CHANNEL, UPDATE_RELEASE_CHANNEL, UPDATE_CLOSE_CHANNEL, TERMINAL_EVENT, GIT_CLONE_EVENT,
+  FS_CHANGED_EVENT, GIT_CHANGED_EVENT, CHAT_EVENT, PERMISSION_EVENT, TAB_PERMISSION_EVENT, CONFIRM_EVENT,
+  OPEN_CONVERSATION_EVENT, WINDOW_FRAME_EVENT, WINDOW_STATE_EVENT, SETTINGS_CHANGED_EVENT, OPEN_PATHS_EVENT,
+  WINDOW_ASSIGNMENT_CHANNEL, WINDOW_RENDERED_CHANNEL
+} from '../shared/channels'
 import { CODEX_PLUGINS_CHANGED } from '../shared/codexPlugins'
 import { CLAUDE_MODS_CHANGED } from '../shared/claudePlugins'
-import { DISPLAY_LANGUAGE_CHANNEL, BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, type SubagentTranscriptEvent } from '../shared/ipc-types'
-import { CHAT_TABS_EVENT } from '../shared/chatTabs'
-import { OPEN_SCHEDULE_NOTICE_EVENT, SCHEDULE_EVENT } from '../shared/schedule'
-import { FAVORITES_EVENT } from '../shared/favorites'
-import { MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT } from '../shared/messenger'
+import type { SubagentTranscriptEvent } from '../shared/ipc-types'
+import type { ActiveLanguage } from '../shared/i18n/packTypes'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { fontCssVars, type FontSettings } from '../shared/fonts'
 import { shouldReduceMotion, type DisplayPrefs, type ReduceMotion } from '../shared/display'
-import { UPDATE_SETTINGS_CHANNEL, UPDATE_STATE_EVENT, UPDATE_STATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_RESTART_CHANNEL, UPDATE_DEFER_CHANNEL, UPDATE_RELEASE_CHANNEL, UPDATE_CLOSE_CHANNEL, type UpdateState } from '../shared/update'
-import { TERMINAL_EVENT, GIT_CLONE_EVENT, FS_CHANGED_EVENT, GIT_CHANGED_EVENT, CHAT_EVENT, PERMISSION_EVENT, TAB_PERMISSION_EVENT, CONFIRM_EVENT, OPEN_CONVERSATION_EVENT, WINDOW_FRAME_EVENT, WINDOW_STATE_EVENT, SETTINGS_CHANGED_EVENT, OPEN_PATHS_EVENT, WINDOW_ASSIGNMENT_CHANNEL, WINDOW_RENDERED_CHANNEL, type SettingsChange, type WindowState, type Api, type ConfirmPopup, type OpenConversationEvent, type FsChangeEvent, type GitChangeEvent, type IpcResult, type TabPermissionState } from '../shared/ipc-types'
+import type { UpdateState } from '../shared/update'
+import type { SettingsChange, WindowState, Api, ConfirmPopup, OpenConversationEvent, FsChangeEvent, GitChangeEvent, IpcResult, TabPermissionState } from '../shared/ipc-types'
 
 let pendingScheduleNotice: string | undefined
 let openScheduleNotice: ((key: string) => void) | undefined
@@ -31,7 +37,7 @@ ipcRenderer.on(OPEN_CONVERSATION_EVENT, (_event, conversation: OpenConversationE
 })
 
 const api: Api = {
-  displayLanguage: (): Promise<string> => ipcRenderer.invoke(DISPLAY_LANGUAGE_CHANNEL),
+  displayLanguage: (): Promise<ActiveLanguage> => ipcRenderer.invoke(DISPLAY_LANGUAGE_CHANNEL),
   windowAssignment: () => ipcRenderer.invoke(WINDOW_ASSIGNMENT_CHANNEL),
   windowRendered: () => ipcRenderer.invoke(WINDOW_RENDERED_CHANNEL),
   updateSettings: patch => ipcRenderer.invoke(UPDATE_SETTINGS_CHANNEL, patch),

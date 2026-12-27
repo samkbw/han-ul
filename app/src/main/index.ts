@@ -2,7 +2,7 @@
 import { t } from '../shared/i18n'
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell, screen, dialog, powerMonitor } from 'electron'
 import { join } from 'node:path'
-import { WindowRoles, FRAME_OPTIONS, launchRole, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
+import { WindowRoles, FRAME_OPTIONS, launchRole, restartArgs, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
 import { registerIpc, registerLanguageIpc } from './ipc'
 import { initAppLanguage, initStartupLanguage } from './i18n'
 import { readStage, launchReplacement } from './updateWindows/staged'
@@ -495,6 +495,12 @@ app.whenReady().then(async () => {
     openMain: () => openFromHeader('main'),
     openMini: () => openFromHeader('mini'),
     openSettings: openSettingsWindow,
+    restart: () => {
+      if (exiting) { log.info('app', 'restart ignored: already quitting'); return }
+      log.info('app', 'restart requested')
+      app.relaunch({ args: restartArgs(process.argv, app.isPackaged) })
+      app.quit()
+    },
     openScheduleDetail,
     settingsTeamTarget: () => settingsTeamTarget,
     settingsWindow: () => settingsWindow,
