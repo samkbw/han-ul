@@ -12,6 +12,116 @@ import { readSetting } from '../src/main/store/settings'
 import { readWorkerRules, saveWorkerRules } from '../src/main/orchestra/workerRules'
 import { Accounts } from '../src/main/accounts'
 import type { Adapter, Provider } from '../src/main/adapters/types'
+import { fixture, waitFor } from './fakes'
+import { Orchestra } from '../src/main/orchestra'
+
+test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 공식 세션별로 기억한다', async () => {
+  const f = fixture()
+  let service = f.createService()
+  let percent = 90
+  f.adapters.claude.readUsage = async () => usage(10)
+  f.adapters.codex.readUsage = async () => usage(percent)
+  try {
+    const chat = service.create(f.project.id, 'lead', 'claude')
+    const send = async (id: string, text: string) => {
+      service.send(id, text)
+      await waitFor(() => f.adapters.claude.sessions.at(-1)?.sent.at(-1) === text)
+      const session = f.adapters.claude.sessions.at(-1)!
+      session.emit({ t: 'done', text: 'ok' })
+      await waitFor(() => !service.snapshot(id).active)
+      return (session.sendOpts.at(-1) as { note?: string } | undefined)?.note
+    }
+    const restart = async () => {
+      await service.close()
+      service = f.createService()
+      await service.list(f.project.id)
+    }
+    assert.equal(await send(chat.id, 'first'), undefined)
+    const id = service.currentId(chat.id)
+    percent = 10
+    await restart()
+    await service.orchestra.teamMode(id)
+    assert.equal(await send(id, '/status'), undefined)
+    assert.match(await send(id, 'team') ?? '', /back on/)
+    assert.equal(service.snapshot(id).messages.filter(m => m.text.includes('팀 모드로 돌아왔습니다')).length, 1)
+    assert.equal(await send(id, 'same'), undefined)
+    await restart()
+    assert.equal(await send(id, 'still team'), undefined)
+    percent = 90
+    await restart()
+    assert.match(await send(id, 'solo') ?? '', /Switched to solo use/)
+    assert.equal(service.snapshot(id).messages.filter(m => m.text.includes('단독 사용으로 바꿨습니다')).length, 1)
+    percent = 10
+    await restart()
+    assert.match(await send(id, 'team again') ?? '', /back on/)
+    assert.equal(await send(id, 'last'), undefined)
+  } finally { await f.cleanup() }
+})
+
+test('기존 대화의 모드가 없으면 CLI에서 한 번만 안내하고 다른 계정과 섞지 않는다', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    f.adapters.claude.readUsage = f.adapters.codex.readUsage = async () => usage(10)
+    service.accountForLead('claude')
+    f.adapters.claude.records.set('old', [{ type: 'user', uuid: 'first', timestamp: new Date().toISOString(), message: { content: 'first' } }])
+    await service.list(f.project.id)
+    const cli = await service.enterCli('old')
+    const hook = (prompt = 'hello') => service.orchestra.bridge.hookExtra({ hook_event_name: 'UserPromptSubmit', session_id: 'old', prompt })
+    assert.equal(await hook('/status'), undefined)
+    assert.match(JSON.stringify(await hook()), /remains active/)
+    assert.equal(await hook(), undefined)
+    assert.ok(!service.snapshot('old').messages.some(m => m.text.includes('팀 모드로 돌아왔습니다')))
+    const account = new Accounts(f.db, f.dir, f.adapters)
+    const other = new Orchestra(f.db, f.dir, f.adapters, account, f.permissions, () => {}, () => {}, async () => {})
+    try {
+      const leadId = (await account.add('claude', '다른 계정')).id
+      assert.notEqual(leadId, cli.account.id)
+      other.lookup = () => ({ leadId, cwd: f.cwd, projectId: f.project.id })
+      await other.launchMode('old', leadId, false, { provider: 'claude', sessionId: 'old' })
+      assert.match(await other.leadNote('old') ?? '', /remains active/)
+    } finally { await other.close() }
+  } finally { await f.cleanup() }
+})
+
+test('다른 기본 계정이 로그아웃 상태인 기존 단독 대화는 안내를 붙이지 않는다', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    service.accountForLead('claude')
+    f.adapters.codex.loginStatus = async () => 'logged_out'
+    f.adapters.claude.records.set('old', [{ type: 'user', uuid: 'first', timestamp: new Date().toISOString(), message: { content: 'first' } }])
+    await service.list(f.project.id)
+    await service.enterCli('old')
+    assert.equal(await service.orchestra.cliNote('old'), undefined)
+  } finally { await f.cleanup() }
+})
+
+test('Codex 복귀는 새 지시를 적용하고 화면에만 전환을 알린다', async () => {
+  const f = fixture()
+  let service = f.createService()
+  try {
+    f.adapters.codex.readUsage = async () => usage(10)
+    f.adapters.claude.readUsage = async () => usage(90)
+    const chat = service.create(f.project.id, 'lead', 'codex')
+    service.send(chat.id, 'first')
+    await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+    f.adapters.codex.sessions[0].emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(chat.id).active)
+    const id = service.currentId(chat.id)
+    await service.close()
+    f.adapters.claude.readUsage = async () => usage(10)
+    service = f.createService()
+    await service.list(f.project.id)
+    service.send(id, 'resume')
+    await waitFor(() => !!f.adapters.codex.sessions[1]?.sent.length)
+    assert.match(f.adapters.codex.opens[1].instructions!, /Your role is LEAD/)
+    assert.equal((f.adapters.codex.sessions[1].sendOpts[0] as { note?: string })?.note, undefined)
+    assert.equal(service.snapshot(id).messages.filter(m => m.text.includes('팀 모드로 돌아왔습니다')).length, 1)
+    f.adapters.codex.sessions[1].emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(id).active)
+  } finally { await f.cleanup() }
+})
 
 const usage = (percent: number, weekly = 10) => ({ windows: [{ label: 'primary', minutes: 300, percent }, { label: 'secondary', minutes: 10080, percent: weekly }], checkedAt: Date.now() })
 const acc = (id: string, name: string, extra: Partial<TeamAccount> & { excluded?: boolean } = {}): TeamAccount =>
@@ -111,7 +221,6 @@ test('팀원 제외를 저장하면 사용량을 기다리던 배정 판단에�
 
 // ---- 도구 목록 고정: 연결기 · 부를 때 한울이 판단 ----
 import { spawn } from 'node:child_process'
-import { Orchestra } from '../src/main/orchestra'
 
 const CONNECTOR = path.resolve(__dirname, '../resources/hanul-mcp.cjs')
 function connector(discovery: string, key: string) {

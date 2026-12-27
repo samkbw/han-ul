@@ -32,7 +32,11 @@ test('팀 계속 쓰기 안내는 설정된 기준을 표시하고 일반 대화
   assert.doesNotMatch(modeSwitchNote(dir, false), /팀 계속 쓰기를 허가/)
   assertKeepInstruction(leadInstructions(dir, false, true), 87)
   assertKeepInstruction(leadInstructions(dir, true, true), 87)
-  assert.match(modeSwitchNote(dir, false, true), /replaces any earlier solo-use instructions/)
+  for (const solo of [false, true]) {
+    for (const keep of [false, true]) {
+      assert.match(modeSwitchNote(dir, solo, keep), /replaces only previous team and solo mode instructions, leaving all other instructions unchanged/)
+    }
+  }
   assert.equal(readFileSync(file, 'utf8'), original)
 })
 
@@ -96,6 +100,6 @@ test('MCP의 keep_team 응답과 이후 모드 안내는 저장된 대화별 허
 
   workerUsage = 90
   const restored = await orchestra.cliNote('kept')
-  assert.match(restored ?? '', /replaces any earlier solo-use instructions/)
+  assert.match(restored ?? '', /replaces only previous team and solo mode instructions/)
   assertKeepInstruction(restored ?? '')
 })

@@ -16,6 +16,8 @@ test('switching Claude → Codex → Claude starts a new Claude session and hand
   try {
     const service = f.createService()
     const { claude, codex } = f.adapters
+    claude.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 10 }] })
+    codex.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 90 }] })
     const chat = service.create(f.project.id, 'lead', 'claude')
     service.send(chat.id, 'first Claude turn')
     await waitFor(() => !!claude.sessions[0]?.sent.length)
@@ -25,9 +27,13 @@ test('switching Claude → Codex → Claude starts a new Claude session and hand
 
     await service.switchLead(original.sessionId, 'codex', 'default', undefined, true)
     const middle = codex.sessions[0]
+    assert.match(codex.opens[0].instructions!, /Your role is LEAD/)
+    assert.equal(await service.orchestra.leadNote(middle.sessionId), undefined)
     await service.switchLead(middle.sessionId, 'claude', 'default', undefined, true)
 
     const next = claude.sessions[1]
+    assert.match(claude.opens[1].instructions!, /by yourself/)
+    assert.equal(await service.orchestra.leadNote(next.sessionId), undefined)
     assert.notEqual(next.sessionId, original.sessionId)
     assert.equal(claude.opens[1].resumeId, undefined)
     assert.equal(service.currentId(chat.id), next.sessionId)

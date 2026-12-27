@@ -176,6 +176,7 @@ export class Conversations {
     // CLI 화면(Claude)이 열려 있는 동안 단독/오케스트라 전환을 공식 UserPromptSubmit http 훅의 추가 문맥으로 알린다(Codex CLI 훅은 비동기라 답을 쓰지 않는다)
     this.orchestra.bridge.hookExtra = async body => {
       if (body?.hook_event_name !== 'UserPromptSubmit' || typeof body.session_id !== 'string') return undefined
+      if (typeof body.prompt === 'string' && body.prompt.trimStart().startsWith('/')) return undefined
       const id = this.cliConversation(body.session_id)
       if (!id) return undefined
       const note = await this.orchestra.cliNote(id).catch(e => { log.warn('conversation', `cli note ${id}: ${errMsg(e)}`); return undefined })
@@ -195,7 +196,7 @@ export class Conversations {
     this.orchestra.workerImages = (id, prompt) => [...this.runningFor(id)?.workerImageAttachments?.values() ?? []]
       .filter(image => prompt.includes(JSON.stringify(image.path)) || prompt.includes(image.path))
     this.orchestra.resolve = id => this.aliases.resolve(id)
-    this.orchestra.lookup = id => { const ref = this.refs.get(id); return ref ? { cwd: ref.cwd, leadId: ref.account.id, projectId: ref.projectId } : undefined }
+    this.orchestra.lookup = id => { const ref = this.refs.get(id); return ref ? { cwd: ref.cwd, leadId: ref.account.id, projectId: ref.projectId, sessionId: ref.sessionId } : undefined }
     this.orchestra.delivered = (id, message) => this.markDelivered(id, message)
     this.orchestra.onDispatch = (id, title, taskId) => {
       this.addNotice(id, null, `팀에 맡김 · ${title}`, 'task-dispatch', false, { kind: 'task_dispatch', taskId, taskTitle: title })
@@ -1505,7 +1506,7 @@ export class Conversations {
         if (handoff) cli.fallback = { sessionId: lead.providerSessionId, instructions: handoff }
       }
       const global = launchRules(this.db, lead.account)
-      const solo = await this.orchestra.launchMode(id, lead.account.id)
+      const solo = await this.orchestra.launchMode(id, lead.account.id, false, resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined)
       const instructionsFile = writeInstructions(this.userData, this.currentId(id), [leadInstructions(this.userData, solo, this.orchestra.keepsTeam(id)), solo ? '' : CLI_INSTRUCTIONS, global, handoff].filter(Boolean).join('\n\n'))
       return { account: lead.account, cwd: lead.cwd, route, resumeId, instructionsFile, handoff, server: await this.orchestra.leadServer(route, true) }
     } catch (e) { this.leaveCli(route); throw e }
@@ -1547,6 +1548,7 @@ export class Conversations {
       cli.opening = opening
       this.notify(source.id, { t: 'refresh' }, ++state.version)
       await opening
+      await this.orchestra.launchMode(target.id, target.account.id, false, { provider: target.account.provider, sessionId })
       this.notify(target.id, { t: 'refresh' }, ++running.version)
       return this.toConversation(target)
     }
@@ -1554,6 +1556,7 @@ export class Conversations {
       const fallback = cli.fallback
       if (fallback) saveHandoffInstructions(this.userData, source.account, sessionId, fallback.instructions)
       this.followSession(cli.route, source.account, sessionId)
+      this.orchestra.saveLaunchMode(sessionId, source.account.id, sessionId)
       if (fallback) {
         handoffInputStarted(this.userData, source.account, fallback.sessionId)
         cli.fallback = undefined
@@ -1628,12 +1631,15 @@ export class Conversations {
   private async openLead(lead: { account: Account; cwd: string; model: string; effort?: string; title?: string }, rowId: string, resumeId?: string, conversationId?: string, separate = false, handoff?: string): Promise<Session> {
     const global = launchRules(this.db, lead.account)
     // 단독이면 팀 안내·일 맡기기 안내 없이 연다(대화 없는 미리 띄우기는 예전처럼)
-    const solo = conversationId ? await this.orchestra.launchMode(conversationId, lead.account.id, separate) : false
+    const resume = resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined
+    const solo = conversationId ? await this.orchestra.launchMode(conversationId, lead.account.id, separate, resume) : false
     const workerImageInstruction = solo ? '' : 'When delegating work that needs a user-attached image to a Codex teammate, include its full path from [HANUL:attachments] in the task prompt.'
     const instructions = [leadInstructions(this.userData, solo, conversationId ? this.orchestra.keepsTeam(conversationId) : false), workerImageInstruction, global, handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
     const instructionsFile = writeInstructions(this.userData, rowId, instructions)
     const session = await this.adapters[lead.account.provider].open({ acc: lead.account, cwd: lead.cwd, role: 'lead',
       conversationId, resumeId, title: lead.title, instructions, instructionsFile, mcpServers: conversationId ? [await this.orchestra.leadServer(conversationId, separate)] : [] })
+    if (conversationId && !separate && (!resumeId || lead.account.provider === 'codex'))
+      this.orchestra.saveLaunchMode(this.currentId(conversationId), lead.account.id, session.sessionId)
     session.onPendingChange?.(() => {
       if (!conversationId || this.runningFor(conversationId)?.session !== session || this.stopping) return
       this.notify(conversationId, { t: 'pendingInput' }, ++this.state(conversationId).version)
@@ -1808,13 +1814,13 @@ export class Conversations {
           return state.unsolicitedReady ? state.unsolicitedReady.then(ask) : ask()
         })
         if (state.cancelled || this.stopping) return
-        const note = unsolicited ? '' : await this.orchestra.leadNote(id)
-        if (state.cancelled || this.stopping) return
         const delivery = imageDelivery(text, images, images.length ? await this.adapters[info.account.provider].supportsImages?.(info.account, info.model) ?? true : true)
         if (delivery.notice) { this.addNotice(id, null, delivery.notice, 'worker-delivery'); this.notify(id, { t: 'refresh' }, ++state.version) }
         text = delivery.text
         // '/' commands must remain at the start of the message.
-        const turnNote = !text.trimStart().startsWith('/') ? note : undefined
+        let confirmMode: (() => void) | undefined
+        const turnNote = !unsolicited && !state.unsolicitedStream && !text.trimStart().startsWith('/')
+          ? await this.orchestra.leadNote(id, confirm => { confirmMode = confirm }) : undefined
         const session = state.session
         const startedAt = state.startedAt
         if (state.cancelled || this.stopping || this.deleting.has(id)) return
@@ -1860,6 +1866,11 @@ export class Conversations {
           turnTiming.getStore()?.mark('first-event')
           if (event.t === 'text') turnTiming.getStore()?.mark('first-text')
           persistSession()
+          if (confirmMode && !incoming && (event.t === 'user' && (event.id === userMessageId || event.clientId === userMessageId) ||
+            event.t === 'text' || event.t === 'reply' || event.t === 'tool' || event.t === 'done' && !state.cancelled)) {
+            confirmMode()
+            confirmMode = undefined
+          }
           if (event.t === 'notice' && event.kind === 'thread/fork' && event.detail) {
             const thread = JSON.parse(event.detail)
             const original = this.refs.get(id)!
@@ -2200,6 +2211,7 @@ export class Conversations {
       providerSessionId = session.sessionId
       if (!providerSessionId) throw new Error('새 리드 세션 번호를 받지 못했습니다.')
       if (state.cancelled || this.stopping) throw new Error('리드 변경을 멈췄습니다.')
+      this.orchestra.saveLaunchMode(id, to.account.id, providerSessionId)
       this.permissions.denySession(session.sessionId)
       saveHandoffInstructions(this.userData, to.account, providerSessionId, instructions)
       const fromId = this.currentId(id)

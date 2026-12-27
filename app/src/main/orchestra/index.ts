@@ -9,6 +9,7 @@ import type { Account, Adapter, McpServerConfig, PermissionRequest, Provider, Se
 import { usageKnown } from '../../shared/usageWindows'
 import { withCodexAgentStates } from '../adapters/types'
 import type { Accounts } from '../accounts'
+import { isDefaultHome } from '../accounts/loginInfo'
 import { Bridge } from '../bridge'
 import { DISCOVERY_FILE } from '../bridge/connector'
 import { WORKER_INSTRUCTIONS, keepTeamInstruction, modeSwitchNote, writeInstructions } from '../conversation/instructions'
@@ -32,6 +33,7 @@ import { rekeyWorkerTabs, workerTabs } from '../store/workerTabs'
 export type Task = { id: string; conversation_id: string; worker_account_id: string | null; session_id: string | null; title: string; files: string; status: 'running' | 'question' | 'done' | 'error' | 'cancelled' | 'stopped'; started_at: number; ended_at: number | null }
 export type TaskInput = { title: string; prompt: string; files: string[]; worker?: string; model?: string; effort?: string }
 type ConfirmedTeamUsage = { accountId: string; usage: Usage | null; keepVersion?: number }
+type AnnouncedMode = { solo: boolean; keep: boolean; unknown?: boolean }
 type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
 export type TaskMessage = { task: Task; accountId: string | null; kind: 'task_result' | 'task_question'; text: string; files?: ResultFile[]; undeclaredFiles?: string[] }
 
@@ -88,7 +90,7 @@ export class Orchestra {
     for (const id of ids) this.notice(id, '앱이 종료되어 진행 중이던 작업을 멈췄습니다. 자동으로 다시 실행하지 않습니다.')
   }
   /** 열린 대화의 폴더·리드 계정·프로젝트(Conversations가 알려 준다). 대화 번호 = 리드 세션 id */
-  lookup: (id: string) => { cwd: string; leadId: string; projectId: string } | undefined = () => undefined
+  lookup: (id: string) => { cwd: string; leadId: string; projectId: string; sessionId?: string | null } | undefined = () => undefined
   private context(id: string) {
     id = this.resolve(id)
     const open = this.lookup(id)
@@ -137,7 +139,28 @@ export class Orchestra {
     return this.keepsTeam(id) ? this.keepVersions.get(id) ?? 0 : undefined
   }
   /** 리드 세션이 알고 있는 모드(시작 지시문 또는 마지막 전환 안내) */
-  private announced = new Map<string, { solo: boolean; keep: boolean }>()
+  private announced = new Map<string, AnnouncedMode>()
+  private modeKey(leadId: string, sessionId: string): string {
+    return `orchestra.announced.${JSON.stringify([leadId, sessionId])}`
+  }
+  private savedMode(leadId: string, sessionId: string): AnnouncedMode | undefined {
+    const saved = readSetting(this.db, this.modeKey(leadId, sessionId))
+    return saved ? JSON.parse(saved) : undefined
+  }
+  private saveMode(leadId: string, sessionId: string, { solo, keep }: AnnouncedMode): void {
+    saveSetting(this.db, this.modeKey(leadId, sessionId), JSON.stringify({ solo, keep }))
+    log.info('orchestra', `lead instructions ${sessionId} lead=${leadId} solo=${solo} keep=${keep}`)
+  }
+  /** 새 지시가 적용된 세션은 공식 번호를 받은 뒤 기록한다. */
+  saveLaunchMode(id: string, leadId: string, sessionId: string): void {
+    const mode = this.announced.get(id)
+    if (mode && sessionId) this.saveMode(leadId, sessionId, mode)
+  }
+  private announce(id: string, leadId: string, mode: AnnouncedMode): void {
+    id = this.resolve(id)
+    this.announced.set(id, mode)
+    this.saveMode(leadId, this.lookup(id)?.sessionId ?? id, mode)
+  }
   /** CLI 화면(Claude)의 UserPromptSubmit 훅 추가 문맥: 채팅의 다음 메시지 알림과 같은 내용. 훅 제한(5초) 안에 못 끝내면 다음 입력에 다시 */
   async cliNote(id: string, timeoutMs = 3500): Promise<string | undefined> {
     id = this.resolve(id)
@@ -228,7 +251,9 @@ export class Orchestra {
       return !row.usage && known && useCached ? { ...row, usage: known } : row
     })
     const mode = teamMode(accounts, lead, keep, teammateStopPercent)
-    const before = this.modes.get(id)
+    // 팀 화면이 세션보다 먼저 열려도 복귀 알림은 같은 기준으로 판단한다.
+    const sessionId = this.lookup(id)?.sessionId
+    const before = this.modes.get(id) ?? (sessionId && !separate ? this.savedMode(lead, sessionId)?.solo : undefined)
     this.modes.set(id, mode.solo)
     if (before !== mode.solo) log.info('orchestra', `team mode ${id} lead=${lead} ${mode.solo ? 'solo' : 'orchestra'} keep=${mode.keep}${mode.reasons.length ? ` reasons=${mode.reasons.join(', ')}` : ''}`)
     if (before !== undefined && before !== mode.solo) {
@@ -250,15 +275,24 @@ export class Orchestra {
     if (!separate) this.onTeamModeChanged(id, mode)
     return mode
   }
-  /** 리드 세션을 열 때: 지금 모드로 지시문을 고르고 세션이 아는 모드로 기억한다(사용량 조회를 오래 기다리지 않는다) */
-  async launchMode(id: string, leadId: string, separate = false): Promise<boolean> {
+  /** 복귀 시 화면은 직전 모드와 비교하고, Claude는 이전 지시를 유지한다. */
+  async launchMode(id: string, leadId: string, separate = false, resume?: { provider: Provider; sessionId: string }): Promise<boolean> {
     // 계정 목록을 못 읽으면 사용량을 못 읽은 것과 같이 '모름'으로 보고 단독으로 시작한다.
     const accounts = await this.teamAccounts(leadId).catch(e => {
       log.warn('orchestra', `lead startup team mode ${id}: account list unavailable (${e instanceof Error ? e.message : String(e)}), treated as unknown`)
       return [] as TeamAccount[]
     })
+    if (!separate) id = this.resolve(id)
+    const previous = resume && this.savedMode(leadId, resume.sessionId)
+    if (previous && !this.modes.has(id)) this.modes.set(id, previous.solo)
     const mode = this.updateTeamMode(id, leadId, accounts, { separate })
-    this.announced.set(separate ? id : this.resolve(id), { solo: mode.solo, keep: mode.keep })
+    const current = { solo: mode.solo, keep: mode.keep }
+    if (resume?.provider === 'claude') {
+      // 팀원이 없는 기존 단독 대화는 별도 안내가 필요 없다.
+      const hasTeammate = accounts.some(row => row.account.id !== leadId && (row.login === 'ok' || !isDefaultHome(row.account)))
+      this.announced.set(id, previous ?? (hasTeammate ? { ...current, unknown: true } : current))
+      if (!previous && !hasTeammate) this.saveMode(leadId, resume.sessionId, current)
+    } else this.announced.set(id, current)
     return mode.solo
   }
   /** 사용자가 말로 요청한 팀원 제외(팀원 창 스위치와 같은 값). 잘못된 계정이 있으면 하나도 바꾸지 않는다 */
@@ -299,9 +333,9 @@ export class Orchestra {
   }
   private async keepTeam(id: string): Promise<string> {
     const mode = await this.setKeepTeam(id, true)
+    this.announce(id, this.context(id).leadId, { solo: mode.solo, keep: mode.keep })
     if (!mode.keep) return modeSwitchNote(this.userData, mode.solo, false, false)
     if (mode.solo) return `맡을 수 있는 팀원이 없습니다(${mode.reasons.join(', ')}). 지금은 혼자 처리하세요. ${keepTeamInstruction(mode.teammateStopPercent)}`
-    this.announced.set(this.resolve(id), { solo: false, keep: mode.keep })
     return modeSwitchNote(this.userData, false, mode.keep)
   }
   /** 새로 맡길 후보에만 팀원 배정 중단 기준을 적용한다. */
@@ -316,20 +350,22 @@ export class Orchestra {
   private candidatesWithUsage(accounts: TeamAccount[]): Candidate[] {
     return accounts.flatMap(({ account, usage }) => usageKnown(usage) ? [{ account, usage }] : [])
   }
-  async leadNote(id: string): Promise<string | undefined> {
+  async leadNote(id: string, onDelivery?: (confirm: () => void) => void): Promise<string | undefined> {
     id = this.resolve(id)
     const { leadId } = this.context(id)
     const keepVersion = this.keepReadVersion(id)
     const accounts = await this.teamAccounts(leadId, { fresh: keepVersion !== undefined }).catch(e => { log.warn('orchestra', `team mode ${id}: ${String(e)}`); return undefined })
-    if (accounts) return this.noteForTeam(this.resolve(id), leadId, accounts, keepVersion)
+    if (accounts) return this.noteForTeam(this.resolve(id), leadId, accounts, keepVersion, onDelivery)
   }
-  private noteForTeam(id: string, leadId: string, accounts: TeamAccount[], keepVersion?: number): string | undefined {
+  private noteForTeam(id: string, leadId: string, accounts: TeamAccount[], keepVersion?: number, onDelivery?: (confirm: () => void) => void): string | undefined {
     const mode = this.updateTeamMode(id, leadId, accounts, { keepVersion })
     let switched: string | undefined
-    const announced = this.announced.get(id) ?? { solo: false, keep: false }
-    if (announced.solo !== mode.solo || announced.keep !== mode.keep) {
-      this.announced.set(id, { solo: mode.solo, keep: mode.keep })
-      switched = modeSwitchNote(this.userData, mode.solo, mode.keep, announced.solo !== mode.solo)
+    const announced: AnnouncedMode = this.announced.get(id) ?? { solo: false, keep: false }
+    if (announced.unknown || announced.solo !== mode.solo || announced.keep !== mode.keep) {
+      switched = modeSwitchNote(this.userData, mode.solo, mode.keep, !announced.unknown && announced.solo !== mode.solo)
+      const confirm = () => this.announce(id, leadId, { solo: mode.solo, keep: mode.keep })
+      if (onDelivery) onDelivery(confirm)
+      else confirm()
     }
     const known = this.accounts.cachedUsage()
     if (known.length && known.every(candidate => headroom(candidate.usage) < 0)) this.notice(id, '모든 계정이 사용 한도에 가깝습니다.')

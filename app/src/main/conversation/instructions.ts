@@ -53,12 +53,12 @@ ${workerRulesSection(userData, keep)}`
 }
 /** 실행 중 세션의 전환 안내(다음 사용자 메시지에 붙는 한울 알림). 세션을 다시 열지 않는다 */
 export function modeSwitchNote(userData: string, solo: boolean, keep = false, changedMode = true): string {
+  const replacement = 'This latest notice replaces only previous team and solo mode instructions, leaving all other instructions unchanged.'
   if (solo) {
     const exception = keep ? `\n${keepTeamInstruction(readWorkerRules(userData).teammateStopPercent)}` : '\n이 대화에는 팀원 배정 기준을 적용합니다.'
-    return `[Han-ul] ${changedMode ? 'Switched to solo use.' : 'Still in solo use.'} ${SOLO_INSTRUCTIONS} This replaces the earlier team instructions until Han-ul says otherwise.${exception}`
+    return `[Han-ul] ${changedMode ? 'Switched to solo use.' : 'Still in solo use.'} ${SOLO_INSTRUCTIONS} ${replacement}${exception}`
   }
-  const restored = keep ? 'This replaces any earlier solo-use instructions. ' : ''
-  return `[Han-ul] ${changedMode ? 'Teammates are available again; the Han-ul team (orchestra) is back on.' : 'The Han-ul team (orchestra) remains active.'} ${restored}${TEAM_INSTRUCTIONS}
+  return `[Han-ul] ${changedMode ? 'Teammates are available again; the Han-ul team (orchestra) is back on.' : 'The Han-ul team (orchestra) remains active.'} ${replacement} ${TEAM_INSTRUCTIONS}
 ${workerRulesSection(userData, keep)}${keep ? '' : '\n이 대화에는 팀원 배정 기준을 적용합니다.'}`
 }
 
