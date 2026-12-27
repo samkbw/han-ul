@@ -19,6 +19,8 @@ extraResources:
     to: LICENSE
   - from: build/icon.ico
     to: icon.ico
+  - from: resources/tray
+    to: tray
   # 한울 도구 연결기: Codex·Claude가 한울 실행 파일(ELECTRON_RUN_AS_NODE)로 실행하므로 asar 밖에 둔다
   - from: resources/hanul-mcp.cjs
     to: hanul-mcp.cjs
