@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { CHAT_TABS_EVENT, sessionKey, type ChatSession, type ChatTab, type ChatTabAction, type ChatTabsState } from '../shared/chatTabs'
 import { combineWorkActivity, workActivityLabel, type Conversation, type WorkActivity } from '../shared/ipc-types'
@@ -125,7 +126,7 @@ export class ChatTabs<W extends RoutedWindow> {
         return this.commit(workspace, remaining, selected)
       }
       const { conversation, origin } = action
-      if (conversation && conversation.projectId !== projectId) throw new Error('대화의 프로젝트가 다릅니다.')
+      if (conversation && conversation.projectId !== projectId) throw new Error(t('main:wrongProject'))
       const target = tabs.find(tab => tab.id === (origin?.tabId ?? selectedTabId))
       if (!target || (origin && (target.conversation?.id ?? null) !== origin.conversationId)) return workspace.state
       const owner = conversation ? this.owner(conversation.id) : undefined

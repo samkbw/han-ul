@@ -8,8 +8,9 @@ import { CodexAdapter } from '../src/main/adapters/codex'
 import { noCodexFeatures } from '../src/main/adapters/codexFeatures'
 import { claudeCommands } from '../src/main/commands'
 import { Commands } from '../src/main/commands/service'
-import { codexSlash } from '../src/main/commands/codexSlash'
+import { codexClientCommands, codexSlash } from '../src/main/commands/codexSlash'
 import { fixture, waitFor } from './fakes'
+import { initI18n } from '../src/shared/i18n'
 import type { ActiveInputSession } from '../src/shared/ipc-types'
 
 class Child extends EventEmitter {
@@ -181,4 +182,14 @@ test('분기 결과는 새 대화로 등록하고 원본을 보존하며 MCP 결
     await waitFor(() => !service.snapshot(original.id).active)
     assert.ok(service.snapshot(original.id).messages.some(m => m.text === 'server: 활성 · 도구 1개'))
   } finally { await f.cleanup() }
+})
+
+test('한울이 붙인 Codex 명령 설명은 정해진 언어로 읽는다', async () => {
+  const read = () => structuredClone(codexClientCommands).map(item => [item.name, item.title, item.description, item.argumentHint])
+  assert.deepEqual(read(), [
+    ['review', '코드 검토', '서브에이전트로 변경 사항 검토', '[검토 지침]'], ['compact', '압축', '이 대화의 컨텍스트 압축', undefined],
+    ['mcp', 'MCP', 'MCP 서버 관리', undefined], ['fork', '대화 분기', '현재 작업 공간에서 이 대화 분기', undefined]
+  ])
+  await initI18n('en')
+  try { assert.ok(read().flat().every(text => !text || !/[가-힣]/.test(text))) } finally { await initI18n('ko') }
 })

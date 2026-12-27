@@ -6,7 +6,8 @@ import { validateWorkspace, saveWorkspace, readWorkspace } from '../src/main/sto
 import { openDb } from '../src/main/store/db'
 import type { WorkspaceState } from '../src/renderer/src/workspace/types'
 import { activeWorkspacePath, followDiffVisible, visibleEditorTab } from '../src/renderer/src/workspace/activeFile'
-import { FOLLOW_DIFF_KEY } from '../src/renderer/src/follow/changes'
+import { FOLLOW_DIFF_KEY, pinnedFollowDiffKey } from '../src/renderer/src/follow/changes'
+import { tabTooltip } from '../src/renderer/src/workspace/tabTooltip'
 import { diffBesidePreview } from '../src/renderer/src/follow/previewLayout'
 import { gitDiffLabel } from '../src/shared/ipc-types'
 import { FILE_PREVIEW_ID } from '../src/renderer/src/preview/files'
@@ -654,4 +655,10 @@ test('picking a hidden kind swaps only the pane that holds the bookmarks', () =>
   // A saved layout from before bookmarks followed panes has no solo.
   const saved = { ...split, outer: { active: 'diff' as const, split: { dir: 'row' as const, order: ['preview' as const, 'diff' as const], sizes: [1, 1] } } }
   assert.deepEqual(reduce(saved, { type: 'selectKind', kind: 'browser', inPane: true }).outer.split?.order, ['preview', 'browser'])
+})
+
+test('탭 설명은 저장된 키를 바꾸지 않고 한울 언어로 보인다', () => {
+  const hints = () => [['diff', FOLLOW_DIFF_KEY], ['diff', pinnedFollowDiffKey('src/a.ts')], ['diff', '작업 파일:src/a.ts'],
+    ['diff', 'src/a.ts (스테이징됨)'], ['diff', 'src/a.ts (작업 트리)'], ['file', 'AI 작업:memo.txt']].map(([kind, key]) => tabTooltip({ kind, key } as Parameters<typeof tabTooltip>[0]))
+  assert.deepEqual(hints(), ['따라 보기', 'AI 작업:src/a.ts', '작업 파일:src/a.ts', 'src/a.ts (스테이징됨)', 'src/a.ts (작업 트리)', 'AI 작업:memo.txt'])
 })

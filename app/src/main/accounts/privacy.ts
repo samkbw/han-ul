@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import path from 'node:path'
 import type { AccountPrivacy, PrivacyKey } from '../../shared/accountPrivacy'
 import type { Account } from '../adapters/types'
@@ -13,9 +14,9 @@ const claudeKeys: Record<PrivacyKey, readonly string[]> = {
 
 function claudePrivacy(text: string): AccountPrivacy {
   const config = parseSettingsJson(text)
-  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Claude 설정 파일 형식을 확인해 주세요.')
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(t('main:claudeConfigFormat'))
   const { env = {} } = config
-  if (!env || typeof env !== 'object' || Array.isArray(env)) throw new Error('Claude 설정의 env 형식을 확인해 주세요.')
+  if (!env || typeof env !== 'object' || Array.isArray(env)) throw new Error(t('main:claudeEnvFormat'))
   const settings: AccountPrivacy = {}
   for (const key of Object.keys(claudeKeys) as PrivacyKey[]) {
     const flags = claudeKeys[key].map(name => env[name])
@@ -41,12 +42,12 @@ export class AccountPrivacySettings {
 
   async write(account: Account, key: PrivacyKey, enabled: boolean): Promise<void> {
     return logOp('privacy', `write ${account.id} ${key}`, async () => {
-      if (!Object.hasOwn(claudeKeys, key) || typeof enabled !== 'boolean') throw new Error('설정을 다시 확인해 주세요.')
+      if (!Object.hasOwn(claudeKeys, key) || typeof enabled !== 'boolean') throw new Error(t('main:checkSetting'))
       if (account.provider === 'codex') return this.codex.writePrivacy(account, key, enabled)
 
       const file = path.join(account.home, 'settings.json')
       let text = readSettingsSource(file)
-      if (claudePrivacy(text)[key] === undefined) throw new Error('이 설정을 읽을 수 없습니다.')
+      if (claudePrivacy(text)[key] === undefined) throw new Error(t('ai:readSetting'))
       for (const name of claudeKeys[key]) text = editSettingsJson(text, ['env', name], enabled ? '0' : '1')
       backedWrite(file, text, this.userData)
     })

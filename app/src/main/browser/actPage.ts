@@ -11,7 +11,7 @@ type Limits = { local: boolean; check: () => void }
 type Place = { error?: string; x: number; y: number; kind: 'select' | 'password' | 'file' | 'text' | 'other' }
 
 const WAIT_MS = 8000
-const NO_ANSWER = '페이지가 응답하지 않습니다. 확인 창이 떠 있으면 사용자가 답해야 합니다.'
+const NO_ANSWER = 'The page is not responding. If a dialog is open, the user must answer it.'
 const KEYS: Record<string, [code: number, text?: string]> = {
   Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], Space: [32, ' '], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40],
   PageUp: [33], PageDown: [34], End: [35], Home: [36]
@@ -21,13 +21,13 @@ export const KEY_NAMES = Object.keys(KEYS)
 /** 번호의 요소를 화면 가운데로 옮기고 누를 자리를 잰다 */
 const locate = (ref: string) => `(() => {
   const el = globalThis.hanulRefs?.byId.get(${JSON.stringify(ref)})
-  if (!el?.isConnected) return { error: '그 번호의 버튼·입력칸이 지금 페이지에 없습니다. view_browser text로 다시 보세요.' }
-  if (el.disabled) return { error: '지금은 누를 수 없는 상태(비활성)입니다.' }
+  if (!el?.isConnected) return { error: 'No button or input with that ref is on the current page. Look again with view_browser text.' }
+  if (el.disabled) return { error: 'This element is disabled.' }
   el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' })
   const r = el.getClientRects()[0]
-  if (!r) return { error: '화면에 보이지 않습니다.' }
+  if (!r) return { error: 'This element is not visible.' }
   const x = r.x + r.width / 2, y = r.y + r.height / 2, hit = document.elementFromPoint(x, y)
-  if (!hit || !(el.contains(hit) || hit.closest('label')?.control === el)) return { error: '다른 것에 가려져 있습니다. 화면을 확인하세요.' }
+  if (!hit || !(el.contains(hit) || hit.closest('label')?.control === el)) return { error: 'Another element covers this one. Check the screen.' }
   const type = el.matches('input') ? el.type : ''
   const kind = el.matches('select') ? 'select' : type === 'password' || type === 'file' ? type
     : el.matches('textarea') || el.isContentEditable || (type && !['button', 'submit', 'reset', 'checkbox', 'radio', 'image', 'range', 'color'].includes(type)) ? 'text' : 'other'
@@ -36,7 +36,7 @@ const locate = (ref: string) => `(() => {
 const choose = (ref: string, option: string) => `(() => {
   const el = globalThis.hanulRefs.byId.get(${JSON.stringify(ref)}), want = ${JSON.stringify(option)}
   const found = [...el.options].find(o => o.label.trim() === want || o.value === want)
-  if (!found) return '고를 수 있는 값: ' + [...el.options].map(o => o.label.trim()).slice(0, 50).join(', ')
+  if (!found) return 'Available options: ' + [...el.options].map(o => o.label.trim()).slice(0, 50).join(', ')
   el.value = found.value
   for (const name of ['input', 'change']) el.dispatchEvent(new Event(name, { bubbles: true }))
   return ''
@@ -58,11 +58,11 @@ export async function actPage(guest: WebContents, input: ActInput, limits: Limit
     else if (input.url === 'forward') guest.navigationHistory.goForward()
     else if (input.url === 'reload') guest.reload()
     else await guest.loadURL(browserUrl(webUrl(input.url))).catch(e => { if (!String(e).includes('ERR_ABORTED')) throw e })
-    return '이동했습니다.'
+    return 'Navigated.'
   }
   const ref = typeof input.ref === 'string' ? input.ref : ''
   const place = async () => {
-    if (!ref) throw new Error('ref(view_browser text에서 본 번호)를 넣어 주세요.')
+    if (!ref) throw new Error('Provide ref, the number shown by view_browser text.')
     const found = await run(locate(ref)) as Place
     if (found.error) throw new Error(found.error)
     limits.check()
@@ -78,40 +78,40 @@ export async function actPage(guest: WebContents, input: ActInput, limits: Limit
     }
     if (action === 'click') {
       const target = await place()
-      if (target.kind === 'file') throw new Error('파일 고르기는 사용자에게 부탁하세요.')
-      if (target.kind === 'select') throw new Error('고르기 칸은 type에 고를 값을 넣으세요.')
+      if (target.kind === 'file') throw new Error('Ask the user to choose the file.')
+      if (target.kind === 'select') throw new Error('For a select box, use the type action with the option to choose.')
       await click(target)
-      return '눌렀습니다.'
+      return 'Clicked.'
     }
     if (action === 'type') {
-      if (typeof input.text !== 'string') throw new Error('text(입력할 글)를 넣어 주세요.')
+      if (typeof input.text !== 'string') throw new Error('Provide text to enter.')
       const target = await place()
       if (target.kind === 'select') {
         const problem = await run(choose(ref, input.text)) as string
         if (problem) throw new Error(problem)
-        return '골랐습니다.'
+        return 'Selected.'
       }
-      if (target.kind === 'password' && !limits.local) throw new Error('비밀번호는 사용자가 직접 입력하게 하세요.')
-      if (target.kind === 'file' || target.kind === 'other') throw new Error('글을 입력하는 칸이 아닙니다.')
+      if (target.kind === 'password' && !limits.local) throw new Error('Let the user enter the password.')
+      if (target.kind === 'file' || target.kind === 'other') throw new Error('This element does not accept text.')
       await click(target)
       limits.check()
-      if (!await run(selectAll(ref))) throw new Error('입력칸에 커서를 두지 못했습니다.')
+      if (!await run(selectAll(ref))) throw new Error('Could not focus the input.')
       limits.check()
       if (input.text) await send('Input.insertText', { text: input.text })
       else await press(send, 'Delete')
-      return '입력했습니다.'
+      return 'Text entered.'
     }
     if (action === 'press') {
-      if (typeof input.key !== 'string' || !Object.hasOwn(KEYS, input.key)) throw new Error(`key는 ${KEY_NAMES.join(', ')} 중 하나입니다.`)
+      if (typeof input.key !== 'string' || !Object.hasOwn(KEYS, input.key)) throw new Error(`key must be one of ${KEY_NAMES.join(', ')}.`)
       limits.check()
       await press(send, input.key)
-      return '키를 눌렀습니다.'
+      return 'Key pressed.'
     }
     const { x, y, w, h } = await run('({ x: innerWidth / 2, y: innerHeight / 2, w: innerWidth, h: innerHeight })') as { x: number; y: number; w: number; h: number }
     limits.check()
     const at = ref ? await place() : { x: Math.min(x, w), y }
     if (!ref) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: (input.direction === 'up' ? -0.8 : 0.8) * h })
-    return '스크롤했습니다.'
+    return 'Scrolled.'
   })
 }
 

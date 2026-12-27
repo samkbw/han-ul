@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { favoriteAction, type Favorite } from '../../../shared/favorites'
 import type { Provider } from '@shared/ipc-types'
@@ -47,16 +48,16 @@ export async function executeFavorite(item: Favorite, { provider, projectId, acc
     switch (action.type) {
       case 'link': return api.invoke('links.openWeb', action.content)
       case 'file':
-        if (!projectId) throw new Error('파일을 열 작업 폴더를 먼저 선택해 주세요.')
+        if (!projectId) throw new Error(t('workspace:favoriteNeedsFolder'))
         return api.invoke('fs.openExternal', projectId, action.content, true)
-      case 'app': throw new Error('한울에서 미니앱을 여는 기능은 아직 사용할 수 없습니다.')
+      case 'app': throw new Error(t('workspace:miniAppUnavailable'))
       case 'input': {
         if (!action.skill) return onInput(action.content)
-        if (!provider || !projectId) throw new Error('공식 스킬을 사용할 대화를 먼저 준비해 주세요.')
+        if (!provider || !projectId) throw new Error(t('workspace:skillNeedsChat'))
         const commands = await api.invoke('commands.list', provider, projectId, accountId)
         const command = commands.find(command => command.name === action.content &&
           (command.source === 'claude-command' || command.source === 'codex-skill'))
-        if (!command?.insert) throw new Error('이 대화에서 사용할 수 있는 공식 스킬을 찾지 못했습니다.')
+        if (!command?.insert) throw new Error(t('workspace:skillMissing'))
         // 일반 모드에서는 명령 뒤 공백을 유지해 입력 칸의 명령 검색창이 열리지 않게 한다.
         return onInput(preserveSkillSpacing ? command.insert : command.insert.trimEnd())
       }

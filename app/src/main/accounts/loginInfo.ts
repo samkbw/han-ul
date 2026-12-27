@@ -1,4 +1,5 @@
 // 계정 카드의 로그인 정보: 공식 상태 명령의 결과를 쉬운 말로 바꾼다. 토큰·키 같은 비밀값은 버리거나 가린다.
+import { t } from '../../shared/i18n'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Account } from '../adapters/types'
@@ -19,7 +20,15 @@ export function maskSecret(text: string): string {
 }
 const clean = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? maskSecret(value.trim()) : undefined
 
-const CLAUDE_METHOD: Record<string, string> = { 'claude.ai': '구독 로그인(claude.ai)', console: 'API 사용(Anthropic Console)', api_key: 'API 키', apiKey: 'API 키', oauth_token: '토큰 로그인' }
+const claudeMethod = (method: string): string => {
+  switch (method) {
+    case 'claude.ai': return t('main:loginSubscription')
+    case 'console': return t('main:loginConsole')
+    case 'api_key': case 'apiKey': return t('main:loginApiKey')
+    case 'oauth_token': return t('main:loginToken')
+    default: return method
+  }
+}
 
 /** `claude auth status --json` 결과 */
 export function parseClaudeStatus(output: string, checkedAt = Date.now()): LoginInfo {
@@ -35,7 +44,8 @@ export function parseClaudeStatus(output: string, checkedAt = Date.now()): Login
     loggedIn: data.loggedIn === true,
     email: clean(data.email),
     plan: plan ? plan.replace(/^claude\s+/i, '').replace(/^./, c => c.toUpperCase()) : undefined,
-    method: method ? CLAUDE_METHOD[method] ?? method : provider && provider !== 'firstParty' ? provider : undefined,
+    method: method ? claudeMethod(method) : provider && provider !== 'firstParty' ? provider : undefined,
+    subscription: method === 'claude.ai',
     org: clean(data.orgName),
     checkedAt
   }
@@ -47,9 +57,10 @@ export function parseCodexStatus(output: string, account?: { account?: any } | n
   const text = output.trim()
   const loggedIn = /logged in/i.test(text) && !/not logged in/i.test(text)
   const a = account?.account
-  const method = a?.type === 'chatgpt' ? 'ChatGPT 구독 로그인' : a?.type === 'apiKey' ? 'API 키'
+  const subscription = a?.type === 'chatgpt' || (!['apiKey', 'amazonBedrock', 'gcp'].includes(a?.type) && /chatgpt/i.test(text))
+  const method = subscription ? t('main:loginChatgpt') : a?.type === 'apiKey' ? t('main:loginApiKey')
     : a?.type === 'amazonBedrock' ? 'Amazon Bedrock' : a?.type === 'gcp' ? 'Google Cloud'
-    : /chatgpt/i.test(text) ? 'ChatGPT 구독 로그인' : /api key/i.test(text) ? 'API 키' : undefined
+    : /api key/i.test(text) ? t('main:loginApiKey') : undefined
   const plan = typeof a?.planType === 'string' ? CODEX_PLAN[a.planType] ?? a.planType : undefined
-  return { loggedIn, email: clean(a?.email), plan, method, org: clean(a?.workspaceName), note: loggedIn ? undefined : clean(text.split('\n')[0]), checkedAt }
+  return { loggedIn, email: clean(a?.email), plan, method, subscription, org: clean(a?.workspaceName), note: loggedIn ? undefined : clean(text.split('\n')[0]), checkedAt }
 }

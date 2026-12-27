@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { t } from '../src/shared/i18n'
 // 맡긴 일 진행 표시·CLI 돌아올 때 끄기·CLI에서 리드 바꾸기
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -37,8 +38,9 @@ test('카드는 AI가 돌려준 사용자 메시지 공식 ID에 붙고, 다음 
 
 test('CLI 화면: 닫기 배너·버튼 없음, 리드 바꾸기는 끄기 → switchLead → 다시 열기 순서', () => {
   const src = readFileSync(new URL('../src/renderer/src/components/ChatColumn.tsx', import.meta.url), 'utf8')
-  assert.doesNotMatch(src, /CLI를 닫아 주세요/); assert.doesNotMatch(src, /cli-close/)
-  assert.match(src, /답이 끝나면 끄기/); assert.match(src, /지금 끄기/); assert.match(src, /<TeamStrip/)
+  assert.doesNotMatch(src, /CLI를 닫아 주세요/); for (const [, key] of src.matchAll(/t\('(chat:\w+)'/g)) assert.doesNotMatch(t(key as 'chat:closeNow'), /CLI를 닫아 주세요/); assert.doesNotMatch(src, /cli-close/)
+  assert.match(src, /t\('chat:closeAfterReply'\)/); assert.match(src, /t\('chat:closeNow'\)/);
+  assert.equal(t('chat:closeAfterReply'), '답이 끝나면 끄기'); assert.equal(t('chat:closeNow'), '지금 끄기'); assert.match(src, /<TeamStrip/)
   const body = src.slice(src.indexOf('const changeLead'), src.indexOf('const toggle'))
   const [a, b, c] = ['await close()', "api.invoke('chat.switchLead', conversation.id, next, 'default', accountId, true)", "open('resume', next, result)"].map(x => body.indexOf(x))
   assert.ok(a >= 0 && a < b && b < c)

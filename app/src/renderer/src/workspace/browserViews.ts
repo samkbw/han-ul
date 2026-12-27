@@ -1,4 +1,5 @@
 // 지금 화면에 붙어 있는 브라우저·Preview 탭의 webview. AI가 볼 탭을 고를 때 쓴다.
+import { t } from '../../../shared/i18n'
 import type { WebviewTag } from 'electron'
 import type { Tab, WorkspaceState } from './types'
 
@@ -20,7 +21,7 @@ export async function reloadBrowserView(id: string, waitForLoad: boolean): Promi
       view.removeEventListener('did-stop-loading', loaded)
     }
     const loaded = () => { cleanup(); resolve() }
-    const timer = setTimeout(() => { cleanup(); reject(new Error('브라우저 새로고침 시간이 초과되었습니다.')) }, 8000)
+    const timer = setTimeout(() => { cleanup(); reject(new Error(t('workspace:browserReloadTimeout'))) }, 8000)
     view.addEventListener('did-stop-loading', loaded)
     try { view.reload() } catch (error) { cleanup(); reject(error) }
   })

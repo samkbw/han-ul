@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // 답을 기다리는 동안의 '생각 중' 줄: AI가 보내 준 생각 내용의 최근 제목·문장을 한 줄로(눌러서 전체 보기).
 import { useEffect, useRef, useState } from 'react'
 import { PHRASE_MS, phraseAt, thinkingLine } from '../thinking'
@@ -17,7 +18,7 @@ export function ThinkingStatus({ thinking, progress }: { thinking?: string; prog
   return <div className="thinking msg-in" role="status" aria-live="polite" title={shown}>
     <span className="dots"><i /><i /><i /></span>
     <span className="thinking-line muted">{shown}</span>
-    {!!thinking?.trim() && <button type="button" className="ghost small thinking-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? '접기' : '생각 보기'}</button>}
+    {!!thinking?.trim() && <button type="button" className="ghost small thinking-toggle" aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? t('common:collapse') : t('chat:viewThinking')}</button>}
     {open && !!thinking?.trim() && <div className="thinking-full" ref={full}>{thinking.trim()}</div>}
   </div>
 }

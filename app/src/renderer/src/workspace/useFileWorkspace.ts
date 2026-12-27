@@ -1,3 +1,4 @@
+import { t as translate } from '../../../shared/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useShortcut } from '../shortcuts'
@@ -106,7 +107,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
       dispatchAll({ type: 'activate', id: FILE_PREVIEW_ID })
       return
     }
-    showFilePreview(`/${preview.format === 'html' ? 'HTML' : 'Mermaid'} 코드`, preview, 'user')
+    showFilePreview(translate('workspace:codePreview', { format: preview.format === 'html' ? 'HTML' : 'Mermaid' }), preview, 'user')
   }, [projectId, ready, dispatchAll, showFilePreview])
   useEffect(() => {
     const off = api.onBrowser(e => {
@@ -203,7 +204,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
   }
   /** 빈 새 탭(주소창에 입력해 연다). 같은 주소 탭 찾기에 걸리지 않게 따로 key를 준다. */
-  const newBrowser = (group?: string) => { console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: '새 탭', state: { url: '' } }, { preview: false, group }) }
+  const newBrowser = (group?: string) => { console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: translate('workspace:newTab'), state: { url: '' } }, { preview: false, group }) }
   const openSequence = useRef(0)
   const pendingOpen = useRef<{ pid: string; path: string; outside: boolean; preview: boolean; place?: Place }[]>([])
   const snapshot = useRef<{ project: string; state: WorkspaceState } | null>(null)
@@ -218,7 +219,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     const activity = initialWorkspace().kinds.activity
     for (const tab of Object.values(tabs)) if (tab.kind === 'activity') delete tabs[tab.id]
     void api.invoke('workspace.setState', project, { ...state, tabs, kinds: { ...state.kinds, activity }, expanded: undefined })
-      .catch(e => { console.error('[작업 영역] 탭 저장 오류', e); onError(`탭 저장 오류: ${errText(e)}`) })
+      .catch(e => { console.error('[작업 영역] 탭 저장 오류', e); onError(translate('workspace:tabSaveFailed', { error: errText(e) })) })
   }
   const scheduleSave = () => {
     clearTimeout(saving.current)
@@ -340,7 +341,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     try {
       const resolved = await api.invoke('fs.resolve', pid, path)
       if (!isCurrent()) return
-      if (resolved.outside && !outside && !(await confirmDialog({ title: '프로젝트 밖 파일 열기', message: `프로젝트 밖 파일입니다. 열까요?\n${resolved.absolutePath}`, confirmLabel: '열기' }))) return
+      if (resolved.outside && !outside && !(await confirmDialog({ title: translate('workspace:openOutsideFile'), message: translate('workspace:confirmOutsideFile', { path: resolved.absolutePath }), confirmLabel: translate('workspace:open') }))) return
       const file = await api.invoke('browser.file', pid, resolved.outside ? resolved.absolutePath : resolved.relPath, resolved.outside)
       if (!isCurrent()) return
       if (/^(image\/|video\/|application\/pdf$)/.test(file.mime)) {
@@ -376,7 +377,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
       dispatchAll(action, ...(fromActivity ? [activityBeside('file')] : []))
       console.info(`[작업 영역] open ${tab.relPath}${place ? ` ${place.side ?? 'into'} ${place.group}` : ''} ${Math.round(performance.now() - started)}ms`)
       return id
-    } catch (e) { if (isCurrent()) { console.error('[작업 영역] 파일 열기 오류', path, e); onError(`파일을 열 수 없습니다: ${errText(e)}`) } }
+    } catch (e) { if (isCurrent()) { console.error('[작업 영역] 파일 열기 오류', path, e); onError(translate('workspace:fileOpenFailed', { error: errText(e) })) } }
   }
   useEffect(() => {
     if (!projectId || ready !== projectId || !pendingOpen.current.length) return
@@ -456,7 +457,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
         const version = files.dirtyVersion(id)
         return version !== undefined && version !== discarded.get(id)
       })) {
-        onError('닫는 동안 편집 내용이 바뀌었습니다. 다시 닫아 주세요.')
+        onError(translate('workspace:changedWhileClosing'))
         return
       }
       closed.current.push(...ids.map(id => ws.state.tabs[id]).filter(tab => tab && tab.kind !== 'preview' && tab.kind !== 'activity'))

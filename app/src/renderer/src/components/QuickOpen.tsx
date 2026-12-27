@@ -1,4 +1,5 @@
 // 이름으로 파일 열기
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { IpcChannels } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -19,8 +20,8 @@ export function QuickOpen({ projectId, onOpen, onClose }: { projectId: string; o
     return () => { active = false; clearTimeout(timer) }
   }, [projectId, needle])
   const current = result?.query === needle ? result : undefined
-  return <QuickPick label="이름으로 파일 찾기" placeholder="열 파일의 이름" query={query} onQuery={setQuery}
+  return <QuickPick label={t('main:findFile')} placeholder={t('workspace:filePlaceholder')} query={query} onQuery={setQuery}
     items={(current?.files ?? []).map(file => ({ key: file.path, title: file.name, detail: file.path }))}
-    status={needle && (current?.error ?? (current ? '일치하는 파일이 없습니다.' : '검색 중…'))}
+    status={needle && (current?.error ?? (current ? t('workspace:noMatchingFiles') : t('workspace:searching')))}
     onChoose={onOpen} onClose={onClose} />
 }

@@ -668,7 +668,7 @@ export interface IpcChannels {
 
 // ---- 계정·명령·크기 (2026-11-24) ----
 /** 공식 상태 명령(claude auth status · codex login status)이 알려 준 로그인 정보. 비밀값은 담지 않는다 */
-export interface LoginInfo { loggedIn: boolean; email?: string; plan?: string; method?: string; org?: string; note?: string; checkedAt: number }
+export interface LoginInfo { loggedIn: boolean; email?: string; plan?: string; /** 화면에 보일 로그인 방식 */ method?: string; /** 구독 로그인(claude.ai·ChatGPT) */ subscription?: boolean; org?: string; note?: string; checkedAt: number }
 /** 'hanul' = 공식 목록에 없는 한울 화면 동작(예: /resume 대화 목록 창) */
 export interface ClaudeComposerOptions { agents?: { name: string; description: string; model?: string }[]; outputStyle?: string; outputStyles?: string[] }
 export type CommandSource = 'claude-agent' | 'claude-command' | 'codex-skill' | 'codex-command' | 'hanul'

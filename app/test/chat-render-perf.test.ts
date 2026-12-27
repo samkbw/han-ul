@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { t } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -132,7 +133,7 @@ function mockComposerSend(provider: 'claude' | 'codex' = 'claude') {
   type UsagePrompt = { notice: LeadUsageNotice; submitted?: { text: string; attachments: Attachment[] } }
   const noop = () => {}
   const context = {
-    restoreInputText, restoreInputAttachments, splitScheduleReply,
+    t, restoreInputText, restoreInputAttachments, splitScheduleReply,
     useState: <T,>(value?: T) => [value, noop],
     useRef: <T,>(value: T) => ({ current: value }),
     input: '추가 질문', attachments: [] as Attachment[], sending: false,

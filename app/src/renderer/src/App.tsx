@@ -1,5 +1,6 @@
 // 화면 배치: 머리줄 + (미니 창) 메신저 / (본창) 왼쪽 칸 | 가운데 편집기 | 오른쪽 대화창 / (방 창) 메신저 방 하나
 // 본창은 VS Code처럼 프로젝트 하나를 연다(머리줄 이름 ▾).
+import { t as translate } from '../../shared/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BasicWorkspace, Conversation, IpcChannels, OpenConversationEvent, OpenPathRequest, Project, Provider, TabPermissionState } from '@shared/ipc-types'
 import { api, errText } from './api'
@@ -181,8 +182,8 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       return remaining
     })
   }, [chatTabs, draftLeads])
-  const [settings, setSettings] = useState<'일반' | '단축키' | null>(null)
-  const openSettings = () => { console.info('[설정] 열기'); setSettings('일반') }
+  const [settings, setSettings] = useState<'general' | 'shortcuts' | null>(null)
+  const openSettings = () => { console.info('[설정] 열기'); setSettings('general') }
   const [firstRun, setFirstRun] = useState(false)
   const [cloning, setCloning] = useState(false)
   const [miniOpen, setMiniOpen] = useState(false)
@@ -255,7 +256,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         void api.invoke('git.status', explorerProject.id).then(({ branch, marks }) => {
           if (request === current) setGit({ project: explorerProject, marks: new Map(marks), branch })
         }).catch(error => {
-          if (request === current) setGit({ project: explorerProject, error: `Git 상태를 읽지 못했습니다. ${errText(error)}` })
+          if (request === current) setGit({ project: explorerProject, error: translate('workspace:gitStatusFailed', { error: errText(error) }) })
         })
       }, 180)
     }
@@ -275,7 +276,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const moveExplorerEntry = async (projectId: string, rel: string, dir: string) => {
     const affected = () => tabsRef.current.tabs.filter(tab => tab.projectId === projectId && !tab.outside &&
       (tab.relPath === rel || tab.relPath.startsWith(`${rel}/`)))
-    if (affected().some(tab => tab.dirty)) throw new Error('이동하기 전에 변경 사항을 저장해 주세요.')
+    if (affected().some(tab => tab.dirty)) throw new Error(translate('workspace:saveBeforeMove'))
     const next = await api.invoke('fs.move', projectId, rel, dir)
     if (next !== rel) advancedTabs.removeFiles(affected().filter(tab => !tab.dirty).map(tab => tab.id))
     refreshGit.current()
@@ -285,7 +286,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   /** 다른 프로젝트의 저장된 탭은 닫는다. 저장 안 한 탭이 있으면 false(전환하지 않음) */
   const leaveTabs = useCallback((keep: string | null, strict: boolean): boolean => {
     const others = tabsRef.current.tabs.filter(x => x.projectId !== keep)
-    if (strict && others.some(x => x.dirty)) { onError('저장하지 않은 파일이 있습니다. 먼저 저장하거나 닫아 주세요.'); return false }
+    if (strict && others.some(x => x.dirty)) { onError(translate('workspace:unsavedFiles')); return false }
     others.filter(x => !x.dirty).forEach(x => tabsRef.current.dispose(x.id))
     return true
   }, [onError])
@@ -294,14 +295,14 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const select = useCallback(async (p: Project | null, strict = true, knownHome?: BasicWorkspace): Promise<boolean> => {
     const selection = ++selectionSeq.current
     const home = p ? null : knownHome ?? await api.invoke('basic.workspace', 'home').catch(e => {
-      onError(`홈 폴더 작업공간을 열지 못했습니다: ${errText(e)}`)
+      onError(translate('workspace:homeFailed', { error: errText(e) }))
       return null
     })
     if (selection !== selectionSeq.current) return false
     const restoreProjectId = p && !p.missing ? p.id : null
     const projectId = restoreProjectId ?? home?.projectId ?? null
     if (strict && tabsRef.current.tabs.some(x => x.projectId !== projectId && x.dirty)) return leaveTabs(projectId, strict)
-    const claimed = await api.invoke('window.setProject', projectId, !!p && !p.missing).catch(e => { onError(`프로젝트를 열지 못했습니다: ${errText(e)}`); return false })
+    const claimed = await api.invoke('window.setProject', projectId, !!p && !p.missing).catch(e => { onError(translate('workspace:projectFailed', { error: errText(e) })); return false })
     if (selection !== selectionSeq.current) return false
     if (!claimed) { console.info(`[창] ${p?.name} 은(는) 다른 창에 열려 있어 그 창으로 이동`); return false }
     if (!leaveTabs(projectId, strict)) return false
@@ -311,7 +312,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     const seq = ++restoreSeq.current
     setRestoring(projectId)
     const restored = restoreChatTabs(projectId, !!restoreProjectId)
-    api.invoke('fs.watch', p?.missing ? null : p?.id ?? null).catch((e) => onError(`폴더 감시를 시작하지 못했습니다: ${errText(e)}`))
+    api.invoke('fs.watch', p?.missing ? null : p?.id ?? null).catch((e) => onError(translate('workspace:watchFailed', { error: errText(e) })))
     if (p) {
       api.invoke('projects.touch', p.id).then(tp => setRecent(rs => openRecent(rs ?? [], tp))).catch(() => undefined)
       api.invoke('projects.inspect', p.id).then(r => { if (r.multiProject && !dismissed.current.has(p.id)) setMulti(p.id) }).catch(() => undefined)
@@ -377,13 +378,13 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       setLead(undefined)
       // 일반 모드도 대화를 고르지 않았으면 바로 입력해 새 대화를 시작한다(리드는 마지막에 쓴 것)
       void Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => { if (alive) setLead(pickLead(s, last)) })
-        .catch(e => { if (alive) { setLead(null); onError(`리드 AI를 읽지 못했습니다: ${errText(e)}`) } })
+        .catch(e => { if (alive) { setLead(null); onError(translate('workspace:leadFailed', { error: errText(e) })) } })
       void Promise.all([api.invoke('projects.list'), api.invoke('projects.last')]).then(([ps, last]) => {
         if (!alive) return
         console.info(`[화면] 최근 프로젝트 ${ps.length}개, 마지막 ${last ? '있음' : '없음'} ${Math.round(performance.now() - started)}ms`)
         setRecent(ps)
         void select(last, false)
-      }).catch(e => { if (alive) { setRecent([]); onError(`프로젝트 목록을 읽지 못했습니다: ${errText(e)}`) } })
+      }).catch(e => { if (alive) { setRecent([]); onError(translate('workspace:projectListFailed', { error: errText(e) })) } })
     } else {
       miniOpenedAt.current = started
       void restoreChatTabs(null, false)
@@ -396,7 +397,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         setWorkspace(w)
         void api.invoke('window.setProject', w.projectId, false).catch(e => console.warn(`[창] 작업 폴더 알리기 실패: ${errText(e)}`))
         console.info(`[화면] 미니 작업 폴더 준비 ${Math.round(performance.now() - started)}ms`)
-      }).catch(e => { if (alive) { setLead(null); onError(`한울 미니를 준비하지 못했습니다: ${errText(e)}`) } })
+      }).catch(e => { if (alive) { setLead(null); onError(translate('workspace:miniFailed', { error: errText(e) })) } })
     }
     return () => { alive = false; selectionSeq.current++ }
   }, [advanced, win.ready])
@@ -479,7 +480,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         }
         if (advanced) await pick(found)
         else await openMiniConversation(found)
-      } catch (e) { onError(`대화를 열지 못했습니다: ${errText(e)}`) }
+      } catch (e) { onError(translate('workspace:chatFailed', { error: errText(e) })) }
     })()
   }, [noticeConversation, win.ready, advanced, recent, restoring, selected?.id, homeWorkspace?.projectId, select, pick, onError])
 
@@ -492,7 +493,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       console.info('[열기] 폴더 선택 완료', Math.round(performance.now() - started), 'ms')
     } catch (e) {
       console.error('[열기] 폴더 선택 오류', e)
-      onError(`폴더를 열지 못했습니다: ${errText(e)}`)
+      onError(translate('workspace:folderFailed', { error: errText(e) }))
     }
   }
 
@@ -516,7 +517,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       setRecent(rs => removeRecent(rs ?? [], p.id))
       if (selected?.id === p.id) await select(null)
     } catch (e) {
-      onError(`최근 목록에서 빼지 못했습니다: ${errText(e)}`)
+      onError(translate('workspace:removeRecentFailed', { error: errText(e) }))
     }
   }
 
@@ -587,7 +588,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         console.info(`[열기] 한울로 열기 완료 ${Math.round(performance.now() - started)}ms: ${what}`)
       } catch (e) {
         console.error(`[열기] 한울로 열기 오류 ${Math.round(performance.now() - started)}ms: ${what}`, e)
-        onError(`열지 못했습니다: ${errText(e)}`)
+        onError(translate('workspace:openFailed', { error: errText(e) }))
       } finally {
         openHandling.current = false
         setOpenRequests(q => q.slice(1))
@@ -614,7 +615,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     const warm = miniWarm.current
     const key = JSON.stringify([draftProject, currentLead.provider, currentLead.accountId])
     const prepared = !advanced && !draftId && warm?.key === key ? await warm.result : null
-    return api.invoke('conversations.create', draftProject, '새 대화', currentLead.provider, 'default', draftId ?? prepared?.draftId, currentLead.accountId)
+    return api.invoke('conversations.create', draftProject, translate('main:newChat'), currentLead.provider, 'default', draftId ?? prepared?.draftId, currentLead.accountId)
   }) : null,
     [draftProject, currentLead?.provider, currentLead?.accountId, conversation?.id, advanced && selectedChatTab.id])
   const wantsDraft = advanced ? !conversation : miniSendTarget(mini.state, conversation?.id ?? null) === 'new'
@@ -659,12 +660,12 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   } : null
   const basicEmpty = advanced && chatTabsRestoreError && draftProject ? <div className="chat-empty">
     <p role="alert">{chatTabsRestoreError}</p>
-    <button onClick={() => { void select(selected, false, homeWorkspace ?? undefined) }}>다시 읽기</button>
-  </div> : !advanced && lead === undefined && miniPending ? <div className="chat-empty" role="status"><p>{miniPending.text}</p><p>리드 AI 준비 중…</p></div>
+    <button onClick={() => { void select(selected, false, homeWorkspace ?? undefined) }}>{translate('workspace:readAgain')}</button>
+  </div> : !advanced && lead === undefined && miniPending ? <div className="chat-empty" role="status"><p>{miniPending.text}</p><p>{translate('workspace:preparingLead')}</p></div>
     : lead === undefined || restoring || (advanced && !selected && !homeWorkspace && recent === null) ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
-    : lead === null ? <div className="chat-empty">{!advanced && miniPending && <p>{miniPending.text}</p>}<p>연결된 AI 계정이 없습니다.</p><p className="muted">설정 › 계정에서 Claude 또는 Codex에 로그인해 주세요.</p><button onClick={openSettings}>설정 열기</button></div>
-    : advanced && selected?.missing ? <div className="chat-empty"><p>맨 위의 프로젝트 ▾에서 폴더를 열어 주세요.</p></div>
-    : <div className="chat-empty"><p>무엇을 도와 드릴까요?</p><p className="muted" title={advanced ? selected?.path ?? homeWorkspace?.path : workspace?.path}>{advanced ? selected ? `AI는 ${selected.name} 폴더에서 일합니다.` : 'AI는 홈 폴더에서 일합니다.' : 'AI는 작업 폴더에서 일합니다.'}</p></div>
+    : lead === null ? <div className="chat-empty">{!advanced && miniPending && <p>{miniPending.text}</p>}<p>{translate('workspace:noAccounts')}</p><p className="muted">{translate('workspace:signInHint')}</p><button onClick={openSettings}>{translate('workspace:openSettings')}</button></div>
+    : advanced && selected?.missing ? <div className="chat-empty"><p>{translate('workspace:openFolderHint')}</p></div>
+    : <div className="chat-empty"><p>{translate('workspace:askHelp')}</p><p className="muted" title={advanced ? selected?.path ?? homeWorkspace?.path : workspace?.path}>{advanced ? selected ? translate('workspace:aiInFolder', { name: selected.name }) : translate('workspace:aiInHome') : translate('workspace:aiInWorkFolder')}</p></div>
 
   const followDiff = useFollowDiff(explorerProject?.id ?? '')
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -719,9 +720,9 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     const chatContainer = advanced ? '.chat-column-body' : '.messenger-room-view'
     const input = body?.querySelector<HTMLTextAreaElement>(`${chatContainer} .chat:not([hidden]) form.composer textarea[role="combobox"]`)
     if (!input || input.disabled || !input.getClientRects().length || body?.dataset.chatTarget !== chatTarget) {
-      throw new Error('메시지를 입력할 대화를 먼저 준비해 주세요.')
+      throw new Error(translate('workspace:chatRequired'))
     }
-    if (input.value && input.value !== message) throw new Error('작성 중인 메시지를 먼저 정리해 주세요.')
+    if (input.value && input.value !== message) throw new Error(translate('workspace:draftInProgress'))
     if (input.value !== message) {
       // React의 onChange로 입력 상태도 갱신한다.
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, message)
@@ -743,7 +744,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         putInComposer(miniPending.text)
         if (miniPending.send) submitFrame = requestAnimationFrame(() => {
           const button = bodyRef.current?.querySelector<HTMLButtonElement>('.messenger-room-view .chat:not([hidden]) form.composer button[type="submit"]')
-          if (!button || button.disabled) onError('메시지를 보낼 수 없습니다. 입력창을 확인해 주세요.')
+          if (!button || button.disabled) onError(translate('workspace:cannotSend'))
           else { button.click(); console.info('[메신저] 새 대화 보내기 요청') }
           setMiniPending(null)
         })
@@ -758,7 +759,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       ? await (miniLeadRequest.current ?? Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => pickLead(s, last)))
       : currentLead
     const target = await api.invoke('messenger.startSchedule', roomId, alertId, selectedLead?.provider, selectedLead?.accountId)
-    if (!target.conversation) throw new Error('일정 대화를 찾을 수 없습니다.')
+    if (!target.conversation) throw new Error(translate('workspace:scheduleChatMissing'))
     if (await openMiniConversation(target.conversation, target.room) && target.prompt)
       setScheduleStart({ roomId: target.room.id, conversationId: target.conversation.id, text: target.prompt })
   }
@@ -772,7 +773,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     const started = performance.now()
     console.info(`[메신저] 알림 카드에서 방 열기 시작 room=${roomId}`)
     void api.invoke('messenger.room', roomId).then(({ room: target, conversation: c }) => {
-      if (target.kind === 'chat' && target.conversationId && !c) throw new Error('공식 대화를 찾을 수 없습니다.')
+      if (target.kind === 'chat' && target.conversationId && !c) throw new Error(translate('workspace:officialChatMissing'))
       setMessengerTab('chat')
       openMessengerRoom(target, c)
       console.info(`[메신저] 알림 카드에서 방 열기 완료 ${Math.round(performance.now() - started)}ms`)
@@ -801,7 +802,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
 
   return (
     <div ref={appRef} className={`app ${advanced ? 'advanced' : 'basic'}`}>
-      {roomOnly && <FrameHeader title={messengerRoom?.title ?? conversation?.title ?? '메신저 방'} />}
+      {roomOnly && <FrameHeader title={messengerRoom?.title ?? conversation?.title ?? translate('workspace:messengerRoom')} />}
       {!roomOnly && <Header mode={win.mode} pinned={win.pinned} showOther={advanced || room === 'list'} onOther={() => showWindow(advanced ? 'mini' : 'main', '머리줄')}
         aiPanel={advanced ? { open: chatOpen, waiting: !!selectedPermission, onToggle: toggleChat } : undefined}
         onPin={win.setPinned} onSettings={advanced ? openSettings : () => {
@@ -817,7 +818,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           clone: () => { console.info('[열기] Git 저장소 가져오기'); setCloning(true) },
           save: savable ? () => void advancedTabs.save(fileModelId(savable)) : undefined,
           closeFolder: selected ? () => { console.info('[열기] 폴더 닫기'); void select(null) } : undefined,
-          shortcuts: () => { console.info('[설정] 단축키 열기'); setSettings('단축키') }, settings: openSettings,
+          shortcuts: () => { console.info('[설정] 단축키 열기'); setSettings('shortcuts') }, settings: openSettings,
           ...(explorerProject && { build: () => void tasks.open('build'), rebuild: () => void tasks.open('rebuild'), test: () => void tasks.open('test'),
             runTask: () => void tasks.open('run'), configureBuild: () => void tasks.open('configure') })
         }} />} />}
@@ -836,17 +837,17 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           gitError={git?.project === explorerProject ? git?.error : undefined}
           gitBranch={git?.project === explorerProject ? git?.branch : undefined}
           notice={multi && multi === selected?.id && <div className="multi-notice" role="status">
-            <span>여러 프로젝트가 들어 있는 폴더입니다. AI가 모든 하위 프로젝트를 다룰 수 있습니다.</span>
-            <button className="icon" aria-label="안내 닫기" title="닫기" onClick={() => { dismissed.current.add(multi); setMulti(null) }}>✕</button>
+            <span>{translate('workspace:multiProject')}</span>
+            <button className="icon" aria-label={translate('workspace:dismissHint')} title={translate('common:close')} onClick={() => { dismissed.current.add(multi); setMulti(null) }}>✕</button>
           </div>}
-          explorerFallback={selected?.missing ? <div className="tree-info" role="alert">폴더를 찾을 수 없습니다: {selected.path}
-              <button onClick={() => void removeFromRecent(selected)}>목록에서 빼기</button>
-              <button onClick={() => void relocate(selected)}>폴더 다시 고르기</button>
+          explorerFallback={selected?.missing ? <div className="tree-info" role="alert">{translate('workspace:folderMissing', { path: selected.path })}
+              <button onClick={() => void removeFromRecent(selected)}>{translate('workspace:removeFromList')}</button>
+              <button onClick={() => void relocate(selected)}>{translate('workspace:relocateFolder')}</button>
             </div> : !selected && <div className="tree-info project-start">
-              <button onClick={() => void openFolder()}>폴더 열기</button>
-              <button title="폴더 고르기 창의 '새 폴더'로 만든 뒤 고릅니다." onClick={() => void openFolder()}>새 프로젝트</button>
-              <button onClick={() => setCloning(true)}>Git 저장소 가져오기</button>
-              {!!recent?.length && <div className="section-head"><span>최근 프로젝트</span></div>}
+              <button onClick={() => void openFolder()}>{translate('main:openFolder')}</button>
+              <button title={translate('workspace:newProjectHint')} onClick={() => void openFolder()}>{translate('workspace:newProject')}</button>
+              <button onClick={() => setCloning(true)}>{translate('workspace:cloneRepository')}</button>
+              {!!recent?.length && <div className="section-head"><span>{translate('main:recentProjects')}</span></div>}
               {recent?.map(p => <button key={p.id} className="ghost" title={p.path} onClick={() => select(p)}>{p.name}</button>)}
             </div>}
           conversations={listProject ? <ConversationList
@@ -885,7 +886,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           launched={tasks.launched} onTaskAttached={tasks.attached} />}
         </FollowGit.Provider>
         {(() => {
-          const chat = (headerActions?: React.ReactNode) => <ConversationLinkScope.Provider value={linkScope}><ChatPanel key={conversation ? chatPanelKey(conversation.id) : draftPanelKey} conversation={conversation} conversationViewKey={conversation && viewKey(conversation.id)} onFile={openFile} draft={draft} composerBuffer={composerBuffer} headerActions={headerActions} empty={!advanced && messengerRoom?.kind === 'schedule' && lead ? <div className="chat-empty"><p className="muted">답장하면 AI가 이 일정을 함께 처리합니다.</p></div> : basicEmpty}
+          const chat = (headerActions?: React.ReactNode) => <ConversationLinkScope.Provider value={linkScope}><ChatPanel key={conversation ? chatPanelKey(conversation.id) : draftPanelKey} conversation={conversation} conversationViewKey={conversation && viewKey(conversation.id)} onFile={openFile} draft={draft} composerBuffer={composerBuffer} headerActions={headerActions} empty={!advanced && messengerRoom?.kind === 'schedule' && lead ? <div className="chat-empty"><p className="muted">{translate('workspace:scheduleReplyHint')}</p></div> : basicEmpty}
             onNew={advanced ? () => void pick(null) : newMiniConversation} onOpen={advanced ? pick : c => { void openMiniConversation(c).catch(e => onError(errText(e))) }} getIdeContext={fileModels.getCodexIdeContext}
             mini={advanced ? undefined : {
               replyOpen, onDraftSending: setMiniSending,
@@ -917,7 +918,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
                   onOpen={openMessengerRoom} onNew={newMiniConversation} onSend={text => startWith(text, true)}
                   onDeleted={id => { mini.forget(id); if (messengerRoom?.conversationId === id) setMessengerRoom(null); if (id === conversation?.id) void pick(null) }} onError={onError}
                   tools={{ onSuggest: startWith, onFavoriteInput: startWith, provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
-              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">보내기 준비 중…</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider>}</OpenCodePreview.Provider>
+              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider>}</OpenCodePreview.Provider>
         })()}
         {advanced && sidebar.open && <PaneHandle which="sidebar" {...panes} />}
         {advanced && chatOpen && <PaneHandle which="chat" {...panes} />}
@@ -928,7 +929,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       {(error || notice) && (
         <div className="toast" role="alert">
           <span>{error ?? notice}</span>
-          <button className="small" onClick={() => { setError(null); setNotice(null) }}>닫기</button>
+          <button className="small" onClick={() => { setError(null); setNotice(null) }}>{translate('common:close')}</button>
         </div>
       )}
       {t.pendingClose && <CloseDialog tab={t.pendingClose} onChoose={(c) => void t.resolveClose(c)} />}
@@ -940,7 +941,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       {cloning && <CloneDialog onClose={() => setCloning(false)} onCloned={p => {
         setCloning(false)
         if (advanced) select(p)
-        else setNotice(`복제를 마쳤습니다: ${p.path}`)
+        else setNotice(translate('workspace:cloned', { path: p.path }))
       }} />}
       {(settings || firstRun) && <AccountsSettings initialSection={settings ?? undefined} advanced={advanced} mcpProjectId={draftProject ?? undefined} mcpProvider={conversation?.provider ?? lead?.provider}
         teamTarget={conversation ? { conversationId: conversation.id } : currentLead ? { accountId: currentLead.accountId ?? null, provider: currentLead.provider } : undefined} project={advanced ? selected : null} firstRun={firstRun}

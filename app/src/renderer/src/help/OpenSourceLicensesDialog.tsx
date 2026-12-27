@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ElectronLicense, PackageLicense } from '@shared/help'
@@ -26,13 +27,13 @@ export function OpenSourceLicensesDialog({ onClose }: { onClose: () => void }) {
         items[e.shiftKey ? items.length - 1 : 0]?.focus()
       }
     }}>
-      <DialogHead onClose={onClose}><h3 id="licenses-title">오픈소스 라이선스</h3></DialogHead>
+      <DialogHead onClose={onClose}><h3 id="licenses-title">{t('menu:licenses')}</h3></DialogHead>
       <div className="license-links">
-        <button type="button" onClick={() => open('electron')}>Electron 라이선스</button>
-        <button type="button" onClick={() => open('chromium')}>Chromium 라이선스</button>
+        <button type="button" onClick={() => open('electron')}>{t('menu:electronLicense')}</button>
+        <button type="button" onClick={() => open('chromium')}>{t('menu:chromiumLicense')}</button>
       </div>
       {error && <p role="alert" className="error-text">{error}</p>}
-      {!packages && !error && <p>라이선스 불러오는 중…</p>}
+      {!packages && !error && <p>{t('menu:loadingLicenses')}</p>}
       {packages?.map((pkg, index) => <details key={`${pkg.name}@${pkg.version}:${index}`}>
         <summary>{pkg.name} {pkg.version} · {pkg.license}</summary>
         {pkg.documents.map(doc => <section key={doc.file}>
@@ -40,7 +41,7 @@ export function OpenSourceLicensesDialog({ onClose }: { onClose: () => void }) {
           <pre className="license-text">{doc.text}</pre>
         </section>)}
       </details>)}
-      <div className="modal-buttons"><button type="button" autoFocus onClick={onClose}>닫기</button></div>
+      <div className="modal-buttons"><button type="button" autoFocus onClick={onClose}>{t('common:close')}</button></div>
     </div>
   </div>, document.body)
 }

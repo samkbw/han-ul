@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatDate } from '../../../shared/i18n/format'
 import { escapeTaken, useShortcut } from '../shortcuts'
 import { MessengerRoomHead } from '../messenger/Messenger'
 import { splitScheduleReply } from '@shared/messenger'
@@ -81,10 +83,10 @@ function saveIdeContextPreference(key: string, enabled: boolean) {
   } catch { /* 현재 화면의 토글은 그대로 적용 */ }
 }
 
-const chips = (items: Attachment[], remove?: (index: number) => void, sent?: { conversationId: string; messageId: string; taskId?: string }) => <div className="attachment-chips">{items.map((a, i) => <div className="attachment-chip" title={a.path || '붙여넣은 사진'} key={`${a.path}-${i}`}>
+const chips = (items: Attachment[], remove?: (index: number) => void, sent?: { conversationId: string; messageId: string; taskId?: string }) => <div className="attachment-chips">{items.map((a, i) => <div className="attachment-chip" title={a.path || t('chat:pastedImage')} key={`${a.path}-${i}`}>
   {sent && a.kind === 'image' ? <SentAttachmentImage {...sent} attachment={a} /> :
-    a.thumbnail ? <img src={a.thumbnail} alt={a.name} /> : <span aria-hidden="true">{a.kind === 'folder' ? '📁' : '📄'}</span>}<span>{a.name}</span>{a.outside && <small>(프로젝트 밖)</small>}
-  {remove && <button type="button" aria-label={`${a.name} 첨부 제거`} onClick={() => remove(i)}>✕</button>}
+    a.thumbnail ? <img src={a.thumbnail} alt={a.name} /> : <span aria-hidden="true">{a.kind === 'folder' ? '📁' : '📄'}</span>}<span>{a.name}</span>{a.outside && <small>{t('chat:outsideProject')}</small>}
+  {remove && <button type="button" aria-label={t('chat:removeAttachment', { name: a.name })} onClick={() => remove(i)}>✕</button>}
 </div>)}</div>
 
 // 공식 확장 스크롤 규칙: 움직임 줄이기 설정이면 즉시 이동
@@ -209,7 +211,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         const next = await Promise.all(loaded.map(async a => ({ ...a, outside: a.path ? (await api.invoke('fs.resolve', projectId, a.path)).outside : false })))
         setAttachments(current => {
         const combined = [...current, ...next.filter(a => !a.path || !current.some(c => c.path === a.path))]
-        if (combined.length > 20) { setError('첨부는 한 번에 20개까지 가능합니다.'); return current }
+        if (combined.length > 20) { setError(t('chat:attachmentLimit')); return current }
         return combined
       }) } catch (e) { setError(errText(e)) }
     }).finally(() => { if (--pendingAttachments.current === 0) setAttaching(false) })
@@ -465,7 +467,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       if (event.t === 'unsent') {
         setPendingSend(null)
         restoreSubmittedInput(event.text, event.attachments)
-        setError('메시지를 보내지 않았습니다.')
+        setError(t('chat:notSent'))
         return
       }
       if (event.t === 'pendingInput' && claudePendingInput?.pendingSends.length) setPendingSend(null)
@@ -642,7 +644,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   const toggleRemote = () => { if (commandProvider === 'codex') { setInput(''); setCodexRemoteOpen(true); return } if (conversationId) { setInput(''); void api.invoke('chat.remoteControl', conversationId).catch(e => setError(errText(e))) } }
   const officialCommands = [...(commands ?? []).filter(c => !rcCommands.some(rc => rc.name === c.name)), ...rcCommands]
   if (ideContextAvailable && !officialCommands.some(c => c.name === 'ide')) officialCommands.push({
-    name: 'ide', source: 'hanul', description: ideContextOn ? 'IDE 컨텍스트 끄기' : '활성 파일, 선택 텍스트, 최근 탭 포함',
+    name: 'ide', source: 'hanul', description: ideContextOn ? t('chat:disableIde') : t('chat:ideDescription'),
   })
   const matches: PaletteItem[] = stylesOpen ? outputStyleCommands(claudeOptions.outputStyles ?? []) : !paletteWanted ? []
     : mentionQuery !== null ? [...(currentFiles?.files ?? []), ...filterCommands(agentCommands(claudeOptions.agents ?? []), mentionQuery)]
@@ -827,14 +829,14 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     setSnapshot(s => s?.suggestion ? { ...s, suggestion: undefined } : s)
     refocusInput = true
     console.info('[대화] 보내기')
-    const pendingText = input.trim() || `첨부 ${attachments.length}개`
+    const pendingText = input.trim() || t('chat:attachmentCount', { count: attachments.length })
     if (!invertFollowup || !conversationId) setPendingSend(pendingText)
     let accepted = false
     try {
       const ideContext = ideContextAvailable && ideContextOn && commandProject ? getIdeContext?.(commandProject) : undefined
       const created = !conversationId && draft ? await draft.create(draftIdRef.current ?? undefined) : null
       const id = conversationId ?? created?.id
-      if (!id) throw new Error('대화 번호를 확인할 수 없습니다.')
+      if (!id) throw new Error(t('chat:noConversationId'))
       const outgoing = mini?.room?.prepare ? await mini.room.prepare(input) : input
       const result = await api.invoke('chat.send', id, outgoing, attachments, invertFollowup, choice, ideContext)
       accepted = result.sent
@@ -976,11 +978,11 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   }, [transitionLocked])
   const latestReplyId = messages?.findLast(message => message.role === 'lead' && message.text.trim())?.id
   const proposeFavorite = useCallback((message: Message) => suggestInComposer(message.id === latestReplyId ? FAVORITE_REQUEST :
-    `“${message.text.trim().replace(/\s+/g, ' ').slice(0, 160)}”로 시작하는 답변의 방법을 즐겨찾기로 정리해 줘.`), [latestReplyId, suggestInComposer])
+    t('chat:favoritePrompt', { text: message.text.trim().replace(/\s+/g, ' ').slice(0, 160) })), [latestReplyId, suggestInComposer])
   function favoriteInComposer(message: string) {
-    if (!inputRef.current || inputRef.current.disabled) throw new Error('메시지를 입력할 대화를 먼저 준비해 주세요.')
+    if (!inputRef.current || inputRef.current.disabled) throw new Error(t('chat:prepareConversation'))
     const current = inputRef.current.value.trim()
-    if (current && current !== message.trim()) throw new Error('작성 중인 메시지를 먼저 정리해 주세요.')
+    if (current && current !== message.trim()) throw new Error(t('chat:clearDraft'))
     recalledPrompt.current = null
     setInput(message)
     setStylesOpen(false)
@@ -1005,17 +1007,17 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         : !conversation && draft ? <TeamStrip combined={combinedTeam} lead={{ provider: draft.provider, model: draftSettings.model, accountId: draft.accountId }} disabled={!!active} refreshKey={draftKey} onError={setError} onChangeLead={draft.onLead} />
         : null}
       {conversation && snapshot && !snapshot.account && <span className="chat-lead">
-        <span className="badge warn">리드: 삭제된 계정</span>
-        <button className="ghost small" disabled={transitionLocked || snapshot.switching} onClick={() => { if (selectedWorker) void changeWorkerTab({ type: 'lead' }); setSwitchTo({ provider: 'claude', model: 'default' }) }}>새 리드 고르기</button>
+        <span className="badge warn">{t('chat:deletedLead')}</span>
+        <button className="ghost small" disabled={transitionLocked || snapshot.switching} onClick={() => { if (selectedWorker) void changeWorkerTab({ type: 'lead' }); setSwitchTo({ provider: 'claude', model: 'default' }) }}>{t('chat:chooseNewLead')}</button>
       </span>}
     </>
   // 제목은 목록과 같은 곳(프로젝트 대화 목록)에서 읽어 함께 바뀐다. 목록에 아직 없는 새 대화만 받은 값을 쓴다
   const title = listedTitle ?? conversation?.title
-  const chatHeader = mini?.room ? <MessengerRoomHead title={title ?? mini.room.title ?? '새 대화'} backDisabled={mini.room.backDisabled} onBack={mini.room.onBack} onComplete={mini.room.onComplete} onReopen={mini.room.onReopen} onNewWindow={mini.room.onNewWindow} lead={leadStrip} />
+  const chatHeader = mini?.room ? <MessengerRoomHead title={title ?? mini.room.title ?? t('ai:newChat')} backDisabled={mini.room.backDisabled} onBack={mini.room.onBack} onComplete={mini.room.onComplete} onReopen={mini.room.onReopen} onNewWindow={mini.room.onNewWindow} lead={leadStrip} />
     : <div className="chat-head">
-      <span className="chat-title" title={title}>{title ?? '대화'}</span>
+      <span className="chat-title" title={title}>{title ?? t('ai:chat')}</span>
       {leadStrip}
-      {mini?.onFold && <button className="ghost small mini-fold" disabled={sending || !!snapshot?.switching} onClick={mini.onFold}>접기</button>}
+      {mini?.onFold && <button className="ghost small mini-fold" disabled={sending || !!snapshot?.switching} onClick={mini.onFold}>{t('common:collapse')}</button>}
     </div>
   const ComposerLayout = mini ? 'div' : Fragment
   return <>
@@ -1036,7 +1038,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       onFile={onFile} TranscriptBody={WorkerHistoryBody} onSubagents={setWorkerSubagents} onViewSubagent={setSubagentId}
       leadResult={messages?.findLast(message => message.taskId === selectedWorker.id && (message.kind === 'task_result' || message.kind === 'task_question'))}
       onShowDispatch={() => { setJumpTaskId(selectedWorker.id); void changeWorkerTab({ type: 'lead' }) }} /></div>}
-    <aside hidden={!!selectedWorker || !!selectedSubagent} ref={chatRoot} className="chat" role={workerView ? 'tabpanel' : undefined} aria-label={workerView ? '리드 대화' : undefined} style={dockWidth ? { ['--dock-w' as string]: `${dockWidth}px` } : undefined} onDragEnter={e => {
+    <aside hidden={!!selectedWorker || !!selectedSubagent} ref={chatRoot} className="chat" role={workerView ? 'tabpanel' : undefined} aria-label={workerView ? t('chat:leadConversation') : undefined} style={dockWidth ? { ['--dock-w' as string]: `${dockWidth}px` } : undefined} onDragEnter={e => {
     if (!e.dataTransfer.types.some(t => t === 'Files' || t === 'application/x-hanul-file')) return
     e.preventDefault(); dragDepth.current++; setDragging(true)
   }} onDragOver={e => { if (dragging || e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes('application/x-hanul-file')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }} onDragLeave={e => {
@@ -1048,18 +1050,18 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     if (!internal) return attachLocalFiles(files)
     attach(() => loadExplorerAttachment(JSON.parse(internal)))
   }}>
-    {dragging && <div className="chat-drop-overlay">여기에 놓아 첨부</div>}
+    {dragging && <div className="chat-drop-overlay">{t('chat:dropToAttach')}</div>}
     {(!mini || mini.replyOpen) && <>
     {!workerView && chatHeader}
     <div className="chat-body" ref={chatBody} aria-live="polite" {...scrollHandlers}>
       {mini?.room?.intro}
-      {!conversation && !mini?.room?.notificationRoom && (empty ?? <div className="chat-empty"><p>왼쪽 "대화" 탭에서 새 대화를 만들어 주세요.</p><p className="muted">"+ 새 대화"로 리드 AI를 고를 수 있습니다.</p></div>)}
+      {!conversation && !mini?.room?.notificationRoom && (empty ?? <div className="chat-empty"><p>{t('chat:startConversation')}</p><p className="muted">{t('chat:startConversationHint')}</p></div>)}
       {!conversation && draft && prestart && !sending && (!mini || prestart.state !== 'ready') && <div className={`connecting ${prestart.state}`} role="status" title={prestart.message}>
-        {prestart.state === 'starting' ? <><span className="dots"><i /><i /><i /></span><span className="muted">{providerLabel(draft.provider)} 연결 중…</span></>
-          : prestart.state === 'ready' ? <><span className="ready-dot" aria-hidden="true" /><span className="muted">준비됨</span></>
-          : <span className="muted">미리 연결하지 못했습니다. 보내면 다시 연결합니다.</span>}
+        {prestart.state === 'starting' ? <><span className="dots"><i /><i /><i /></span><span className="muted">{t('chat:connecting', { provider: providerLabel(draft.provider) })}</span></>
+          : prestart.state === 'ready' ? <><span className="ready-dot" aria-hidden="true" /><span className="muted">{t('chat:ready')}</span></>
+          : <span className="muted">{t('chat:prestartFailed')}</span>}
       </div>}
-      {conversation && !snapshot && !awaitingDraftSnapshot && showLoading && <div className="chat-empty" role="status"><p className="muted">대화를 불러오는 중…</p></div>}
+      {conversation && !snapshot && !awaitingDraftSnapshot && showLoading && <div className="chat-empty" role="status"><p className="muted">{t('chat:loadingConversation')}</p></div>}
       {olderButton}
       <div ref={chatContent} className="chat-content">
         {transcript}
@@ -1068,17 +1070,17 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
             <ThinkingStatus thinking={snapshot?.thinking} progress={snapshot?.progress} />)}
         {error && <p role="alert" className="error-text">{error}</p>}
         {loginNeeded && snapshot?.account && <button onClick={() => {
-          setError(snapshot.account!.provider === 'codex' ? '브라우저에서 로그인을 마쳐 주세요…' : '로그인 창에서 완료해 주세요…')
+          setError(snapshot.account!.provider === 'codex' ? t('chat:finishInBrowser') : t('chat:finishInWindow'))
           void api.invoke('accounts.login', snapshot.account!.id).then(status => {
-            if (status === 'ok') { setLoginNeeded(false); setError('로그인했습니다. 메시지를 다시 보내 주세요.') }
-            else setError('아직 로그인되지 않았습니다.')
+            if (status === 'ok') { setLoginNeeded(false); setError(t('chat:signedInResend')) }
+            else setError(t('chat:stillSignedOut'))
           }).catch(e => setError(errText(e)))
-        }}>다시 로그인</button>}
+        }}>{t('chat:signInAgain')}</button>}
       </div>
     </div>
     {latestButton}
     {transition && <LeadTransitionStatus transition={transition} />}
-    {leadStatus && !leadStatus.checking && (!leadStatus.installed || leadStatus.login !== 'ok') && <p className="error-text" role="alert">{!leadStatus.installed ? '설치되어 있지 않습니다.' : '로그인되어 있지 않습니다. 설정 › 계정에서 로그인해 주세요.'}</p>}
+    {leadStatus && !leadStatus.checking && (!leadStatus.installed || leadStatus.login !== 'ok') && <p className="error-text" role="alert">{!leadStatus.installed ? t('chat:notInstalled') : t('chat:notSignedIn')}</p>}
     <ActiveChatProgress cards={cards} leadActivity={leadActivity} leadStartedAt={snapshot?.startedAt} workers={workerTasks}
       onView={workerView ? onViewWorker : undefined} subagents={subagents} onViewSubagent={setSubagentId} />
     {conversationId && (snapshot?.followups || canQueueCodex) && <CodexFollowups
@@ -1088,11 +1090,11 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         if (mounted.current) setSnapshot(s => s && { ...s, followups })
       }).catch(e => setError(errText(e)))} />}
     {visiblePendingSends.length > 0 && <div className="codex-followups">
-      <ul className="codex-followups-list" aria-label="전송 대기 메시지">
+      <ul className="codex-followups-list" aria-label={t('chat:pendingMessages')}>
         {visiblePendingSends.map((text, index) => {
           const queued = snapshot?.queuedInputs?.find(item => item.index === index)
           const label = claudeSendNowLabel(snapshot?.queuedInputs?.length ?? 0, !!queued && queued === snapshot?.queuedInputs?.at(-1), snapshot?.sendNow)
-          const status = queued ? '대기' : preparingInput ? '준비 중' : leadActivity.lead ? '대기 중' : '보내는 중'
+          const status = queued ? t('chat:queued') : preparingInput ? t('chat:preparing') : leadActivity.lead ? t('chat:waiting') : t('chat:sending')
           return <PendingSend key={queued?.id ?? index} text={splitScheduleReply(text).text} status={status}
             reason={queued ? undefined : snapshot?.pendingSendReason} images={queued?.images}
             busy={snapshot?.sendNow === 'sending' || !!sendingId}
@@ -1104,23 +1106,23 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {sendNowMessage && <div role="status" className="codex-followups">{sendNowMessage}</div>}
     </>}
       {mcpOpen && <div className="modal-backdrop mcp-backdrop" onInput={mcpDismiss.backdrop.onInput} onMouseDown={mcpDismiss.backdrop.onMouseDown} onClick={mcpDismiss.backdrop.onClick}><aside className="mcp-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label="MCP">
-        <div className="panel-head"><h2>MCP</h2><button className="icon-btn" aria-label="닫기" onClick={() => setMcpOpen(false)}>×</button></div>
+        <div className="panel-head"><h2>MCP</h2><button className="icon-btn" aria-label={t('common:close')} onClick={() => setMcpOpen(false)}>×</button></div>
         <div className="panel-body"><McpPanel projectId={commandProject ?? undefined} provider={commandProvider} accountId={snapshot?.account?.id} /></div>
       </aside></div>}
     {commandProvider === 'claude' && snapshot?.sessionId && <ClaudeMods sessionId={snapshot.sessionId} isWorking={snapshot.active} dock={wide ? dockEl : null} />}
-    {pluginsOpen && <div className="modal-backdrop mcp-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setPluginsOpen(false) }}><aside className="mcp-dialog" role="dialog" aria-modal="true" aria-label="플러그인" tabIndex={-1} onKeyDown={e => { if (e.key === 'Escape') setPluginsOpen(false) }}><div className="panel-head"><h2>플러그인</h2><button className="icon-btn" aria-label="닫기" onClick={() => setPluginsOpen(false)}>×</button></div><div className="panel-body"><PluginsPanel projectId={commandProject ?? undefined} accountId={snapshot?.account?.id} /></div></aside></div>}
+    {pluginsOpen && <div className="modal-backdrop mcp-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setPluginsOpen(false) }}><aside className="mcp-dialog" role="dialog" aria-modal="true" aria-label={t('chat:plugins')} tabIndex={-1} onKeyDown={e => { if (e.key === 'Escape') setPluginsOpen(false) }}><div className="panel-head"><h2>{t('chat:plugins')}</h2><button className="icon-btn" aria-label={t('common:close')} onClick={() => setPluginsOpen(false)}>×</button></div><div className="panel-body"><PluginsPanel projectId={commandProject ?? undefined} accountId={snapshot?.account?.id} /></div></aside></div>}
     {leadUsageBanner && <LeadUsageBanner notice={leadUsageBanner.notice} onClose={() => setLeadUsageBanner(null)} onMute={() => {
       setLeadUsageBanner(null)
       void api.invoke('chat.muteLeadUsage', leadUsageBanner.id).catch(e => setError(errText(e)))
     }} />}
     <ComposerLayout {...(mini ? { className: 'mini-composer' } : {})}>
-    {mini?.folded && <div className="mini-resume"><span>새 대화</span><span aria-hidden="true"> · </span><button className="ghost small" disabled={!mini.onResume} onClick={mini.onResume}>↩ 이어서 묻기</button></div>}
+    {mini?.folded && <div className="mini-resume"><span>{t('ai:newChat')}</span><span aria-hidden="true"> · </span><button className="ghost small" disabled={!mini.onResume} onClick={mini.onResume}>{t('chat:continueAsking')}</button></div>}
     {mini && !mini.replyOpen && error && <p className="error-text" role="alert">{error}</p>}
-    {mini?.noAccount && !mini.replyOpen && <p className="error-text" role="status">설정에서 사용할 AI 계정을 연결해 주세요.</p>}
+    {mini?.noAccount && !mini.replyOpen && <p className="error-text" role="status">{t('chat:connectAccount')}</p>}
     {mini?.room?.aboveComposer?.(snapshot?.messages.filter(m => m.role === 'user').length ?? 0)}
     {mini?.room?.replaceComposer}
-    {transitionLocked && <div id={transitionHintId} className="muted small" role="status">리드 변경 중…</div>}
-    {completed && <p className="muted small" role="status">완료한 대화입니다. 대화 메뉴에서 다시 열 수 있습니다.</p>}
+    {transitionLocked && <div id={transitionHintId} className="muted small" role="status">{t('chat:changingLead')}</div>}
+    {completed && <p className="muted small" role="status">{t('chat:completed')}</p>}
     <form className="composer" hidden={!!mini?.room?.replaceComposer || completed} onSubmit={e => { e.preventDefault(); if (commandMenuOpen) closeComposerPalette(); if (!completed) void send() }}>
       <input ref={filePicker} type="file" multiple hidden onChange={e => {
         attachLocalFiles(Array.from(e.currentTarget.files ?? []))
@@ -1136,7 +1138,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         if (!images.length) return
         e.preventDefault()
         attach(async () => Promise.all(images.map(async file => {
-          if (file.size > 5 * 1024 * 1024) throw new Error('사진은 한 장에 5MB까지 가능합니다.')
+          if (file.size > 5 * 1024 * 1024) throw new Error(t('chat:imageLimit'))
           const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(file) })
           return api.invoke('attachments.paste', data)
         })))
@@ -1190,8 +1192,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
           e.preventDefault()
           if (!e.repeat && (input.trim() || attachments.length) && (snapshot?.account || draft) && !snapshot?.switching) void send()
         }
-      }} disabled={!canType} aria-describedby={transitionLocked ? transitionHintId : undefined} placeholder={transitionLocked ? '리드 변경 중…' : suggestion ?? (snapshot?.account || draft ? '리드 AI에게 말하기 (Enter 보내기 · Shift+Enter 줄바꿈)' : '대화를 고르면 말할 수 있습니다')}
-        title={suggestion ? 'Tab으로 제안을 입력합니다' : undefined} />
+      }} disabled={!canType} aria-describedby={transitionLocked ? transitionHintId : undefined} placeholder={transitionLocked ? t('chat:changingLead') : suggestion ?? (snapshot?.account || draft ? t('chat:messagePlaceholder') : t('chat:choosePlaceholder'))}
+        title={suggestion ? t('chat:acceptSuggestion') : undefined} />
       {codexRemoteOpen && rcOffered && commandProvider === 'codex' && <div className="rc-menu" role="dialog" aria-label="Remote Control">
         <p>Applies to local sessions; cloud sessions are unaffected.</p>
         {rcState.status === 'error' && rcState.error && <p role="alert" className="error-text">{rcState.error}</p>}
@@ -1199,8 +1201,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
           <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId).catch(e => setError(errText(e))) }}>{rcState.status === 'disconnected' ? 'Enable' : 'Disable'}</button>
           <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId, 'pair').catch(e => setError(errText(e))) }}>Add device</button>
         </>}
-        <button onClick={() => setCodexRemoteOpen(false)} aria-label="닫기">×</button>
-        {rcState.pairing && <p>Enter this pairing code on your other device: <strong>{rcState.pairing.code}</strong><br />{new Date(rcState.pairing.expiresAt * 1000).toLocaleString()}{rcState.pairing.claimed ? ' ✓' : ''}</p>}
+        <button onClick={() => setCodexRemoteOpen(false)} aria-label={t('common:close')}>×</button>
+        {rcState.pairing && <p>Enter this pairing code on your other device: <strong>{rcState.pairing.code}</strong><br />{formatDate(rcState.pairing.expiresAt * 1000, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}{rcState.pairing.claimed ? ' ✓' : ''}</p>}
       </div>}
       <ComposerBar provider={commandProvider}
         canEdit={canType}
@@ -1249,18 +1251,18 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         setLeadUsagePrompt(null); requestAnimationFrame(() => inputRef.current?.focus())
       }} />}
     {switchTo && snapshot && !transitionLocked && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="switch-lead-title">
-      <h3 id="switch-lead-title">리드 변경</h3>
-      {snapshot.account ? <p>새 리드에게 지금 리드({name})의 대화 위치를 알려 줍니다. 필요할 때 최근 대화부터 읽습니다.</p>
-        : <p>이 대화의 리드 계정이 지워졌습니다. 새 리드를 고르면 대화를 이어갈 수 있습니다. 대화 목록은 그대로 남습니다.</p>}
-      {snapshot.active && <p role="alert">답변 중입니다. 답변이 끝나기를 기다리거나 중지한 뒤 바꿔 주세요.
-        <button className="small" onClick={() => { if (conversationId) void api.invoke('chat.cancel', conversationId).catch(e => setError(errText(e))) }}>중지</button></p>}
-      {switchTo.account ? <p className="provider-mark" data-provider={switchTo.provider}>새 리드 · {switchTo.account.name}</p> : <label className="provider-choice">새 리드 <select value={switchTo.provider} onChange={e => setSwitchTo({ provider: e.target.value as Provider, model: 'default' })}>
+      <h3 id="switch-lead-title">{t('ai:changeLead')}</h3>
+      {snapshot.account ? <p>{t('chat:newLeadContext', { name })}</p>
+        : <p>{t('chat:leadDeleted')}</p>}
+      {snapshot.active && <p role="alert">{t('ai:waitReply')}
+        <button className="small" onClick={() => { if (conversationId) void api.invoke('chat.cancel', conversationId).catch(e => setError(errText(e))) }}>{t('chat:stop')}</button></p>}
+      {switchTo.account ? <p className="provider-mark" data-provider={switchTo.provider}>{t('chat:newLead')} · {switchTo.account.name}</p> : <label className="provider-choice">{t('chat:newLead')} <select value={switchTo.provider} onChange={e => setSwitchTo({ provider: e.target.value as Provider, model: 'default' })}>
         {(['claude', 'codex'] as const).filter(p => !snapshot.account || p !== snapshot.account.provider).map(p => <option key={p} value={p}>{p === 'claude' ? 'Claude' : 'Codex'}</option>)}
       </select></label>}
-      <div className="dialog-actions"><button onClick={() => setSwitchTo(null)}>취소</button>
-        <button className="primary" disabled={transitionLocked || snapshot.active} onClick={() => void switchLead()}>바꾸기</button></div>
+      <div className="dialog-actions"><button onClick={() => setSwitchTo(null)}>{t('common:cancel')}</button>
+        <button className="primary" disabled={transitionLocked || snapshot.active} onClick={() => void switchLead()}>{t('chat:change')}</button></div>
     </div></div>}
-    {wide && commandProvider === 'claude' && <div className="claude-mod-dock" ref={setDockEl}><div className="claude-mod-dock-handle" role="separator" aria-orientation="vertical" aria-label="플러그인 패널 폭 조절" onPointerDown={e => {
+    {wide && commandProvider === 'claude' && <div className="claude-mod-dock" ref={setDockEl}><div className="claude-mod-dock-handle" role="separator" aria-orientation="vertical" aria-label={t('chat:dockWidth')} onPointerDown={e => {
       const root = chatRoot.current
       if (!root) return
       e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId)
@@ -1544,10 +1546,10 @@ function useTranscriptScroll(
         lastTop.current = body.scrollTop
         setHistoryAnchor(null)
       }
-    }}>최신으로 ↓</button>
+    }}>{t('chat:latest')}</button>
   const olderButton = historyStart > 0 && <button type="button" className="ghost small chat-older" onClick={() => {
     if (chatBody.current) loadOlder(chatBody.current)
-  }}>이전 메시지 더 보기</button>
+  }}>{t('chat:showEarlier')}</button>
   return { chatBody, chatContent, followsLatest, setHasNewContent, claudeSentAt, claudeGlide, scrollHandlers, latestButton, historyStart, olderButton }
 }
 
@@ -1601,7 +1603,7 @@ function transcriptTimeline(messages: Message[] | null | undefined, workerTasks?
     if (notices.has(task.id)) continue
     const position = timeline.findIndex(message => message.taskId === task.id || message.createdAt > task.startedAt)
     timeline.splice(position < 0 ? timeline.length : position, 0, {
-      id: `dispatch:${task.id}`, kind: 'task_dispatch', taskId: task.id, taskTitle: task.title, text: `팀에 맡김 · ${task.title}`,
+      id: `dispatch:${task.id}`, kind: 'task_dispatch', taskId: task.id, taskTitle: task.title, text: t('ai:dispatched', { title: task.title }),
       role: 'system', accountId: null, provider: null, createdAt: task.startedAt
     })
   }
@@ -1627,7 +1629,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
     const activeFrom = requestIndex >= 0 ? requestIndex : startedIndex >= 0 ? startedIndex : timeline.length
     const activeMessageIds = new Set(timeline.slice(Math.max(activeFrom, historyStart)).map(message => message.id))
     const favoriteAnswers = onFavorite && !readOnly ? favoriteAnswerIds(timeline, activeFrom) : undefined
-    const who = (m: Message) => m.role === 'system' ? '알림' : `${m.provider === 'claude' ? 'Claude' : m.provider === 'codex' ? 'Codex' : ''}${m.role === 'lead' && !readOnly ? ' (리드)' : ''}`
+    const who = (m: Message) => m.role === 'system' ? t('chat:notice') : `${m.provider === 'claude' ? 'Claude' : m.provider === 'codex' ? 'Codex' : ''}${m.role === 'lead' && !readOnly ? t('chat:leadSuffix') : ''}`
     const dispatchCard = (message: Message) => {
       const view = dispatchView(message, cards ?? [], timeline)
       const task = message.taskId ? tasks.get(message.taskId) : undefined
@@ -1661,7 +1663,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
       if (Array.isArray(message)) return <CompletedActivities key={message[0].id} messages={message} />
       if ('explored' in message) return <ExploredActivities key={message.messages[0].id} exploration={message} />
       if (message.id === instructionId) return <details className="worker-instruction" key={message.id}>
-        <summary>리드가 맡긴 지시</summary><div className="plain">{message.text}</div>
+        <summary>{t('chat:assignedInstruction')}</summary><div className="plain">{message.text}</div>
         {!!message.attachments?.length && chips(message.attachments, undefined, fileContext && { ...fileContext, messageId: message.id })}
       </details>
       if (message.kind === 'lead_change') return <div className="chat-divider" role="separator" key={message.id}>{message.text}</div>
@@ -1671,7 +1673,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
       // Claude's local command output keeps this ID in both the live stream and the saved transcript.
       const isClaudeCommandOutput = provider === 'claude' &&
         (message.id.endsWith(':local-command') || message.sourceIds?.some(id => id.endsWith(':local-command')))
-      const responseCopyLabel = provider === 'claude' ? (isClaudeCommandOutput ? '메시지 복사' : '답변 복사') : '복사'
+      const responseCopyLabel = provider === 'claude' ? (isClaudeCommandOutput ? t('chat:copyMessage') : t('chat:copyReply')) : t('chat:copy')
       return <Fragment key={message.id}>
         {message.kind === 'task_dispatch' ? dispatchCard(message) : <>
         {message.provider !== 'claude' && message.elapsedMs !== undefined && <LeadElapsed elapsedMs={message.elapsedMs} />}
@@ -1691,7 +1693,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
               <div className="bubble">{commandRecord(userReply?.text ?? message.text)}{!!message.attachments?.length &&
                 chips(message.attachments, undefined, fileContext && { ...fileContext, messageId: message.id })}</div>
               {provider === 'codex' && message.text.trim() && <div className="chat-copy-actions codex">
-                <CopyButton text={userReply?.text ?? message.text} label="메시지 복사" copiedLabel="복사됨" feedbackMs={1500} className="chat-message-copy" />
+                <CopyButton text={userReply?.text ?? message.text} label={t('chat:copyMessage')} copiedLabel={t('chat:copied')} feedbackMs={1500} className="chat-message-copy" />
               </div>}
             </div>
           </article>
@@ -1700,9 +1702,9 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
             {message.role === 'system' ? <div className="plain">{message.text}</div> : <MarkdownReply text={message.text} onFile={onFile} onError={onReplyError} copyCode={message.role === 'lead' ? provider : undefined} />}
             {message.files?.length && conversationId ? <ResultFiles conversationId={conversationId} files={message.files} onError={setError} onOpen={onFile} /> : null}
             {(canCopyResponse || favoriteAnswers?.has(message.id)) && <div className={`chat-copy-actions ${provider}`}>
-              {canCopyResponse && <CopyButton text={message.text} label={responseCopyLabel} copiedLabel={provider === 'codex' ? '복사됨' : undefined} className="chat-message-copy" />}
-              {onFavorite && favoriteAnswers?.has(message.id) && <button type="button" className="small favorite-star" title="이 방법을 즐겨찾기에 추가"
-                aria-label="이 방법을 즐겨찾기에 추가" onClick={() => onFavorite(message)}>☆</button>}
+              {canCopyResponse && <CopyButton text={message.text} label={responseCopyLabel} copiedLabel={provider === 'codex' ? t('chat:copied') : undefined} className="chat-message-copy" />}
+              {onFavorite && favoriteAnswers?.has(message.id) && <button type="button" className="small favorite-star" title={t('chat:saveFavorite')}
+                aria-label={t('chat:saveFavorite')} onClick={() => onFavorite(message)}>☆</button>}
             </div>}
           </article>}
         </>}

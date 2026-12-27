@@ -1,12 +1,13 @@
+import { t } from '../../shared/i18n'
+import { formatNumber } from '../../shared/i18n/format'
 import type { Message, Provider, RewindMode, RewindPreview } from '../../shared/ipc-types'
 
 /** 메시지 작업 메뉴(VS Code 확장의 사용자 메시지 메뉴와 같은 순서·뜻) */
 export const REWIND_ACTIONS: { mode: RewindMode; label: string }[] = [
-  { mode: 'conversation', label: '여기서 대화 분기' },
-  { mode: 'code', label: '여기로 코드 되돌리기' },
-  { mode: 'both', label: '대화 분기하고 코드 되돌리기' }
+  { mode: 'conversation', get label() { return t('chat:forkHere') } },
+  { mode: 'code', get label() { return t('chat:rewindHere') } },
+  { mode: 'both', get label() { return t('chat:forkAndRewind') } }
 ]
-export const REWIND_WARNING = '되돌린 파일은 통째로 예전 상태로 돌아가며, 그 뒤에 누가 바꾼 내용도 사라집니다. 다른 파일에 대한 Bash 변경은 되돌리지 않습니다.'
 
 /** 공식 기능이 없다고 확인된 것(앱을 다시 켤 때까지 숨긴다) */
 const hidden = new Set<'code' | 'conversation'>()
@@ -25,7 +26,12 @@ export function canRewind(message: Message, leadProvider: Provider | null | unde
 export function rewindSummary(p: Extract<RewindPreview, { supported: true }>): string | null {
   const files = p.filesChanged?.length ?? 0
   if (!files) return null
-  return `${(p.deletions ?? 0).toLocaleString()}줄이 지워지고 ${(p.insertions ?? 0).toLocaleString()}줄이 추가됩니다 (파일 ${files}개):`
+  const deletions = p.deletions ?? 0, insertions = p.insertions ?? 0
+  return t('chat:rewindSummary', {
+    removed: t('chat:linesRemoved', { count: deletions, value: formatNumber(deletions) }),
+    added: t('chat:linesAdded', { count: insertions, value: formatNumber(insertions) }),
+    count: files
+  })
 }
 /** 되돌리기 버튼을 누를 수 있는지(VS Code와 같음: 바뀐 파일이 있거나, 대화 분기도 하는 경우) */
 export function rewindReady(p: RewindPreview | null, willFork: boolean): boolean {

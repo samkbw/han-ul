@@ -1,5 +1,6 @@
 // 일반 모드 가운데 칸: 편집기 + 터미널 패널(아래쪽·오른쪽·편집기 탭). 위치·크기는 저장한다.
 // 위치를 바꿔도 터미널 패널은 같은 자리(같은 React 요소)에 두어 터미널이 끊기지 않게 하고, 배치는 CSS로 바꾼다.
+import { t } from '../../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ProjectTaskTerminal, TerminalLayout } from '@shared/ipc-types'
 import { clampTerminal, DEFAULT_TERMINAL } from '@shared/terminalLayout'
@@ -31,14 +32,14 @@ export function CenterArea({ editor, revealSidebar, projectId, open, onOpen, onE
   return <div className={`center-area${revealSidebar ? ' sidebar-closed' : ''} term-${shown ? pos : 'none'}`} ref={box} style={style}>
     {revealSidebar && <div className="center-sidebar-toggle">{revealSidebar}</div>}
     {shown && pos === 'tab' && <div className="center-tabs" role="tablist">
-      <button role="tab" aria-selected={tab === 'editor'} className={tab === 'editor' ? 'on' : ''} onClick={() => setTab('editor')}>편집기</button>
-      <button role="tab" aria-selected={tab === 'terminal'} className={tab === 'terminal' ? 'on' : ''} onClick={() => setTab('terminal')}>터미널</button>
+      <button role="tab" aria-selected={tab === 'editor'} className={tab === 'editor' ? 'on' : ''} onClick={() => setTab('editor')}>{t('workspace:editor')}</button>
+      <button role="tab" aria-selected={tab === 'terminal'} className={tab === 'terminal' ? 'on' : ''} onClick={() => setTab('terminal')}>{t('workspace:terminal')}</button>
     </div>}
     <div className="center-editor" style={{ display: editorHidden ? 'none' : undefined }}>{editor}</div>
     {projectId && <TerminalPanel projectId={projectId} visible={shown && (pos !== 'tab' || tab === 'terminal')} position={pos} launched={launched} onTaskAttached={onTaskAttached}
       onPosition={p => save({ ...layout, position: p })} onHide={() => onOpen(false)} onError={onError} />}
-    {shown && pos !== 'tab' && <div role="separator" aria-orientation={pos === 'bottom' ? 'horizontal' : 'vertical'} aria-label="터미널 크기 조절" tabIndex={0}
-      title="터미널 크기 조절 (끌기)" className={`terminal-handle ${pos} ${dragging ? 'dragging' : ''}`}
+    {shown && pos !== 'tab' && <div role="separator" aria-orientation={pos === 'bottom' ? 'horizontal' : 'vertical'} aria-label={t('workspace:resizeTerminal')} tabIndex={0}
+      title={t('workspace:resizeTerminalHint')} className={`terminal-handle ${pos} ${dragging ? 'dragging' : ''}`}
       style={pos === 'bottom' ? { bottom: layout.size } : { right: layout.size }}
       onPointerDown={e => {
         if (e.button !== 0) return

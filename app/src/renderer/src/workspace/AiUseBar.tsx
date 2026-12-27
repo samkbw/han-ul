@@ -1,4 +1,5 @@
 // AI가 웹 페이지에 입력하는 동안 표시하고, 입력이 끝나면 원래 포커스로 돌아간다.
+import { t } from '../../../shared/i18n'
 import { useEffect, useState, type RefObject } from 'react'
 import type { WebviewTag } from 'electron'
 import { api } from '../api'
@@ -36,7 +37,7 @@ export function AiUseBar({ view }: { view: RefObject<WebviewTag | null> }) {
     void api.invoke('browser.stopAi', conversation).catch(error => console.error('[브라우저] AI 멈춤 오류', error))
   }
   return <div className="browser-ai" role="status">
-    <span>AI가 이 탭을 쓰는 중</span>
-    <button type="button" className="small" onMouseDown={event => event.preventDefault()} onClick={stop}>멈춤</button>
+    <span>{t('workspace:aiUsingTab')}</span>
+    <button type="button" className="small" onMouseDown={event => event.preventDefault()} onClick={stop}>{t('workspace:stop')}</button>
   </div>
 }

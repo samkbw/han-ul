@@ -1,11 +1,12 @@
 // 실제 위치를 확인하고 프로젝트 밖 접근에는 명시적인 허용을 요구한다.
+import { t } from '../../shared/i18n'
 import { realFs } from '../fs/realFs'
 const { existsSync, realpathSync } = realFs
 import path from 'node:path'
 
 export class PathEscapeError extends Error {
   constructor(public absolutePath: string) {
-    super(`프로젝트 폴더 밖의 경로는 명시적인 허용이 필요합니다: ${absolutePath}`)
+    super(t('main:outsideProject', { path: absolutePath }))
     this.name = 'PathEscapeError'
   }
 }

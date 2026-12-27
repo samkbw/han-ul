@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync } from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -26,7 +27,7 @@ const sandboxes = ['read-only', 'workspace-write', 'danger-full-access']
 export function parseSettingsJson(text: string): any {
   const errors: ParseError[] = []
   const value = parse(text || '{}', errors, { allowTrailingComma: true })
-  if (errors.length) throw new Error('설정 파일의 JSON 형식을 확인해 주세요.')
+  if (errors.length) throw new Error(t('main:invalidJson'))
   return value
 }
 export function readSettingsSource(file: string): string {
@@ -88,10 +89,10 @@ export function savePermissions(acc: Account, mode: string, sandbox: string, use
     const current = readPermissions(acc)
     let text = readSettingsSource(current.file)
     if (acc.provider === 'claude') {
-      if (!modes.includes(mode)) throw new Error('권한 모드를 골라 주세요.')
+      if (!modes.includes(mode)) throw new Error(t('main:choosePermission'))
       text = editSettingsJson(text, ['permissions', 'defaultMode'], mode)
     } else {
-      if (!(mode === '' || policies.includes(mode) || mode === current.mode) || !(sandbox === '' || sandboxes.includes(sandbox) || sandbox === current.sandbox)) throw new Error('권한 모드를 골라 주세요.')
+      if (!(mode === '' || policies.includes(mode) || mode === current.mode) || !(sandbox === '' || sandboxes.includes(sandbox) || sandbox === current.sandbox)) throw new Error(t('main:choosePermission'))
       if (mode !== current.mode) text = editToml(text, 'approval_policy', mode)
       if (sandbox !== current.sandbox) text = editToml(text, 'sandbox_mode', sandbox)
     }

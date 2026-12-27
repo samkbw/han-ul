@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { Provider } from '../shared/ipc-types'
 import { desktopLink, DESKTOP_SCHEMES } from '../shared/desktopLink'
 import { appUrl } from './browser/url'
@@ -8,12 +9,12 @@ export type DesktopDeps = { protocolApp: (scheme: string) => string; openExterna
 export async function openDesktopApp(provider: Provider, folder: string, deps: DesktopDeps): Promise<{ opened: boolean; notice?: string }> {
   const started = Date.now()
   const link = desktopLink(provider, folder)
-  if (!link) throw new Error('이 AI는 데스크톱 앱 링크가 없습니다.')
+  if (!link) throw new Error(t('main:noDesktopLink'))
   const url = appUrl(link.url, DESKTOP_SCHEMES)
   log.info('app', `desktop open start ${provider} ${link.scheme}://`)
   if (!deps.protocolApp(link.scheme)) {
     log.warn('app', `desktop app not registered: ${link.scheme}://`)
-    return { opened: false, notice: `${link.name} 데스크톱 앱이 설치되어 있지 않습니다.` }
+    return { opened: false, notice: t('main:desktopMissing', { name: link.name }) }
   }
   try { await deps.openExternal(url) } catch (e) { log.error('app', `desktop open error ${provider}: ${String(e)}`); throw e }
   log.info('app', `desktop open done ${provider} ${Date.now() - started}ms`)

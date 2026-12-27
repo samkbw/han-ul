@@ -2,6 +2,7 @@ import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { resources } from '../src/shared/i18n/resources'
 
 const read = (name: string) => readFileSync(new URL(`../src/renderer/src/components/${name}`, import.meta.url), 'utf8')
 
@@ -21,6 +22,7 @@ test('사용량 규칙은 변경과 기본값을 검토한 뒤에만 적용한�
   const rules = read('RulesSettings.tsx'), usage = read('UsageRules.tsx')
   assert.match(rules, /<UsageRules\b[^>]*leadProvider=\{leadProvider\}/)
   assert.doesNotMatch(rules, /USAGE_RULE_ASK|사용량 권장 규칙/)
+  assert.doesNotMatch(JSON.stringify(resources.ko.rules), /사용량 권장 규칙/)
   assert.match(usage, /entries\.map\(/)
   assert.match(usage, /onChange=\{e => editRule\(index, prefix, e\.target\.value\)\}/)
   assert.match(usage, /api\.invoke\('rules\.reviewUsage', projectId, provider, draft\)/)

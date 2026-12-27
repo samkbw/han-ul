@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { presentationFiles, sentFileName, sentImageType } from '@shared/sentFiles'
 import { api, errText } from '../api'
@@ -11,7 +12,7 @@ interface FileContext {
 }
 
 export function SentFiles({ files, ...context }: FileContext & { files: NonNullable<ReturnType<typeof presentationFiles>> }) {
-  return <section className="sent-files result-files fade-in" aria-label="받은 파일">
+  return <section className="sent-files result-files fade-in" aria-label={t('chat:receivedFiles')}>
     {files.caption && <p className="sent-files-caption">{files.caption}</p>}
     {files.paths.map(file => <SentFile key={file} {...context} file={file} inline={files.inline && !!sentImageType(file)} />)}
   </section>
@@ -35,8 +36,8 @@ function SentFile({ conversationId, messageId, taskId, onError, file, inline }: 
     {image && <ImagePreview image={image} name={name} onError={() => setImage(undefined)} />}
     <div className="sent-file-card">
       <span className="result-file-name" title={file}>{name}</span>
-      <button type="button" className="small" onClick={() => run('open')}>열기</button>
-      <button type="button" className="small" onClick={() => run('show')}>폴더에서 보기</button>
+      <button type="button" className="small" onClick={() => run('open')}>{t('chat:open')}</button>
+      <button type="button" className="small" onClick={() => run('show')}>{t('chat:showInFolder')}</button>
     </div>
   </div>
 }
@@ -46,11 +47,11 @@ export function ImagePreview({ image, name, onError, className = 'sent-file-prev
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   return <>
-    <button type="button" className={className} aria-label={`${name} 크게 보기`} onClick={() => dialog.current?.showModal()}>
+    <button type="button" className={className} aria-label={t('chat:enlarge', { name })} onClick={() => dialog.current?.showModal()}>
       <img src={image} alt={name} onError={onError} />
     </button>
     <dialog ref={dialog} className="sent-file-dialog" aria-label={name} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
-      <button type="button" className="icon-btn sent-file-close" aria-label="닫기" title="닫기 (Esc)" autoFocus onClick={() => dialog.current?.close()}>×</button>
+      <button type="button" className="icon-btn sent-file-close" aria-label={t('common:close')} title={t('chat:closeEsc')} autoFocus onClick={() => dialog.current?.close()}>×</button>
       <img src={image} alt={name} />
     </dialog>
   </>

@@ -1,4 +1,4 @@
-import { t } from '../../shared/i18n'
+import { i18n, t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import type { Adapter, Account } from '../adapters/types'
 import { log } from '../log'
@@ -88,7 +88,8 @@ export async function reviewUsageRules(adapter: Adapter, account: Account, cwd: 
     'Do not call tools, read or change files, or delegate. Detect semantic duplicates and contradictory requirements. Omit exact duplicates already listed.',
     'Account for scope: teammate rules apply in team mode; an AGENTS.override.md supersedes AGENTS.md in that scope for Codex.',
     'The proposed usage rules become the single home for these topics: for every duplicate and conflict in an editable source, propose an edit that removes the existing line (replacement "") or rewrites it to keep only its non-overlapping part. Copy "existing" exactly as one full line of that source. Editable sources: ' + sources.filter(s => s.file).map(s => JSON.stringify(s.label)).join(', ') + '.',
-    'Return only JSON: {"duplicates":[],"conflicts":[],"edits":[]}. Each finding is {"rule":"proposed text","source":"source label","existing":"existing text","reason":"short explanation in Korean"}. Each edit is {"source":"source label","existing":"exact existing line","replacement":"new line or empty","reason":"short explanation in Korean"}.'
+    'Return only JSON: {"duplicates":[],"conflicts":[],"edits":[]}. Each finding is {"rule":"proposed text","source":"source label","existing":"existing text","reason":"short explanation"}. Each edit is {"source":"source label","existing":"exact existing line","replacement":"new line or empty","reason":"short explanation"}.',
+    `Write every reason in the app display language (${i18n.language}).`
   ].join(' ')
   const reply = await ruleReviewTurn(adapter, account, cwd, instructions, JSON.stringify({ proposed: body, sources, exactDuplicates: exact }))
   const review = parseUsageReview(reply.trim())

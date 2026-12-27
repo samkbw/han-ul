@@ -1,10 +1,12 @@
+import { Trans } from 'react-i18next'
+import { t } from '../../../shared/i18n'
 // Claude 사용자 메시지의 되돌리기(VS Code 확장과 같음): 메시지 작업 메뉴 → 대화 분기 / 코드 되돌리기(미리 보기 창) / 둘 다
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuDismiss } from '../useMenuDismiss'
 import type { Conversation, Message, RewindMode, RewindOutcome, RewindPreview } from '@shared/ipc-types'
 import { api, errText } from '../api'
-import { REWIND_WARNING, hideRewind, rewindActions, rewindReady, rewindSummary, setPrefill } from '../rewind'
+import { hideRewind, rewindActions, rewindReady, rewindSummary, setPrefill } from '../rewind'
 
 export function RewindMenu({ disabled = false, conversationId, message, onOpen, onNew, onError }: {
   disabled?: boolean; conversationId: string; message: Message; onOpen?: (c: Conversation) => void; onNew?: () => void; onError: (text: string) => void
@@ -55,7 +57,7 @@ export function RewindMenu({ disabled = false, conversationId, message, onOpen, 
     else setDialog(mode)
   }
   return <div className="rewind-menu">
-    <button ref={button} type="button" className="ghost small rewind-button" title="메시지 작업" aria-label="메시지 작업" aria-expanded={menu} disabled={busy || disabled} onClick={toggle}>↶</button>
+    <button ref={button} type="button" className="ghost small rewind-button" title={t('chat:messageActions')} aria-label={t('chat:messageActions')} aria-expanded={menu} disabled={busy || disabled} onClick={toggle}>↶</button>
     {menu && createPortal(<div className="rewind-popup" role="menu" style={pos}>
       {rewindActions().map(a => <button type="button" role="menuitem" disabled={busy || disabled} key={a.mode} onClick={() => pick(a.mode)}>{a.label}</button>)}
     </div>, document.body)}
@@ -90,20 +92,20 @@ function RewindDialog({ conversationId, messageId, willFork, busy, onClose, onCo
   const result = preview?.supported ? preview : null
   const summary = result ? rewindSummary(result) : null
   return <div className="modal-backdrop">
-    <div className="modal rewind-dialog" role="dialog" aria-modal="true" aria-label={willFork ? '분기하고 되돌리기' : '코드 되돌리기'}>
-      <h3>{willFork ? '분기하고 되돌리기' : '코드 되돌리기'}</h3>
-      {willFork && <p className="muted">되돌린 뒤 새 분기 대화가 만들어집니다.</p>}
-      {loading && <p className="muted" role="status">코드 변경 확인 중…</p>}
+    <div className="modal rewind-dialog" role="dialog" aria-modal="true" aria-label={willFork ? t('chat:forkRewindTitle') : t('chat:rewindCode')}>
+      <h3>{willFork ? t('chat:forkRewindTitle') : t('chat:rewindCode')}</h3>
+      {willFork && <p className="muted">{t('chat:forkNotice')}</p>}
+      {loading && <p className="muted" role="status">{t('chat:checkingChanges')}</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       {result && !result.canRewind && result.error && <p role="alert" className="error-text">{result.error}</p>}
       {result?.canRewind && <>
         {summary ? <><p>{summary}</p><ul className="rewind-files">{result.filesChanged!.map(f => <li key={f}>{f}</li>)}</ul></>
-          : <p>코드가 <strong>바뀌지 않았으므로</strong> 되돌릴 코드가 없습니다.</p>}
-        <p className="muted rewind-warning">⚠ {REWIND_WARNING}</p>
+          : <p><Trans ns="chat" i18nKey="noCodeChanges" components={{ strong: <strong /> }} /></p>}
+        <p className="muted rewind-warning">⚠ {t('chat:rewindWarning')}</p>
       </>}
       <div className="modal-buttons">
-        <button className="primary" disabled={busy || !rewindReady(preview, willFork)} onClick={onConfirm}>{willFork ? '계속' : '되돌리기'}</button>
-        <button disabled={busy} onClick={onClose}>취소</button>
+        <button className="primary" disabled={busy || !rewindReady(preview, willFork)} onClick={onConfirm}>{willFork ? t('chat:continue') : t('chat:rewind')}</button>
+        <button disabled={busy} onClick={onClose}>{t('common:cancel')}</button>
       </div>
     </div>
   </div>

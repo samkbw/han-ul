@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { Message, WorkerViewTask } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -24,7 +25,7 @@ export function subagentTasks(messages: Message[] | null | undefined, workerTask
         agentThreadId,
         workerTaskId,
         title: provider === 'claude' ? claudeAgentTitle(activity) :
-          activity.type === 'subAgentActivity' && activity.name !== activity.type ? activity.name : `서브에이전트 ${agentThreadId?.slice(-8)}`,
+          activity.type === 'subAgentActivity' && activity.name !== activity.type ? activity.name : t('chat:subagentName', { id: agentThreadId?.slice(-8) ?? '' }),
         provider,
         status: live ? 'running' : state === 'failed' ? 'error' : state === 'interrupted' ? 'stopped' : 'done',
         startedAt: message.createdAt,

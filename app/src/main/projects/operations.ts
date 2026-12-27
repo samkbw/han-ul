@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { realFsp as fs } from '../fs/realFs'
 import path from 'node:path'
 import { logOp } from '../log'
@@ -6,14 +7,14 @@ import { isInside, resolveInside, toRel } from './paths'
 export function validateName(name: string): void {
   if (typeof name !== 'string' || !name.trim() || /[\\/:*?"<>|\x00-\x1f]/.test(name) ||
       /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)) {
-    throw new Error('사용할 수 없는 이름입니다. 빈 이름·금지 문자·Windows 예약 이름은 쓸 수 없습니다.')
+    throw new Error(t('main:invalidName'))
   }
 }
 
 function entryPath(root: string, rel: string): string {
   const target = resolveInside(root, rel)
   if (target.toLowerCase() === resolveInside(root, '').toLowerCase()) {
-    throw new Error('프로젝트 루트 폴더는 바꾸거나 지울 수 없습니다.')
+    throw new Error(t('main:projectRoot'))
   }
   return target
 }
@@ -25,7 +26,7 @@ async function unused(target: string): Promise<void> {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return
     throw e
   }
-  throw new Error('같은 이름의 파일이나 폴더가 이미 있습니다. 덮어쓸 수 없습니다.')
+  throw new Error(t('main:noOverwrite'))
 }
 
 export function createEntry(root: string, dir: string, name: string, isDir: boolean): Promise<string> {
@@ -58,9 +59,9 @@ export function copyEntry(root: string, rel: string, dir: string): Promise<strin
   return logOp('files', `copy ${rel} -> ${dir}`, async () => {
     const real = resolveInside(root, '')
     const source = entryPath(root, rel)
-    if ((await fs.lstat(path.resolve(real, rel))).isSymbolicLink()) throw new Error('링크는 복사할 수 없습니다.')
+    if ((await fs.lstat(path.resolve(real, rel))).isSymbolicLink()) throw new Error(t('main:copyLink'))
     const parent = resolveInside(root, dir)
-    if (isInside(source, parent)) throw new Error('폴더를 자기 자신이나 하위 폴더로 복사할 수 없습니다.')
+    if (isInside(source, parent)) throw new Error(t('main:copyIntoSelf'))
     const ext = (await fs.stat(source)).isDirectory() ? '' : path.extname(source)
     const base = path.basename(source, ext)
     for (let count = 0; ; count++) {

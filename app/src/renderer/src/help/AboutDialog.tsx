@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatHanulInfo, type HanulInfo } from '@shared/help'
@@ -25,16 +26,16 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
       const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
       buttons[(index + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus()
     }}>
-      <DialogHead onClose={onClose}><h3 id="hanul-info-title">한울 정보</h3></DialogHead>
+      <DialogHead onClose={onClose}><h3 id="hanul-info-title">{t('menu:about')}</h3></DialogHead>
       <p className="confirm-message">{versionText}{info && <> <button type="button" onClick={() => {
         if (license !== undefined) setLicense(undefined)
         else void api.invoke('help.hanulLicense').then(setLicense).catch(e => setError(errText(e)))
-      }}>{license === undefined ? '라이선스 보기' : '라이선스 닫기'}</button></>}</p>
+      }}>{license === undefined ? t('menu:viewLicense') : t('menu:hideLicense')}</button></>}</p>
       {license !== undefined && <pre className="license-text">{license}</pre>}
       {error && <p role="alert" className="error-text">{error}</p>}
       <div className="modal-buttons">
-        <button type="button" disabled={!info} onClick={() => void navigator.clipboard.writeText(versionText).catch(e => setError(errText(e)))}>복사</button>
-        <button type="button" autoFocus onClick={onClose}>닫기</button>
+        <button type="button" disabled={!info} onClick={() => void navigator.clipboard.writeText(versionText).catch(e => setError(errText(e)))}>{t('menu:copy')}</button>
+        <button type="button" autoFocus onClick={onClose}>{t('common:close')}</button>
       </div>
     </div>
   </div>, document.body)

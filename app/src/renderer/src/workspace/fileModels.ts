@@ -1,4 +1,5 @@
 // 편집기 탭: 파일 열기·저장·닫기, 디스크 변경 반영
+import { t as translate } from '../../../shared/i18n'
 import { useShortcut } from '../shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CodexIdeContext, FsChangeEvent } from '@shared/ipc-types'
@@ -44,9 +45,9 @@ async function readEditorContent(
   const { size, version } = first
   const sizeLabel = `${(size / (1024 * 1024)).toFixed(1)}MiB`
   if (!first.bytes && size > approvedSize) {
-    const message = `${baseName(relPath)} (${sizeLabel}) 파일을 열까요?`
+    const message = translate('workspace:confirmLargeFile', { name: baseName(relPath), size: sizeLabel })
     if (!interactive) throw new FileNeedsConfirmation(message)
-    if (!(await confirmDialog({ title: '큰 파일 열기', message, confirmLabel: '그래도 열기' })) || !isCurrent()) return
+    if (!(await confirmDialog({ title: translate('workspace:openLargeFile'), message, confirmLabel: translate('workspace:openAnyway') })) || !isCurrent()) return
   }
 
   async function decode(asBinary: boolean): Promise<string | undefined> {
@@ -57,13 +58,13 @@ async function readEditorContent(
       const chunk = offset === 0 && first.bytes ? first : await api.invoke('fs.readEditor', projectId, relPath, outside, offset, version)
       if (!isCurrent()) return
       const bytes = chunk.bytes
-      if (!bytes) throw new Error('파일을 읽지 못했습니다.')
+      if (!bytes) throw new Error(translate('workspace:readFailed'))
       try {
         if (!asBinary && bytes.includes(0)) throw new Error('NUL')
         offset += bytes.byteLength
         parts.push(decoder.decode(bytes, { stream: offset < size }))
       } catch {
-        throw new FileNeedsConfirmation('이진 파일이거나 지원하지 않는 문자 인코딩입니다.')
+        throw new FileNeedsConfirmation(translate('workspace:binaryFile'))
       }
     } while (offset < size)
     return parts.join('')
@@ -76,8 +77,8 @@ async function readEditorContent(
     if (!(e instanceof FileNeedsConfirmation)) throw e
     if (!allowBinary) {
       if (!interactive) throw e
-      const message = `${baseName(relPath)}: ${e.message} 텍스트로 읽기 전용으로 열까요?`
-      if (!(await confirmDialog({ title: '이진 파일 열기', message, confirmLabel: '그래도 열기' }))) throw e
+      const message = translate('workspace:confirmBinaryFile', { name: baseName(relPath), reason: e.message })
+      if (!(await confirmDialog({ title: translate('workspace:openBinaryFile'), message, confirmLabel: translate('workspace:openAnyway') }))) throw e
     }
     if (!isCurrent()) return
     const text = await decode(true)
@@ -145,7 +146,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
       try {
         const resolved = await api.invoke('fs.resolve', projectId, relPath)
         if (!isCurrent()) return
-        if (resolved.outside && !explicitOutside && !(await confirmDialog({ title: '프로젝트 밖 파일 열기', message: `프로젝트 밖 파일입니다. 실제 위치를 확인하고 열어 주세요.\n${resolved.absolutePath}\n열까요?`, confirmLabel: '열기' }))) return
+        if (resolved.outside && !explicitOutside && !(await confirmDialog({ title: translate('workspace:openOutsideFile'), message: translate('workspace:confirmOutsideLocation', { path: resolved.absolutePath }), confirmLabel: translate('workspace:open') }))) return
         const outside = resolved.outside
         openedOutside = outside
         relPath = outside ? resolved.absolutePath : resolved.relPath
@@ -163,7 +164,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
           const t = tabsRef.current.find((x) => x.id === id)
           if (t && t.dirty !== dirty) patch(id, { dirty })
         })
-        const next: Tab[] = [...tabsRef.current, { id, projectId, relPath, name: outside ? `${relPath} · 프로젝트 밖` : baseName(relPath), dirty: false, notice: null, outside, size, readOnly }]
+        const next: Tab[] = [...tabsRef.current, { id, projectId, relPath, name: outside ? translate('workspace:outsideName', { path: relPath }) : baseName(relPath), dirty: false, notice: null, outside, size, readOnly }]
         tabsRef.current = next
         setTabs(next)
         setActiveId(id)
@@ -176,7 +177,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
           return
         }
         console.error('[편집기] 열기 오류', relPath, `${Math.round(performance.now() - started)}ms`, e)
-        onError(`파일을 열 수 없습니다: ${errText(e)}`)
+        onError(translate('workspace:fileOpenFailed', { error: errText(e) }))
       } finally {
         setOpening(current => current === request ? null : current)
       }
@@ -206,7 +207,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
         return true
       } catch (e) {
         console.error('[편집기] 저장 오류', t.relPath, Math.round(performance.now() - started), 'ms', e)
-        onError(`저장하지 못했습니다: ${errText(e)}`)
+        onError(translate('workspace:saveFailed', { error: errText(e) }))
         return false
       }
     },
@@ -263,7 +264,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
         info.savedVersion = info.model.getAlternativeVersionId()
         patch(id, { dirty: false, notice: null, size, readOnly })
       } catch (e) {
-        if (isCurrent() && !(e instanceof FileNeedsConfirmation)) onError(`다시 읽지 못했습니다: ${errText(e)}`)
+        if (isCurrent() && !(e instanceof FileNeedsConfirmation)) onError(translate('workspace:reloadFailed', { error: errText(e) }))
       }
     },
     [onError, patch]
@@ -294,7 +295,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
         } catch (err) {
           if (isCurrent()) {
             patch(t.id, { notice: 'changed' })
-            if (!(err instanceof FileNeedsConfirmation)) onError(`바뀐 파일을 읽지 못했습니다: ${errText(err)}`)
+            if (!(err instanceof FileNeedsConfirmation)) onError(translate('workspace:changedFileFailed', { error: errText(err) }))
           }
           continue
         }
@@ -345,7 +346,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false) 
   const trash = async (projectId: string, rel: string | string[], onTrashed?: (ids: string[]) => void): Promise<boolean> => {
     const affected = tabsRef.current.filter((tab) => tab.projectId === projectId && [rel].flat().some(each => matchesPath(tab.relPath, each)))
     if (affected.some(tab => dirtyVersion(tab.id) !== undefined) &&
-        !(await confirmDialog({ title: '저장하지 않은 내용', message: '저장하지 않은 내용이 있습니다. 내용을 버리고 휴지통으로 보내기를 계속할까요?', confirmLabel: '계속', danger: true }))) return false
+        !(await confirmDialog({ title: translate('workspace:unsavedChanges'), message: translate('workspace:discardAndTrash'), confirmLabel: translate('workspace:continue'), danger: true }))) return false
     if (!(await api.invoke('fs.trash', projectId, rel))) return false
     const ids = affected.map(tab => tab.id)
     if (onTrashed) onTrashed(ids)

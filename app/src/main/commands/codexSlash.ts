@@ -1,10 +1,12 @@
+import { t } from '../../shared/i18n'
 import type { SlashCommand } from '../../shared/ipc-types'
 
+/** 문구는 언어가 정해진 뒤 읽을 때마다 가져온다 */
 export const codexClientCommands: SlashCommand[] = [
-  { name: 'review', source: 'codex-command', title: '코드 검토', description: '서브에이전트로 변경 사항 검토', argumentHint: '[검토 지침]' },
-  { name: 'compact', source: 'codex-command', title: '압축', description: '이 대화의 컨텍스트 압축' },
-  { name: 'mcp', source: 'codex-command', title: 'MCP', description: 'MCP 서버 관리' },
-  { name: 'fork', source: 'codex-command', title: '대화 분기', description: '현재 작업 공간에서 이 대화 분기' }
+  { name: 'review', source: 'codex-command', get title() { return t('main:review') }, get description() { return t('main:reviewDescription') }, get argumentHint() { return t('main:reviewHint') } },
+  { name: 'compact', source: 'codex-command', get title() { return t('main:compact') }, get description() { return t('main:compactDescription') } },
+  { name: 'mcp', source: 'codex-command', title: 'MCP', get description() { return t('main:mcpDescription') } },
+  { name: 'fork', source: 'codex-command', get title() { return t('ai:fork') }, get description() { return t('main:forkDescription') } }
 ]
 
 export function codexSlash(text: string): { name: string; method: string; args: string } | undefined {

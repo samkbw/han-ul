@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { workActivityLabel, type Conversation } from '@shared/ipc-types'
@@ -20,10 +21,10 @@ export function ConversationTabActions({ conversation, onRename, onComplete, onC
   const role = context ? 'menuitem' : undefined
   return <>
     {conversation && <>
-      <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onRename(conversation) }}>이름 바꾸기</button>
-      {onComplete && <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onComplete(conversation) }}>{conversation.archived ? '다시 열기' : '완료 처리'}</button>}
+      <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onRename(conversation) }}>{t('chat:rename')}</button>
+      {onComplete && <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onComplete(conversation) }}>{conversation.archived ? t('chat:reopen') : t('chat:markDone')}</button>}
     </>}
-    <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onClose() }}>탭 닫기</button>
+    <button type="button" role={role} className="ghost small" onClick={() => { closeMenu(); onClose() }}>{t('chat:closeTab')}</button>
   </>
 }
 
@@ -46,7 +47,7 @@ export function ConversationTabs({ tabs, selectedTabId, waitingPermissions, onSe
   const activeTab = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [selectedTabId])
   return <div className="conversation-tabs">
-    <div className="worker-tabs conversation-tabs-strip" role="tablist" aria-label="대화 탭" onWheel={e => {
+    <div className="worker-tabs conversation-tabs-strip" role="tablist" aria-label={t('chat:conversationTabs')} onWheel={e => {
       if (!e.deltaX && !e.shiftKey) e.currentTarget.scrollLeft += e.deltaY
     }}>
       {tabs.map(tab => <ConversationTabButton key={tab.id} tab={tab} selected={tab.id === selectedTabId}
@@ -56,7 +57,7 @@ export function ConversationTabs({ tabs, selectedTabId, waitingPermissions, onSe
         onClose={() => onCloseTab(tab.id)}
         onMenu={event => { setMenuTabId(tab.id); open(event) }} />)}
     </div>
-    <button type="button" className="icon-btn conversation-tab-add" aria-label="새 대화 새 탭" title="새 대화 새 탭" onClick={onNewTab}>+</button>
+    <button type="button" className="icon-btn conversation-tab-add" aria-label={t('chat:newConversationTab')} title={t('chat:newConversationTab')} onClick={onNewTab}>+</button>
     {menu && menuTab && createPortal(<div role="menu" className="tree-menu" style={{ left: menu.x, top: menu.y }}>
       <ConversationTabActions conversation={listed ?? current ?? null} onRename={onRename} onComplete={onComplete}
         onClose={() => onCloseTab(menuTab.id)} closeMenu={close} context />
@@ -70,20 +71,20 @@ function ConversationTabButton({ tab, selected, waitingPermission, transitioning
 }) {
   const conversation = tab.conversation
   const listed = useListedConversation(conversation?.projectId, conversation?.id, conversation?.leadAccountId)
-  const title = listed?.title ?? conversation?.title ?? '새 대화'
-  const activity = workActivityLabel(tab.workActivity) ?? '리드 작업 중'
+  const title = listed?.title ?? conversation?.title ?? t('ai:newChat')
+  const activity = workActivityLabel(tab.workActivity) ?? t('main:leadWorking')
   return <div className="worker-tab" ref={tabRef} onContextMenu={onMenu}
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); onClose() } }}>
     <button type="button" role="tab" aria-selected={selected} title={title} onClick={onSelect}>
       <span className="worker-tab-title">{title}</span>
-      {waitingPermission && <span className="conversation-permission-waiting">권한 기다림</span>}
-      {transitioning && <span className="muted small">전환 중</span>}
+      {waitingPermission && <span className="conversation-permission-waiting">{t('chat:waitingPermission')}</span>}
+      {transitioning && <span className="muted small">{t('chat:switching')}</span>}
       {tab.active && !transitioning && <span className="worker-tab-status" data-status="running" title={activity} aria-label={activity}>
         <span className="dots" aria-hidden="true"><i /><i /><i /></span>
       </span>}
-      {tab.unread > 0 && <span className="conversation-tab-unread" aria-label={`읽지 않은 알림 ${tab.unread}개`}>{tab.unread}</span>}
+      {tab.unread > 0 && <span className="conversation-tab-unread" aria-label={t('chat:unreadNotices', { count: tab.unread })}>{tab.unread}</span>}
     </button>
-    <button type="button" className="workspace-tab-close" aria-label={`${title} 탭 닫기`} title="탭 닫기" onClick={onClose}><span className="close-mark">×</span></button>
+    <button type="button" className="workspace-tab-close" aria-label={t('chat:closeNamedTab', { title })} title={t('chat:closeTab')} onClick={onClose}><span className="close-mark">×</span></button>
   </div>
 }

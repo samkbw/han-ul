@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import type { McpAction, McpAdd, McpScreen, McpServer } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -32,15 +33,15 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
   }, [account.id, projectId])
   useEffect(() => { void load() }, [load])
   const run = async (action: McpAction, name: string, value?: boolean | McpAdd) => {
-    setBusy(true); setError(''); setMessage(action === 'login' ? '브라우저에서 인증을 완료하는 중…' : '')
+    setBusy(true); setError(''); setMessage(action === 'login' ? t('settings:authenticating') : '')
     try {
       const result = await api.invoke('mcp.action', account.id, projectId, action, name, value)
       setScreen(result)
       if (!result.actions.includes(action)) { setForm(null); return }
       if (action === 'add' || action === 'save' || action === 'uninstall') setForm(null)
       if (action === 'remove' || action === 'uninstall') setSelected(null)
-      if (account.provider === 'claude' && action === 'add') setMessage(`${name} 서버를 ${(value as McpAdd)?.scope ?? ''} 설정에 추가했습니다. 새 세션부터 사용할 수 있습니다.`)
-      if (account.provider === 'claude' && action === 'remove') setMessage(`${name} 서버를 제거했습니다. 실행 중인 세션에는 다시 시작할 때까지 남습니다.`)
+      if (account.provider === 'claude' && action === 'add') setMessage(t('settings:serverAdded', { name, scope: (value as McpAdd)?.scope ?? '' }))
+      if (account.provider === 'claude' && action === 'remove') setMessage(t('settings:serverRemoved', { name }))
     } catch (e) { setError(errText(e)); throw e }
     finally { if (action === 'login') setMessage(''); setBusy(false) }
   }
@@ -49,20 +50,20 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
   const claude = account.provider === 'claude'
   const filtered = screen?.servers.filter(s => s.name.toLowerCase().includes(filter.toLowerCase())) ?? []
   const groups = new Map<string, McpServer[]>()
-  for (const server of filtered) { const group = claude ? server.scope ?? 'other' : server.plugin ? '플러그인에서 제공' : '서버'; groups.set(group, [...groups.get(group) ?? [], server]) }
+  for (const server of filtered) { const group = claude ? server.scope ?? 'other' : server.plugin ? 'plugin' : 'server'; groups.set(group, [...groups.get(group) ?? [], server]) }
   const blocked = busy || loading
   return <div className="mcp-account-body" aria-busy={blocked}>
     <div className="mcp-toolbar">
-      {!!screen?.servers.length && !form && <input className="mcp-filter" aria-label="서버 검색" placeholder="서버 검색" value={filter} onChange={e => setFilter(e.target.value)} />}
-      <button disabled={blocked} onClick={() => void load()}>새로 고침</button>
-      {!form && (has('add') || (!claude && has('save'))) && !!screen?.transports.length && <button disabled={blocked} onClick={() => setForm('add')}>서버 추가</button>}
+      {!!screen?.servers.length && !form && <input className="mcp-filter" aria-label={t('settings:searchServers')} placeholder={t('settings:searchServers')} value={filter} onChange={e => setFilter(e.target.value)} />}
+      <button disabled={blocked} onClick={() => void load()}>{t('settings:refresh')}</button>
+      {!form && (has('add') || (!claude && has('save'))) && !!screen?.transports.length && <button disabled={blocked} onClick={() => setForm('add')}>{t('settings:addServer')}</button>}
     </div>
     {error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status" className="muted">{message}</p>}
-    {!screen && loading && <p className="muted">MCP 확인 중…</p>}
+    {!screen && loading && <p className="muted">{t('settings:checkingMcp')}</p>}
     {form && screen ? <McpServerForm key={form === 'add' ? 'add' : form.name} provider={account.provider} screen={screen} server={form === 'add' ? undefined : form} busy={blocked} onCancel={() => setForm(null)} onSave={async value => { await run(!claude && has('save') ? 'save' : 'add', value.name, value) }} onUninstall={form !== 'add' && has('uninstall') ? () => act('uninstall', form.name) : undefined} /> : <>
-      {screen && !filtered.length && <p className="muted">{filter ? '일치하는 서버가 없습니다.' : '설정된 MCP 서버가 없습니다.'}</p>}
+      {screen && !filtered.length && <p className="muted">{filter ? t('settings:noMatchingServers') : t('settings:noServers')}</p>}
       {[...groups].map(([group, servers]) => <section className="mcp-group" key={group}>
-        {group && <h4>{group}</h4>}
+        {group && <h4>{claude ? group : group === 'plugin' ? t('settings:fromPlugins') : t('settings:servers')}</h4>}
         {servers.map(server => {
           const expanded = selected === server.name
           const disabled = server.enabled === false || server.status === 'disabled'
@@ -80,28 +81,28 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
                 <span className={`mcp-state ${status === 'connected' || status === 'ready' ? 'ok' : status === 'failed' || needsAuth ? 'warn' : ''}`}>{mcpStatusLabel(status)}</span>
               </button>
               {!claude && <div className="mcp-row-actions">
-                {login && <button disabled={blocked} onClick={() => act('login', server.name)}>인증</button>}
-                {manageServers && editable && has('save') && <button aria-label={`${server.name} 설정`} disabled={blocked} onClick={() => setForm(server)}>설정</button>}
-                {manageServers && has('toggle') && !server.plugin && <input type="checkbox" role="switch" aria-label={`${server.name} 활성화`} checked={!disabled} disabled={blocked} onChange={e => act('toggle', server.name, e.target.checked)} />}
+                {login && <button disabled={blocked} onClick={() => act('login', server.name)}>{t('settings:authenticate')}</button>}
+                {manageServers && editable && has('save') && <button aria-label={t('settings:serverSettings', { name: server.name })} disabled={blocked} onClick={() => setForm(server)}>{t('common:settings')}</button>}
+                {manageServers && has('toggle') && !server.plugin && <input type="checkbox" role="switch" aria-label={t('settings:enableServer', { name: server.name })} checked={!disabled} disabled={blocked} onChange={e => act('toggle', server.name, e.target.checked)} />}
               </div>}
             </div>
             {expanded && <div className="mcp-detail">
               {server.error && <p className="error-text">{server.error}</p>}
-              <p className="muted small-text">도구 {server.tools.length}개</p>
+              <p className="muted small-text">{t('settings:tools', { count: server.tools.length })}</p>
               {!!server.tools.length && <ul>{server.tools.map(t => <li key={t}>{t}</li>)}</ul>}
               <div className="mcp-detail-actions">
-                {claude && login && <button disabled={blocked} onClick={() => act('login', server.name)}>인증</button>}
-                {(claude || !manageServers) && has('reconnect') && !disabled && <button disabled={blocked} onClick={() => act('reconnect', server.name)}>다시 연결</button>}
-                {claude && manageServers && has('toggle') && <button disabled={blocked} onClick={() => act('toggle', server.name, disabled)}>{disabled ? '활성화' : '비활성화'}</button>}
-                {logout && <button disabled={blocked} onClick={() => act('logout', server.name)}>인증 지우기</button>}
-                {claude && has('remove') && screen?.scopes.includes(server.scope ?? '') && <button className="danger" disabled={blocked} onClick={() => act('remove', server.name)}>제거</button>}
-                {!claude && !manageServers && editable && has('uninstall') && <button className="danger" disabled={blocked} onClick={() => act('uninstall', server.name)}>제거</button>}
+                {claude && login && <button disabled={blocked} onClick={() => act('login', server.name)}>{t('settings:authenticate')}</button>}
+                {(claude || !manageServers) && has('reconnect') && !disabled && <button disabled={blocked} onClick={() => act('reconnect', server.name)}>{t('settings:reconnect')}</button>}
+                {claude && manageServers && has('toggle') && <button disabled={blocked} onClick={() => act('toggle', server.name, disabled)}>{disabled ? t('settings:enable') : t('settings:disable')}</button>}
+                {logout && <button disabled={blocked} onClick={() => act('logout', server.name)}>{t('settings:clearAuth')}</button>}
+                {claude && has('remove') && screen?.scopes.includes(server.scope ?? '') && <button className="danger" disabled={blocked} onClick={() => act('remove', server.name)}>{t('settings:remove')}</button>}
+                {!claude && !manageServers && editable && has('uninstall') && <button className="danger" disabled={blocked} onClick={() => act('uninstall', server.name)}>{t('settings:remove')}</button>}
               </div>
             </div>}
           </div>
         })}
       </section>)}
-      {claude && <a className="mcp-learn" href="https://code.claude.com/docs/en/mcp" target="_blank" rel="noreferrer">MCP 자세히 알아보기 ↗</a>}
+      {claude && <a className="mcp-learn" href="https://code.claude.com/docs/en/mcp" target="_blank" rel="noreferrer">{t('settings:learnMcp')}</a>}
     </>}
   </div>
 }

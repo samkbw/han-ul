@@ -70,3 +70,11 @@ test('대화 탭은 전달된 목록을 표시하고 Git 탭은 저장소 상태
   assert.doesNotMatch(loading, /Git 저장소 가져오기|현재 프로젝트의 대화/)
   assert.match(renderGit(), /Git 저장소 가져오기/)
 })
+
+test('저장된 탭 제목 중 한울이 붙인 글자는 지금 언어로 보인다', () => {
+  const { tabTitle } = require('../src/renderer/src/workspace/tabTitle')
+  const tab = (value: object) => ({ id: 'tab', pinned: true, preview: false, ...value })
+  assert.equal(tabTitle(tab({ kind: 'browser', key: 'new:1', title: 'New tab', state: { url: '' } })), '새 탭')
+  assert.equal(tabTitle(tab({ kind: 'browser', key: 'https://example.com', title: 'Example' })), 'Example')
+  assert.equal(tabTitle(tab({ kind: 'diff', key: 'src/a.ts (작업 트리)', title: 'a.ts · Staged ↔ Working file', state: { repo: '.', path: 'src/a.ts', staged: false } })), 'a.ts · 스테이징본 ↔ 작업 파일')
+})

@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { FOLLOW_DIFF_KEY } from '../follow/changes'
 import type { FollowKind } from '../follow/activityKinds'
 import type { Tab, WorkspaceState } from './types'
@@ -5,7 +6,7 @@ import type { Tab, WorkspaceState } from './types'
 export const activityTabs = [
   { kind: 'diff', label: 'Diff' },
   { kind: 'preview', label: 'Preview' },
-  { kind: 'browser', label: '브라우저' }
+  { kind: 'browser', get label() { return t('workspace:browser') } }
 ] as const
 
 export function activityContentName(kind: FollowKind, tab?: Pick<Tab, 'key' | 'title'>, diffPath?: string) {

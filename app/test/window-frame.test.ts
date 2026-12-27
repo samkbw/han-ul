@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { t } from '../src/shared/i18n'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -31,8 +32,9 @@ test('머리줄은 끌기 영역, 버튼·입력은 no-drag, 설정은 창 버�
   const header = readFileSync('src/renderer/src/components/Header.tsx', 'utf8')
   assert.match(header, /onDoubleClick/)
   assert.match(header, /onWindowFrame/)
-  assert.match(header, /<button className="icon-btn" title="설정"[\s\S]*?<span className="window-controls">/)
-  assert.equal(header.match(/aria-label="설정"/g)?.length, 1)
+  assert.match(header, /<button className="icon-btn" title=\{t\('common:settings'\)\}[\s\S]*?<span className="window-controls">/)
+  assert.equal(header.match(/aria-label=\{t\('common:settings'\)\}/g)?.length, 1)
+  assert.equal(t('common:settings'), '설정')
   assert.doesNotMatch(readFileSync('src/renderer/src/components/ChatColumn.tsx', 'utf8'), /chat-settings/)
 })
 

@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatDate } from '../../../shared/i18n/format'
 // 대화 목록 = 공식 세션 목록(프로젝트·계정별) 하나. 왼쪽 목록·☰ 목록·/resume 창이 모두 이것을 쓴다.
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Conversation } from '@shared/ipc-types'
@@ -70,7 +72,7 @@ export function useConversations(projectId: string | null, active: boolean, onEr
         console.info(`[대화 목록] 읽기 완료 ${list.length}개 ${Math.round(performance.now() - started)}ms`)
       } catch (e) {
         console.warn(`[대화 목록] 읽기 오류 ${Math.round(performance.now() - started)}ms`, errText(e))
-        if (alive) { publish(projectId, xs => xs ?? []); onError(`대화 목록을 읽지 못했습니다: ${errText(e)}`) }
+        if (alive) { publish(projectId, xs => xs ?? []); onError(t('chat:listFailed', { error: errText(e) })) }
       } finally {
         pending = false
         if (again && alive) { again = false; void read() }
@@ -96,13 +98,13 @@ export function SessionPicker({ projectId, onSelect, onClose, onError }: {
   // 목록 창: 바깥 누르기·Esc로 바로 닫는다
   const dismiss = useBackdropDismiss(onClose, { confirmTyped: false })
   return <div className="modal-backdrop" onMouseDown={e => { e.stopPropagation(); dismiss.backdrop.onMouseDown(e) }} onClick={dismiss.backdrop.onClick} onKeyDown={dismiss.backdrop.onKeyDown}>
-    <div className="modal" role="dialog" aria-modal="true" aria-label="대화 이어 열기">
-      <div className="panel-head"><h2>대화 이어 열기</h2><button aria-label="닫기" autoFocus onClick={onClose}>×</button></div>
+    <div className="modal" role="dialog" aria-modal="true" aria-label={t('chat:resumeConversation')}>
+      <div className="panel-head"><h2>{t('chat:resumeConversation')}</h2><button aria-label={t('common:close')} autoFocus onClick={onClose}>×</button></div>
       <div style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-        {items === null && <p className="muted">읽는 중</p>}
-        {items?.length === 0 && <p className="muted">이 프로젝트에 지난 대화가 없습니다.</p>}
+        {items === null && <p className="muted">{t('chat:loading')}</p>}
+        {items?.length === 0 && <p className="muted">{t('chat:noPastConversations')}</p>}
         {items?.map(c => <button className="session-picker-row" key={listedSessionKey(c)} onClick={() => { onClose(); onSelect(c) }}>
-          <span>{c.title}</span><time>{c.provider ? `${providerLabel(c.provider)} · ` : ''}{new Date(c.updatedAt).toLocaleString('ko-KR')}</time></button>)}
+          <span>{c.title}</span><time>{c.provider ? `${providerLabel(c.provider)} · ` : ''}{formatDate(c.updatedAt, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}</time></button>)}
       </div>
     </div>
   </div>

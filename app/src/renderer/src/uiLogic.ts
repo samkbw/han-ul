@@ -1,10 +1,11 @@
 // 화면 순수 로직(시험 대상): 실행할 때 열 창, 생각 깊이 목록, 복제 진행 상태
+import { t } from '../../shared/i18n'
 import type { CloneProgress, Effort, ModelInfo, ModelList, Project, WindowRole } from '../../shared/ipc-types'
 
 /** 실행할 때 열 창(권장·처음 값 본창) */
 export const OPEN_ON_LAUNCH_OPTIONS: { value: WindowRole; label: string }[] = [
-  { value: 'main', label: '한울 (권장)' },
-  { value: 'mini', label: '한울 미니' }
+  { value: 'main', get label() { return t('workspace:appRecommended') } },
+  { value: 'mini', get label() { return t('workspace:mini') } }
 ]
 
 /** effort 값은 AI가 쓰는 공식 이름 그대로 보인다(한울이 이름을 붙이지 않음) */
@@ -78,9 +79,9 @@ function findModel(info: ModelInfo[], value: string): ModelInfo | undefined {
 /** Claude keeps the current model visible and folds only when both groups have at least two options. */
 export function modelOptions(list: ModelList | undefined, value: string): { shown: ModelInfo[]; folded: ModelInfo[]; current?: ModelInfo } {
   const info: ModelInfo[] = list?.info?.filter(m => !m.hidden)
-    ?? (list?.models ?? []).map(m => ({ value: m, displayName: m === 'default' ? '기본 모델' : m, efforts: [] }))
+    ?? (list?.models ?? []).map(m => ({ value: m, displayName: m === 'default' ? t('workspace:defaultModel') : m, efforts: [] }))
   const withDefault = info.some(m => m.value === 'default') || !(list?.models ?? []).includes('default') ? info
-    : [{ value: 'default', displayName: '기본 모델', efforts: [] }, ...info]
+    : [{ value: 'default', displayName: t('workspace:defaultModel'), efforts: [] }, ...info]
   const current = findModel(withDefault, value)
   const folded = withDefault.filter(m => m.overflow && m !== current)
   const shown = withDefault.filter(m => !m.overflow || m === current)

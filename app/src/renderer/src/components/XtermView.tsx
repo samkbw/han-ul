@@ -1,4 +1,5 @@
 // 터미널 한 개 화면(xterm.js). 키 입력·한글 입력(IME)은 xterm이 받아 본체 터미널로 보내고, 크기는 칸에 맞춘다.
+import { t as translate } from '../../../shared/i18n'
 import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -50,7 +51,7 @@ export function XtermView({ terminalId, visible, onExit, focusKey }: { terminalI
     const detach = attachTerminal(terminalId, data => t.write(data), e => {
       if (e.data) t.write(e.data)
       if (e.exit !== undefined) {
-        t.write(`\r\n\x1b[2m[${e.stopped ? '중지됨' : `끝남: 코드 ${e.exit}`}]\x1b[0m\r\n`)
+        t.write(`\r\n\x1b[2m[${e.stopped ? translate('workspace:stopped') : translate('workspace:exitCode', { code: e.exit })}]\x1b[0m\r\n`)
         exitRef.current?.(e.exit, e.stopped)
       }
     })

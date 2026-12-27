@@ -1,4 +1,5 @@
 // 브라우저 칸에 탭이 하나도 없을 때: 새 탭 첫 화면과 같은 모양으로 주소를 받아 연다
+import { t } from '../../../shared/i18n'
 import { useState } from 'react'
 import { browserUrl } from '@shared/browserUrl'
 import { errText } from '../api'
@@ -15,8 +16,8 @@ export function EmptyBrowser({ onOpen }: { onOpen: (url: string) => void }) {
     catch (err) { setError(errText(err)) }
   }}>
     <BrowserIcon name="globe" />
-    <strong>웹 주소를 입력하세요</strong>
-    <label className="browser-address"><input aria-label="새 브라우저 주소" value={address} placeholder="예: localhost:3000 · example.com" spellCheck={false}
+    <strong>{t('workspace:enterUrlPrompt')}</strong>
+    <label className="browser-address"><input aria-label={t('workspace:newBrowserUrl')} value={address} placeholder={t('workspace:urlExample')} spellCheck={false}
       onChange={e => { setAddress(e.target.value); setError('') }} /></label>
     {error && <p role="alert" className="error-text">{error}</p>}
   </form>

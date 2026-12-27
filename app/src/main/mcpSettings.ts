@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -131,7 +132,7 @@ export class McpSettings {
     return this.timed(`${acc.provider} ${method}`, () => entry.connection.call(method, params))
   }
   private async codexLogin(entry: Entry, name: string): Promise<void> {
-    if (entry.oauth) throw new Error('이미 MCP 인증을 진행 중입니다.')
+    if (entry.oauth) throw new Error(t('main:mcpAuthActive'))
     type Result = 'success' | 'failed' | 'closed'
     let finish!: (result: Result) => void
     const done = new Promise<Result>(resolve => { finish = resolve })
@@ -154,17 +155,17 @@ export class McpSettings {
       await this.timed('codex MCP OAuth', async () => {
         const response = await entry.connection.call(requests.login, { name }).catch(error => {
           if (/method not found|unknown (?:method|request)|-32601/i.test(String(error))) throw new Error('MCP OAuth method not found')
-          throw new Error('Codex가 MCP 인증을 시작하지 못했습니다.')
+          throw new Error(t('main:mcpAuthStart'))
         })
         loginId = typeof response?.loginId === 'string' ? response.loginId : undefined
         started = true
         early.forEach(complete)
         const url = webUrl(response?.authorizationUrl)
         try { await this.openUrl(url) }
-        catch { throw new Error('MCP 인증 주소를 열 수 없습니다.') }
+        catch { throw new Error(t('main:mcpAuthUrl')) }
         const result = await done
-        if (result === 'closed') throw new Error('Codex 연결이 닫혀 MCP 인증이 중단됐습니다.')
-        if (result === 'failed') throw new Error('MCP 인증을 완료하지 못했습니다. 브라우저의 결과를 확인해 주세요.')
+        if (result === 'closed') throw new Error(t('main:mcpAuthClosed'))
+        if (result === 'failed') throw new Error(t('main:mcpAuthFailed'))
       })
     } finally { entry.oauth = undefined }
   }
@@ -202,7 +203,7 @@ export class McpSettings {
     try {
       if (acc.provider === 'codex' && (action === 'save' || action === 'uninstall')) {
         const input = value as McpAdd
-        if (action === 'save' && (!input?.config || !name.trim())) throw new Error('서버 이름·설정을 확인해 주세요.')
+        if (action === 'save' && (!input?.config || !name.trim())) throw new Error(t('main:mcpServer'))
         const keyPath = `mcp_servers.${JSON.stringify(name)}`
         const edits = action === 'uninstall' ? [{ keyPath, value: null, mergeStrategy: 'replace' }] : server?.config
           ? [...new Set([...Object.keys(server.config), ...Object.keys(input.config!)])].filter(k => JSON.stringify(input.config![k]) !== JSON.stringify(server.config![k])).map(k => ({ keyPath: `${keyPath}.${JSON.stringify(k)}`, value: input.config![k] ?? null, mergeStrategy: 'replace' }))
@@ -211,7 +212,7 @@ export class McpSettings {
         await this.call(acc, entry, requests.reconnect, null)
       } else if (action === 'add') {
         const input = value as McpAdd
-        if (!input || !input.name.trim() || !input.target.trim() || !entry.screen.transports.includes(input.transport) || (input.scope && !entry.screen.scopes.includes(input.scope))) throw new Error('서버 이름·연결 방식·주소를 확인해 주세요.')
+        if (!input || !input.name.trim() || !input.target.trim() || !entry.screen.transports.includes(input.transport) || (input.scope && !entry.screen.scopes.includes(input.scope))) throw new Error(t('main:mcpServerAddress'))
         await this.cli(acc, cwd, mcpAddArgs(acc.provider, input))
       } else if (action === 'remove' || action === 'logout' || (action === 'login' && acc.provider === 'claude')) {
         await this.cli(acc, cwd, ['mcp', action, name, ...(action === 'remove' && acc.provider === 'claude' && server?.scope && entry.screen.scopes.includes(server.scope) ? ['--scope', server.scope] : [])])

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { BrowserWindow } from 'electron'
 import { existingSdk, sdkLocation, sdkVersion } from './location'
 import { installSdk } from './install'
@@ -11,7 +12,7 @@ export function sdkRequest(existing: () => string | undefined, confirm: () => Pr
     if (entry) return Promise.resolve(entry)
     if (pending) return pending
     const request = (async () => {
-      if (!await confirm()) throw new Error('Claude SDK 설치가 취소되었습니다.')
+      if (!await confirm()) throw new Error(t('main:sdkCancelled'))
       for (;;) {
         try { return await install() }
         catch (error) { if (!await retry(error)) throw error }
@@ -36,9 +37,9 @@ async function ask(options: Electron.MessageBoxOptions): Promise<number> {
 
 export const ensureSdk = sdkRequest(existingSdk, async () => {
   log.info('sdk', `install consent requested version=${sdkVersion}`)
-  const ok = await ask({ type: 'question', title: 'Claude 연결 부품',
-    message: 'Claude 연결 부품(공식 Claude Agent SDK)을 공식 배포처에서 설치합니다',
-    buttons: ['설치', '취소'], defaultId: 0, cancelId: 1 }) === 0
+  const ok = await ask({ type: 'question', title: t('main:sdkTitle'),
+    message: t('main:sdkMessage'),
+    buttons: [t('main:install'), t('common:cancel')], defaultId: 0, cancelId: 1 }) === 0
   log.info('sdk', `install consent ${ok ? 'accepted' : 'cancelled'}`)
   return ok
 }, async () => {
@@ -46,9 +47,9 @@ export const ensureSdk = sdkRequest(existingSdk, async () => {
   log.info('sdk', `install start version=${sdkVersion}`)
   try { const entry = await installSdk(sdkLocation().root); log.info('sdk', `install done ${Date.now() - start}ms`); return entry }
   catch (error) { log.error('sdk', `install failed ${Date.now() - start}ms: ${String(error)}`); throw error }
-}, async error => await ask({ type: 'error', title: 'Claude 연결 부품 설치 오류',
-  message: 'Claude 연결 부품 설치에 실패했습니다.', detail: String(error),
-  buttons: ['다시 설치', '취소'], defaultId: 0, cancelId: 1 }) === 0)
+}, async error => await ask({ type: 'error', title: t('main:sdkErrorTitle'),
+  message: t('main:sdkFailed'), detail: String(error),
+  buttons: [t('main:reinstall'), t('common:cancel')], defaultId: 0, cancelId: 1 }) === 0)
 
 /** 설정 화면 상태: 설치됨 여부와 한울이 쓰는 공식 SDK 버전 */
 export function sdkStatus(): { installed: boolean; version: string } {

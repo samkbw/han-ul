@@ -1,3 +1,4 @@
+import { i18n, t } from '../../../shared/i18n'
 import { DialogHead } from './DialogHead'
 import { useEffect, useRef, useState } from 'react'
 import { applyTranscriptEvent } from '../../../shared/ipc-types'
@@ -12,11 +13,12 @@ type Proposal = { kind: 'shared'; body: string; expected: Pair['texts'] & { lega
   | { kind: 'team'; current: WorkerDraft; proposed: WorkerDraft }
 
 type ApplyWorker = (proposed: WorkerDraft, current: WorkerDraft) => Promise<boolean>
-type RuleChatTarget = { projectId: string | null; merging: boolean; onApplied: () => Promise<void>; onApplyWorker?: never }
-  | { projectId: null; merging: false; onApplyWorker: ApplyWorker; onApplied?: never }
+/** aiScope: AI에게 보내는 적용 범위(화면 언어와 상관없이 영어) */
+type RuleChatTarget = { projectId: string | null; aiScope: string; merging: boolean; onApplied: () => Promise<void>; onApplyWorker?: never }
+  | { projectId: null; aiScope?: never; merging: false; onApplyWorker: ApplyWorker; onApplied?: never }
 
 /** initialInput: 입력창에 미리 채울 글(보내기는 사용자가 직접) */
-export function RuleChat({ title, projectId, merging, initialInput = '', onApplied, onApplyWorker, onClose }: RuleChatTarget & {
+export function RuleChat({ title, projectId, aiScope, merging, initialInput = '', onApplied, onApplyWorker, onClose }: RuleChatTarget & {
   title: string; initialInput?: string; onClose: () => void
 }) {
   const [provider, setProvider] = useState<Provider>('claude')
@@ -73,8 +75,8 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
         return
       }
       const pair = await api.invoke('rules.reviewPair', projectId)
-      if (pair.override) throw new Error('우선 적용 규칙 파일(AGENTS.override.md)이 있어 이 화면에서 공용 규칙을 수정할 수 없습니다.')
-      const currentRules = JSON.stringify({ scope: title, claude: pair.texts.claude, codex: pair.texts.codex, legacy: pair.legacy })
+      if (pair.override) throw new Error(t('rules:overrideBlocks'))
+      const currentRules = JSON.stringify({ scope: aiScope, claude: pair.texts.claude, codex: pair.texts.codex, legacy: pair.legacy })
       const chat = session ?? await api.invoke('rules.startChat', projectId, provider)
       setSession(chat)
       activeChat.current = { id: chat.id, provider }
@@ -82,6 +84,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
         'Help the user edit shared rules. Only propose changes in this session. The user applies the draft through Han-ul; do not edit files.',
         'Explain overlaps and conflicts and ask about unresolved choices. When there is a complete draft, put the entire shared AGENTS.md in one fenced code block tagged hanul-rules.',
         'Use the latest rule source below if it has changed; earlier drafts do not replace it.',
+        `Reply in the app display language (${i18n.language}).`,
         currentRules,
         'User request:'
       ].join('\n')
@@ -89,7 +92,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
       setMessages(snapshot.messages)
       const lastUser = snapshot.messages.findLastIndex(message => message.role === 'user' &&
         !previousUsers.has(message.id) && !message.sourceIds?.some(id => previousUsers.has(id)))
-      if (lastUser < 0) throw new Error('이번 검토의 사용자 메시지를 확인하지 못했습니다.')
+      if (lastUser < 0) throw new Error(t('rules:messageMissing'))
       sentRules.current = currentRules
       const reply = snapshot.messages.slice(lastUser + 1).findLast(message => message.role === 'lead')
       const body = reply?.text.match(/\x60{3}hanul-rules\s*\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1]?.trim()
@@ -105,7 +108,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
       if (proposal.kind === 'team') {
         if (!(await onApplyWorker?.(proposal.proposed, proposal.current))) return
       } else {
-        if (proposal.merging && !(await confirmDialog({ title: '공용으로 합치기', message: `${title}을(를) Claude·Codex 공용으로 합칠까요?`, confirmLabel: '합치기' }))) return
+        if (proposal.merging && !(await confirmDialog({ title: t('rules:mergeTitle'), message: t('rules:mergeConfirm', { title }), confirmLabel: t('rules:merge') }))) return
         await api.invoke('rules.applyShared', projectId, proposal.body, proposal.merging, proposal.expected)
         await onApplied?.()
       }
@@ -113,7 +116,7 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
     } catch (cause) { setError(errText(cause)) } finally { setBusy(false) }
   }
 
-  const heading = merging ? '규칙 합치기' : '규칙 수정'
+  const heading = merging ? t('rules:mergeRules') : t('rules:editRules')
   const firstUser = messages.find(message => message.role === 'user')
   const replyView = (message: Message) => {
     const reply = message.text.replace(/\x60{3}hanul-rules\s*\r?\n[\s\S]*?(?:\r?\n\x60{3}|$)/g, '').trim()
@@ -124,26 +127,26 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
   }
   return <div className="rule-chat-overlay" {...dismiss.backdrop}>
     <section className="modal rule-chat" role="dialog" aria-modal="true" aria-label={`${title} · ${heading}`}>
-      <DialogHead onClose={onClose} disabled={busy}><div><h3>{heading}</h3><p>적용 범위 · {title}</p></div></DialogHead>
-      {!session && !(onApplyWorker && messages.length) && <label>대화할 AI <select value={provider} disabled={busy} onChange={event => setProvider(event.target.value as Provider)}>
+      <DialogHead onClose={onClose} disabled={busy}><div><h3>{heading}</h3><p>{t('rules:scopeTitle', { title })}</p></div></DialogHead>
+      {!session && !(onApplyWorker && messages.length) && <label>{t('rules:chatProvider')} <select value={provider} disabled={busy} onChange={event => setProvider(event.target.value as Provider)}>
         <option value="claude">Claude</option><option value="codex">Codex</option>
       </select></label>}
-      <div className="rule-chat-messages" role="log" aria-label="규칙 대화" ref={transcript}>
+      <div className="rule-chat-messages" role="log" aria-label={t('rules:chatLog')} ref={transcript}>
         {messages.map(message => {
           if (message.role === 'user') {
             const prefix = '\nUser request:\n'
             const end = !onApplyWorker && message === firstUser ? message.text.indexOf(prefix) : -1
-            return <article key={message.id} className="chat-message user" aria-label="나">
+            return <article key={message.id} className="chat-message user" aria-label={t('rules:you')}>
               <div className="bubble">{end < 0 ? message.text : message.text.slice(end + prefix.length)}</div>
             </article>
           }
           return message.role === 'lead' ? replyView(message) : null
         })}
-        {pending && <article className="chat-message user" aria-label="나"><div className="bubble">{pending}</div></article>}
+        {pending && <article className="chat-message user" aria-label={t('rules:you')}><div className="bubble">{pending}</div></article>}
         {streamed.map(replyView)}
       </div>
       <form className="composer" onSubmit={event => { event.preventDefault(); if (!composing.current) void send() }}>
-        <textarea aria-label="규칙 대화 메시지" placeholder="바꾸고 싶은 규칙을 말해 주세요" value={input} readOnly={busy}
+        <textarea aria-label={t('rules:chatMessage')} placeholder={t('rules:chatPlaceholder')} value={input} readOnly={busy}
           onChange={event => setInput(event.target.value)}
           onCompositionStart={() => { composing.current = true }}
           onCompositionEnd={() => { composing.current = false }}
@@ -153,24 +156,24 @@ export function RuleChat({ title, projectId, merging, initialInput = '', onAppli
             void send()
           }} />
         <div className="composer-row rule-chat-controls">
-          <span role="status" className="muted">{pending ? '답변을 기다리는 중…' : busy ? '규칙 적용 중…' : '입력 가능'}</span>
-          <button type="submit" className="primary" disabled={busy || !input.trim()}>보내기</button>
+          <span role="status" className="muted">{pending ? t('rules:waiting') : busy ? t('rules:applying') : t('rules:ready')}</span>
+          <button type="submit" className="primary" disabled={busy || !input.trim()}>{t('rules:send')}</button>
         </div>
       </form>
-      {proposal && <div><h4>규칙 초안</h4>
+      {proposal && <div><h4>{t('rules:draft')}</h4>
         {proposal.kind === 'team' ? <>
-          <p>리드 배정 기준 (팀원보다 더 남은 양, %p) · {proposal.current.leadMarginPercent} → {proposal.proposed.leadMarginPercent}</p>
-          <p>팀원 배정 중단 기준 (사용량 중 하나라도, %) · {proposal.current.teammateStopPercent} → {proposal.proposed.teammateStopPercent}</p>
-          <p>7일 사용량 경고 기준 (%) · {proposal.current.weeklyWarnPercent} → {proposal.proposed.weeklyWarnPercent}</p>
-          <p>무료 계정 먼저 쓰기 · {proposal.current.freeAccountsFirst ? '켬' : '끔'} → {proposal.proposed.freeAccountsFirst ? '켬' : '끔'}</p>
-          <p>한도 없는 계정 먼저 쓰기 · {proposal.current.unlimitedAccountsFirst ? '켬' : '끔'} → {proposal.proposed.unlimitedAccountsFirst ? '켬' : '끔'}</p>
+          <p>{t('rules:leadMargin')} · {proposal.current.leadMarginPercent} → {proposal.proposed.leadMarginPercent}</p>
+          <p>{t('rules:stopThreshold')} · {proposal.current.teammateStopPercent} → {proposal.proposed.teammateStopPercent}</p>
+          <p>{t('rules:weeklyThreshold')} · {proposal.current.weeklyWarnPercent} → {proposal.proposed.weeklyWarnPercent}</p>
+          <p>{t('rules:freeFirst')} · {proposal.current.freeAccountsFirst ? t('rules:on') : t('rules:off')} → {proposal.proposed.freeAccountsFirst ? t('rules:on') : t('rules:off')}</p>
+          <p>{t('rules:unlimitedFirst')} · {proposal.current.unlimitedAccountsFirst ? t('rules:on') : t('rules:off')} → {proposal.proposed.unlimitedAccountsFirst ? t('rules:on') : t('rules:off')}</p>
           {proposal.current.body !== proposal.proposed.body && <div className="rule-draft-compare">
-            <div><h5>현재 본문</h5><pre className="rules-file-preview">{proposal.current.body || '본문 없음'}</pre></div>
-            <div><h5>저장할 본문</h5><pre className="rules-file-preview">{proposal.proposed.body || '본문 없음'}</pre></div>
+            <div><h5>{t('rules:currentBody')}</h5><pre className="rules-file-preview">{proposal.current.body || t('rules:noBody')}</pre></div>
+            <div><h5>{t('rules:newBody')}</h5><pre className="rules-file-preview">{proposal.proposed.body || t('rules:noBody')}</pre></div>
           </div>}
         </> : <pre className="rules-file-preview">{proposal.body}</pre>}
         <button className="primary" disabled={busy} onClick={() => void apply()}>
-          {proposal.kind === 'team' ? '팀원 규칙에 적용' : projectId === null ? '전역 규칙에 적용' : '이 프로젝트 규칙에 적용'}
+          {proposal.kind === 'team' ? t('rules:applyTeammate') : projectId === null ? t('rules:applyGlobal') : t('rules:applyProject')}
         </button>
       </div>}
       {error && <p role="alert" className="error-text">{error}</p>}

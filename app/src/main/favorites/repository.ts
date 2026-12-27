@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { favoriteTitle, type Favorite, type FavoriteDraft } from '../../shared/favorites'
 import { logOpSync } from '../log'
@@ -25,7 +26,7 @@ export class FavoritesRepository {
   rename(id: string, title: unknown): void {
     logOpSync('favorites', '즐겨찾기 이름 변경', () => {
       const result = this.db.prepare('UPDATE favorites SET title=? WHERE id=?').run(favoriteTitle(title), id)
-      if (!result.changes) throw new Error('즐겨찾기를 찾을 수 없습니다.')
+      if (!result.changes) throw new Error(t('main:favoriteMissing'))
     })
   }
 

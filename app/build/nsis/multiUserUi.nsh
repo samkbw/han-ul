@@ -102,8 +102,8 @@ Var MultiUser.InstallModePage.ReturnValue
 
 		!ifndef BUILD_UNINSTALLER
 			${NSD_CreateLabel} 0u 0u 300u 20u "$(selectUserMode)"
-			StrCpy $8 "$(forAll)"
-			StrCpy $9 "$(onlyForMe)"
+			StrCpy $8 "$(hanulScopeAll)"
+			StrCpy $9 "$(hanulScopeCurrent)"
 		!else
 			${NSD_CreateLabel} 0u 0u 300u 20u "$(whichInstallationRemove)"
 			StrCpy $8 "$(forAll)"
@@ -112,19 +112,10 @@ Var MultiUser.InstallModePage.ReturnValue
 		Pop $MultiUser.InstallModePage.Text
 
 		!ifndef BUILD_UNINSTALLER
-			${If} $LANGUAGE == 1042 ; Korean
-				StrCpy $9 "${HANUL_SCOPE_CURRENT_KO}"
-				StrCpy $8 "${HANUL_SCOPE_ALL_KO}"
-			${Else}
-				System::Call "advapi32::GetUserName(t.r0,*i${NSIS_MAX_STRLEN})i"
-				StrCpy $9 "$9 ($0)"
-			${EndIf}
 			${NSD_CreateRadioButton} 10u 22u 280u 16u "$9"
 			Pop $MultiUser.InstallModePage.CurrentUser
-			${If} $LANGUAGE == 1042
-				${NSD_CreateLabel} 22u 39u 278u 24u "${HANUL_SCOPE_CURRENT_DETAIL_KO}"
-				Pop $0
-			${EndIf}
+			${NSD_CreateLabel} 22u 39u 278u 24u "$(hanulScopeCurrentDetail)"
+			Pop $0
 			${NSD_CreateRadioButton} 10u 64u 280u 16u "$8"
 		!else
 			${NSD_CreateRadioButton} 10u 30u 280u 20u "$8"
@@ -144,10 +135,8 @@ Var MultiUser.InstallModePage.ReturnValue
 		${endif}
 
 		!ifndef BUILD_UNINSTALLER
-			${If} $LANGUAGE == 1042
-				${NSD_CreateLabel} 22u 81u 278u 24u "${HANUL_SCOPE_ALL_DETAIL_KO}"
-				Pop $0
-			${EndIf}
+			${NSD_CreateLabel} 22u 81u 278u 24u "$(hanulScopeAllDetail)"
+			Pop $0
 		!else
 			System::Call "advapi32::GetUserName(t.r0,*i${NSIS_MAX_STRLEN})i"
 			${NSD_CreateRadioButton} 10u 50u 280u 20u "$9 ($0)"

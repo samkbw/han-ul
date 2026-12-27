@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { checkFavoriteDraft, type FavoriteProposal } from '../../shared/favorites'
 import { logOpSync } from '../log'
@@ -24,7 +25,7 @@ export class FavoriteProposals {
     logOpSync('favorites', save ? '즐겨찾기 초안 확인' : '즐겨찾기 초안 취소', () => {
       const item = this.pending.get(id)
       const current = this.resolve(conversationId)
-      if (!item || this.resolve(item.conversationId) !== current) throw new Error('이 대화의 즐겨찾기 초안을 찾을 수 없습니다.')
+      if (!item || this.resolve(item.conversationId) !== current) throw new Error(t('main:favoriteDraftMissing'))
       if (save === true) this.repository.add(item.draft, current)
       this.pending.delete(id)
     })

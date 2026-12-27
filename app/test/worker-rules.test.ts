@@ -63,6 +63,7 @@ test('팀원 규칙 대화는 현재 팀원 규칙과 앞선 대화만 보내고
     async open(options: OpenOptions) {
       assert.equal(options.reviewOnly, true)
       assert.match(options.instructions, /team rules file \(worker-rules\.md\) only/)
+      assert.match(options.instructions, /display language \(ko\)/)
       assert.equal(options.mcpServers, undefined)
       return {
         ready: Promise.resolve(),

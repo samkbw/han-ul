@@ -45,6 +45,7 @@ win:
 nsis:
   script: build/nsis/installer.nsi
   include: build/installer.nsh
+  installerLanguages: [en_US, ko_KR]
   oneClick: false
   perMachine: false
   allowElevation: true

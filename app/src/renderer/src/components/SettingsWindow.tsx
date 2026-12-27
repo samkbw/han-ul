@@ -1,4 +1,5 @@
 // 설정 창(미니 창의 ⚙·트레이 "설정"): 설정 판만 창 가득 보인다. 닫으면 창을 닫는다
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import type { IpcChannels } from '@shared/ipc-types'
@@ -37,7 +38,7 @@ export function SettingsWindow() {
   }, [])
   const close = () => { console.info('[설정] 설정 창 닫기'); void api.invoke('window.control', 'close') }
   return <div className="app basic settings-window">
-    <FrameHeader title="한울 설정" />
+    <FrameHeader title={t('settings:windowTitle')} />
     <AccountsSettings project={null} advanced={false} mcpProjectId={projectId} onClose={close}
       teamTarget={teamTarget} />
     <ConfirmDialog />

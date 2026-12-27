@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, realpathSync, unlinkSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -9,21 +10,21 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 export interface ImageInput { path: string; mediaType: string; data: string }
 const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 export function checkLimits(items: Attachment[]): void {
-  if (!Array.isArray(items) || items.length > MAX_ATTACHMENTS) throw new Error('첨부는 한 번에 20개까지 가능합니다.')
-  if (items.some(a => a.kind === 'image' && a.size > MAX_IMAGE_BYTES)) throw new Error('사진은 한 장에 5MB까지 가능합니다.')
+  if (!Array.isArray(items) || items.length > MAX_ATTACHMENTS) throw new Error(t('main:attachmentLimit'))
+  if (items.some(a => a.kind === 'image' && a.size > MAX_IMAGE_BYTES)) throw new Error(t('main:imageLimit'))
 }
 export function fileAttachment(file: string): Attachment {
-  if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('파일의 전체 경로를 확인해 주세요.')
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error(t('main:fullPath'))
   const absolute = realpathSync(file), st = statSync(absolute)
-  if (!st.isFile() && !st.isDirectory()) throw new Error('파일이나 폴더만 첨부할 수 있습니다.')
+  if (!st.isFile() && !st.isDirectory()) throw new Error(t('main:attachmentKind'))
   const a: Attachment = { path: absolute, name: path.basename(absolute), kind: st.isDirectory() ? 'folder' : mime[path.extname(absolute).toLowerCase()] ? 'image' : 'file', size: st.size }
   checkLimits([a]); return a
 }
 export function pasteBytes(dataUrl: string): Buffer {
-  if (typeof dataUrl !== 'string' || dataUrl.length > MAX_IMAGE_BYTES * 1.4 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new Error('붙여넣을 사진은 5MB 이하 PNG여야 합니다.')
+  if (typeof dataUrl !== 'string' || dataUrl.length > MAX_IMAGE_BYTES * 1.4 || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) throw new Error(t('main:pasteFormat'))
   const bytes = Buffer.from(dataUrl.split(',')[1], 'base64')
-  if (bytes.length > MAX_IMAGE_BYTES) throw new Error('사진은 한 장에 5MB까지 가능합니다.')
-  if (!bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) throw new Error('PNG 사진을 확인해 주세요.')
+  if (bytes.length > MAX_IMAGE_BYTES) throw new Error(t('main:imageLimit'))
+  if (!bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) throw new Error(t('main:invalidPng'))
   return bytes
 }
 export function outsideRoot(file: string, root: string): boolean {
@@ -45,7 +46,7 @@ export function prepareAttachments(items: Attachment[], userData: string, thumbn
       const bytes = pasteBytes(a.dataUrl)
       const dir = conversationId ? path.join(userData, 'attachments', conversationId) : path.join(userData, 'temp', 'attachments'); mkdirSync(dir, { recursive: true })
       const file = path.join(dir, randomUUID() + '.png'); if (!conversationId) temporary.push(file); writeFileSync(file, bytes)
-      return { path: file, name: '붙여넣은 사진.png', kind: 'image' as const, size: bytes.length, thumbnail: thumbnail(a.dataUrl) }
+      return { path: file, name: t('ai:pastedImage'), kind: 'image' as const, size: bytes.length, thumbnail: thumbnail(a.dataUrl) }
     })
     const images = attachments.filter(a => a.kind === 'image').map(a => ({ path: a.path, mediaType: mime[path.extname(a.path).toLowerCase()], data: readFileSync(a.path).toString('base64') }))
     return { attachments, images, cleanup }
@@ -53,7 +54,7 @@ export function prepareAttachments(items: Attachment[], userData: string, thumbn
 }
 export function imageDelivery(text: string, images: ImageInput[], supported: boolean) {
   return { text: !supported && images.length ? attachmentBlock(text, images.filter(i => !text.includes(JSON.stringify(i.path))).map(i => ({ path: i.path, name: path.basename(i.path), kind: 'image', size: 0 })), path.dirname(images[0].path)) : text,
-    images: supported ? images : [], notice: !supported && images.length ? '이 모델은 사진을 받지 못해 파일 경로로 보냈습니다.' : '' }
+    images: supported ? images : [], notice: !supported && images.length ? t('main:imagesAsPaths') : '' }
 }
 export function claudeContent(text: string, images: ImageInput[] = []) {
   return images.length ? [{ type: 'text', text }, ...images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } }))] : text

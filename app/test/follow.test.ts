@@ -7,6 +7,7 @@ import test from 'node:test'
 import type { editor } from 'monaco-editor'
 import type { Api } from '../src/shared/ipc-types'
 import { openProjectResult } from '../src/main/browser/openResult'
+import { comparisonLabel } from '../src/renderer/src/follow/comparisonLabel'
 import { worktreeDiffRequest } from '../src/main/git/worktreeDiffRequest'
 import { startWatch, type WatchSignal } from '../src/main/projects/watchCore'
 import {
@@ -216,9 +217,11 @@ test('작업 시작 Git 상태는 하위 저장소와 읽기 전 변경을 구�
   const compare = (name: string) => readTurnComparison(invoke, 'project', { path: `pkg/${name}`, count: 1, kind: 'change' }, basis, { knownOnly: true })
   assert.equal(await compare('dirty.md'), null)
   assert.equal(await compare('early.md'), null)
-  assert.deepEqual(await compare('clean.md'), { original: 'HEAD\n', modified: 'working\n', label: '작업 시작 전 ↔ 지금' })
+  assert.deepEqual(await compare('clean.md'), { original: 'HEAD\n', modified: 'working\n', label: 'taskStart' })
+  assert.equal(comparisonLabel('taskStart'), '작업 시작 전 ↔ 지금')
+  assert.equal(comparisonLabel('작업 시작 전 ↔ 지금'), '작업 시작 전 ↔ 지금', '이전에 저장한 이름도 읽는다')
   const dirty = await readTurnComparison(invoke, 'project', { path: 'pkg/dirty.md', count: 1, kind: 'change' }, basis)
-  assert.match(dirty!.label, /^Git 기준/)
+  assert.match(comparisonLabel(dirty!.label), /^Git 기준/)
 })
 
 test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지하고, 변경 파일과 Git 줄 수를 갱신한다', async t => {
@@ -432,7 +435,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   releasePick!({ original: 'old', modified: 'picked' })
   await flush()
   assert.equal(useFollowDiff('p').path, 'pick.md')
-  assert.equal(useFollowDiff('p').label, 'HEAD ↔ 스테이징본')
+  assert.equal(comparisonLabel(useFollowDiff('p').label), 'HEAD ↔ 스테이징본')
   assert.deepEqual(gitReads.at(-1), { repo: '.', path: 'pick.md', staged: true, indexOnly: true })
   assert.equal(state.outer.active, 'activity')
   dispatch({ type: 'closeTabs', ids: ['follow'] })
@@ -505,7 +508,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   follow.pickTurn.current('team.ts', firstTeam.id)
   await flush()
   assert.equal(useFollowDiff('p').groupId, firstTeam.id)
-  assert.equal(useFollowDiff('p').label, 'HEAD ↔ 작업 파일')
+  assert.equal(comparisonLabel(useFollowDiff('p').label), 'HEAD ↔ 작업 파일')
   assert.equal(useFollowDiff('p').modified, 'ignored\n')
   assert.deepEqual(gitReads.at(-1), { repo: '.', path: 'team.ts', staged: true })
 
@@ -691,7 +694,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   await flush()
   assert.equal(render().active, true)
   assert.equal(useFollowDiff('p').path, 'early.ts')
-  assert.equal(useFollowDiff('p').label, 'HEAD ↔ 작업 파일')
+  assert.equal(comparisonLabel(useFollowDiff('p').label), 'HEAD ↔ 작업 파일')
   chat(false)
   t.mock.timers.tick(FOLLOW_TURN_SETTLE_MS)
   await flush()

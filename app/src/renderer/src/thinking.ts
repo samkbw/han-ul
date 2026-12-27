@@ -1,8 +1,9 @@
+import { t } from '../../shared/i18n'
 // AI가 보내 준 생각 내용에서 가장 최근 제목이나 문장을 고른다.
 
-export const HANUL_PHRASES = ['생각을 고르는 중…', '실마리를 찾는 중…', '말을 다듬는 중…', '차근차근 살피는 중…', '한 땀 한 땀 엮는 중…'] as const
+export const HANUL_PHRASES = ['chat:thinkingChoosing', 'chat:thinkingClues', 'chat:thinkingWords', 'chat:thinkingSteps', 'chat:thinkingWeaving'] as const
 export const PHRASE_MS = 2600
-export const phraseAt = (index: number): string => HANUL_PHRASES[((index % HANUL_PHRASES.length) + HANUL_PHRASES.length) % HANUL_PHRASES.length]
+export const phraseAt = (index: number): string => t(HANUL_PHRASES[((index % HANUL_PHRASES.length) + HANUL_PHRASES.length) % HANUL_PHRASES.length])
 
 const LINE_MAX = 120
 const clip = (text: string): string => text.length > LINE_MAX ? `${text.slice(0, LINE_MAX - 1)}…` : text

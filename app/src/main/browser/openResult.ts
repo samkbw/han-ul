@@ -43,6 +43,10 @@ export async function openProjectResult<W extends ResultWindow>(name: 'open_url'
 
 const markdown = (file: string) => /\.(?:md|markdown|mdown|mkd)$/i.test(file)
 
+export class UnsupportedPreviewError extends Error {
+  constructor() { super(t('ai:previewUnsupported')) }
+}
+
 export async function preparePreviewFile(root: string, input: string, mimeOf: (file: string) => Promise<string>): Promise<PreviewFileTarget> {
   const file = resolveFile(root, input)
   if (!realFs.statSync(file.absolutePath, { throwIfNoEntry: false })?.isFile()) throw new Error(t('ai:previewMissing'))
@@ -51,6 +55,6 @@ export async function preparePreviewFile(root: string, input: string, mimeOf: (f
     : ['.mmd', '.mermaid'].includes(extension) ? 'mermaid'
     : ['.html', '.htm'].includes(extension) || /^(image\/|video\/|audio\/|application\/pdf$)/.test(await mimeOf(file.absolutePath)) ? 'web'
     : undefined
-  if (!format) throw new Error(t('ai:previewUnsupported'))
+  if (!format) throw new UnsupportedPreviewError()
   return { format, outside: file.outside, path: file.outside ? file.absolutePath.split(path.sep).join('/') : file.relPath }
 }

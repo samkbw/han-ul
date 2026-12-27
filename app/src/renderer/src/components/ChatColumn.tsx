@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // 일반 모드 대화창 칸: 대화 메뉴에서 한울 채팅 ⇄ CLI 화면(리드 AI의 원래 프로그램)을 바꾼다.
 // 한울 채팅으로 돌아오면 CLI를 끈다(답하는 중이면 "답이 끝나면 끄기 / 지금 끄기"). 들어갈 때 "지금 대화 이어서 열기 / 새로 열기"를 고른다.
 // CLI 화면에서도 리드를 바꿀 수 있다: CLI를 끄고, 평소처럼 리드를 바꾼 뒤, 새 리드 세션으로 CLI를 다시 연다.
@@ -72,7 +73,7 @@ export function ChatColumn({ open, conversation, projectId, provider, children, 
       await closeConversationTab(tabId, active, terminalIds, id => api.invoke('cli.state', id), onCloseTab)
     } catch (error) {
       console.error(`[대화 탭] 닫기 오류 id=${tabId} ${Math.round(performance.now() - started)}ms`, error)
-      onError(`대화 탭을 닫지 못했습니다: ${errText(error)}`)
+      onError(t('chat:closeTabFailed', { error: errText(error) }))
     } finally { closingTabs.delete(tabId) }
   }
   return <div id="advanced-ai-panel" className="chat-column" hidden={!open}>
@@ -200,7 +201,7 @@ function ChatColumnView({ conversation, projectId, provider, visible, viewKey, c
       console.info(`[CLI] ${opened.provider} ${mode} 열기 ${Math.round(performance.now() - started)}ms (팀 도구 ${opened.bridge ? '연결' : '없음'})`)
     } catch (e) {
       console.error('[CLI] 열기 오류', e)
-      if (mounted.current) { release(); onError(`CLI를 열지 못했습니다: ${errText(e)}`) }
+      if (mounted.current) { release(); onError(t('chat:openCliFailed', { error: errText(e) })) }
     }
     finally { if (mounted.current) setOpening(false) }
   }
@@ -225,7 +226,7 @@ function ChatColumnView({ conversation, projectId, provider, visible, viewKey, c
     return pendingClose.current
   }
   const finishClose = () => {
-    void close().then(release).catch(e => { console.error('[CLI] 닫기 오류', e); onError(`CLI를 닫지 못했습니다: ${errText(e)}`) })
+    void close().then(release).catch(e => { console.error('[CLI] 닫기 오류', e); onError(t('chat:closeCliFailed', { error: errText(e) })) })
   }
   const closeWhenQuiet = () => {
     const c = cliRef.current
@@ -262,7 +263,7 @@ function ChatColumnView({ conversation, projectId, provider, visible, viewKey, c
       await open('resume', next, result)
     } catch (e) {
       console.error('[CLI] 리드 바꾸기 오류', e)
-      if (mounted.current) { if (!cliRef.current) release(); onError(`리드를 바꾸지 못했습니다: ${errText(e)}`) }
+      if (mounted.current) { if (!cliRef.current) release(); onError(t('chat:changeLeadFailed', { error: errText(e) })) }
     }
     finally { if (mounted.current) setSwitching(false) }
   }
@@ -273,32 +274,32 @@ function ChatColumnView({ conversation, projectId, provider, visible, viewKey, c
   }
   const appProvider = conversation?.provider ?? provider // 지금 대화의 AI(없으면 새 대화 AI)
   const menu = <div className="chat-header-menu">
-    <button type="button" className="icon-btn" aria-label="대화 메뉴" title="대화 메뉴" aria-expanded={menuOpen}
+    <button type="button" className="icon-btn" aria-label={t('chat:conversationMenu')} title={t('chat:conversationMenu')} aria-expanded={menuOpen}
       onClick={() => { if (menuOpen) closeMenu(); else setMenuOpen(true) }}>⋯</button>
-    {menuOpen && <div className="chat-header-pop" role="group" aria-label="대화 메뉴">
+    {menuOpen && <div className="chat-header-pop" role="group" aria-label={t('chat:conversationMenu')}>
       {!choosing && <ConversationTabActions conversation={listed ?? conversation} onRename={onRename}
         onClose={onCloseTab} closeMenu={closeMenu} />}
       {!choosing && <button className="ghost small cli-toggle" disabled={opening || closing || waiting || switching || transitioning || (!cli && (!projectId || !provider))}
-        onClick={toggle}>{view === 'cli' ? '⇄ 한울 채팅으로 전환' : '⇄ CLI로 전환'}</button>}
-      {choosing && !cli && <div className="cli-choice-options" role="dialog" aria-label="CLI 열기">
-        {conversation && !(listed ?? conversation).archived && <button title="한울 대화와 같은 AI 세션을 CLI에서 이어 씁니다. 그동안 한울 채팅은 쉬고, CLI를 닫으면 한울이 그 세션을 이어 씁니다." onClick={() => void open('resume')}>지금 대화 이어서 열기</button>}
-        <button onClick={() => void open('new')}>새로 열기</button>
-        <button className="ghost" onClick={closeMenu}>취소</button>
+        onClick={toggle}>{view === 'cli' ? t('chat:switchToChat') : t('chat:switchToCli')}</button>}
+      {choosing && !cli && <div className="cli-choice-options" role="dialog" aria-label={t('chat:openCli')}>
+        {conversation && !(listed ?? conversation).archived && <button title={t('chat:resumeCliHint')} onClick={() => void open('resume')}>{t('chat:resumeInCli')}</button>}
+        <button onClick={() => void open('new')}>{t('chat:openFresh')}</button>
+        <button className="ghost" onClick={closeMenu}>{t('common:cancel')}</button>
       </div>}
-      {!choosing && hasDesktopLink(appProvider) && projectId && <button className="ghost small" title="공식 데스크톱 앱에서 이 프로젝트 폴더로 엽니다." onClick={() => {
+      {!choosing && hasDesktopLink(appProvider) && projectId && <button className="ghost small" title={t('chat:openDesktopHint')} onClick={() => {
         closeMenu()
         const started = performance.now()
         void api.invoke('app.openDesktop', projectId, appProvider!).then(r => {
           console.info(`[앱에서 열기] ${appProvider} ${r.opened ? '열림' : '없음'} ${Math.round(performance.now() - started)}ms`)
           if (r.notice) onError(r.notice)
-        }).catch(e => { console.error('[앱에서 열기] 오류', e); onError(`앱을 열지 못했습니다: ${errText(e)}`) })
-      }}>앱에서 열기</button>}
+        }).catch(e => { console.error('[앱에서 열기] 오류', e); onError(t('chat:openAppFailed', { error: errText(e) })) })
+      }}>{t('chat:openInApp')}</button>}
     </div>}
   </div>
   return <div className="conversation-view" hidden={!visible}>
     {cli && view === 'cli' && <WorkerViewBar>
-      <span className="chat-title cli-info" title={cli.bridge ? '한울 AI 팀 도구가 연결되어 여기서도 일을 맡길 수 있습니다.' : '한울 AI 팀 도구 없이 열렸습니다.'}>
-        {providerLabel(cli.provider)} CLI · {cli.mode === 'resume' ? '대화 이어서' : '새 세션'}{cli.bridge ? ' · 팀 도구 연결' : ''}
+      <span className="chat-title cli-info" title={cli.bridge ? t('chat:cliTools') : t('chat:cliNoTools')}>
+        {providerLabel(cli.provider)} CLI · {cli.mode === 'resume' ? t('chat:continued') : t('chat:newSession')}{cli.bridge ? ` · ${t('chat:toolsConnected')}` : ''}
       </span>
       {conversation && cli.mode === 'resume' && <div className="worker-view-team" hidden={transitioning}>
         <TeamStrip combined conversationId={conversation.id} lead={{ provider: cli.provider, model: 'default', accountId: conversation.leadAccountId }} disabled={switching || transitioning || opening || closing || waiting} refreshKey={cli.terminalId} onError={onError} onChangeLead={(p, account) => void changeLead(p, account?.accountId)} />
@@ -307,17 +308,17 @@ function ChatColumnView({ conversation, projectId, provider, visible, viewKey, c
       {visible && menu}
     </WorkerViewBar>}
     {(opening || closing || asking || waiting) && <div className="cli-banner">
-      {opening && <span role="status">CLI 여는 중…</span>}
-      {closing && <span role="status">CLI 닫는 중…</span>}
-      {asking && <div className="cli-stop-choice" role="dialog" aria-label="CLI 끄기">
-        <span className="muted small">{asking === 'busy' ? 'CLI가 아직 답하는 중입니다.' : cli?.provider === 'codex' ? 'Codex가 아직 준비 중이라 답하는 중인지 알 수 없습니다.' : 'Claude가 아직 준비 중이라 답하는 중인지 알 수 없습니다.'}</span>
-        {asking === 'unknown' && cli?.provider === 'codex' && <span className="muted small">Codex의 /hooks에서 상태 알림 훅을 확인할 수 있습니다.</span>}
-        {canWaitForAnswer(asking) && <button className="small" onClick={closeWhenQuiet}>답이 끝나면 끄기</button>}
-        <button className="small" onClick={finishClose}>지금 끄기</button>
+      {opening && <span role="status">{t('chat:openingCli')}</span>}
+      {closing && <span role="status">{t('chat:closingCli')}</span>}
+      {asking && <div className="cli-stop-choice" role="dialog" aria-label={t('chat:stopCli')}>
+        <span className="muted small">{asking === 'busy' ? t('chat:cliBusy') : cli?.provider === 'codex' ? t('chat:codexUnknown') : t('chat:claudeUnknown')}</span>
+        {asking === 'unknown' && cli?.provider === 'codex' && <span className="muted small">{t('chat:codexHooks')}</span>}
+        {canWaitForAnswer(asking) && <button className="small" onClick={closeWhenQuiet}>{t('chat:closeAfterReply')}</button>}
+        <button className="small" onClick={finishClose}>{t('chat:closeNow')}</button>
       </div>}
       {waiting && <div className="cli-stop-choice">
-        <span className="muted small">답이 끝나면 CLI를 끕니다.</span>
-        <button className="small" onClick={finishClose}>지금 끄기</button>
+        <span className="muted small">{t('chat:closingAfterReply')}</span>
+        <button className="small" onClick={finishClose}>{t('chat:closeNow')}</button>
       </div>}
     </div>}
     {visible && <div className="chat-column-body" style={{ display: view === 'chat' ? undefined : 'none' }}><AdvancedChat.Provider value>{children(view === 'chat' ? menu : null)}</AdvancedChat.Provider></div>}

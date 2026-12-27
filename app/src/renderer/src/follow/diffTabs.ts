@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createContext, useSyncExternalStore } from 'react'
 import type { GitDiffResult } from '@shared/ipc-types'
 import { baseName } from '../api'
@@ -7,7 +8,7 @@ import { FOLLOW_DIFF_KEY } from './changes'
 export type FileDiffList = { type: 'files'; paths: string[] }
 export const ResultDiff = createContext<((conversationId: string, path: string) => void) | undefined>(undefined)
 
-export const followDiffTab: OpenTab = { kind: 'activity', key: FOLLOW_DIFF_KEY, title: 'AI 작업' }
+export const followDiffTab: OpenTab = { kind: 'activity', key: FOLLOW_DIFF_KEY, get title() { return t('workspace:aiTask') } }
 
 export type FollowDiff = GitDiffResult & {
   projectId: string; path: string; started: number

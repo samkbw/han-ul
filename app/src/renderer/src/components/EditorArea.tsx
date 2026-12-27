@@ -1,4 +1,5 @@
 // 가운데: 탭 + Monaco 편집기 + 디스크 변경 알림
+import { t as translate } from '../../../shared/i18n'
 import Editor from '@monaco-editor/react'
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { monaco } from '../monaco-setup'
@@ -90,7 +91,7 @@ export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = t
             <span className="tab-name">{tab.name}</span>
             <button
               className="tab-close"
-              title={tab.dirty ? '저장 안 함 · 닫기' : '닫기'}
+              title={tab.dirty ? translate('workspace:unsavedClose') : translate('common:close')}
               onClick={(e) => {
                 e.stopPropagation()
                 t.close(tab.id)
@@ -103,24 +104,24 @@ export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = t
         ))}
       </div>}
 
-      {!hideTabs && t.opening && <div className="notice" role="status">{t.opening.name} 여는 중…</div>}
-      {active?.readOnly && <div className="notice">이진 파일 또는 지원하지 않는 인코딩 · 읽기 전용</div>}
+      {!hideTabs && t.opening && <div className="notice" role="status">{translate('workspace:openingFile', { name: t.opening.name })}</div>}
+      {active?.readOnly && <div className="notice">{translate('workspace:binaryReadOnly')}</div>}
       {active?.notice === 'changed' && (
         <div className="notice">
-          디스크에서 파일이 바뀌었습니다.{active.dirty && ' 저장하지 않은 내용이 있습니다.'}
-          <button onClick={() => void t.reload(active.id)}>디스크 내용 불러오기</button>
-          <button onClick={() => t.dismissNotice(active.id)}>무시</button>
+          {translate('workspace:fileChanged')}{active.dirty && translate('workspace:hasUnsavedChanges')}
+          <button onClick={() => void t.reload(active.id)}>{translate('workspace:reloadFromDisk')}</button>
+          <button onClick={() => t.dismissNotice(active.id)}>{translate('workspace:ignore')}</button>
         </div>
       )}
       {active?.notice === 'deleted' && (
         <div className="notice">
-          디스크에서 파일이 지워졌습니다.{!active.readOnly && ' 저장하면 다시 만들어집니다.'}
-          <button onClick={() => t.dismissNotice(active.id)}>닫기</button>
+          {translate('workspace:fileDeleted')}{!active.readOnly && translate('workspace:saveRecreates')}
+          <button onClick={() => t.dismissNotice(active.id)}>{translate('common:close')}</button>
         </div>
       )}
 
       <div className="editor-host">
-        {!active && <div className="empty">왼쪽 파일 나무에서 파일을 누르면 여기에서 열립니다.</div>}
+        {!active && <div className="empty">{translate('workspace:editorEmpty')}</div>}
         <div className="editor-frame" style={{ visibility: active ? 'visible' : 'hidden' }}>
           <Editor
             keepCurrentModel

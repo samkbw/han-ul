@@ -1,5 +1,6 @@
 // 터미널 프로세스(가상 콘솔, node-pty). 창은 Windows ConPTY가 숨겨서 만든다(콘솔 창이 뜨지 않음).
 // 닫기·앱 종료 때 프로세스 트리를 모두 끝낸다.
+import { t } from '../../shared/i18n'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
@@ -91,7 +92,7 @@ export class Terminals {
       log.error('terminal', `cleanup ${id}: ${errMsg(e)}`)
       if (entry.stopRequested) {
         this.list.set(id, entry)
-        throw new Error('작업 프로세스를 중지하지 못했습니다. 다시 시도해 주세요.')
+        throw new Error(t('main:taskStopFailed'))
       }
     }).then(() => {
       try { entry.onClose?.() } catch (e) { log.error('terminal', `onClose: ${errMsg(e)}`) }

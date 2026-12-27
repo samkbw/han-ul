@@ -21,17 +21,37 @@ test('복사본 변경은 사유가 있는 파일 목록과 일치해야 한다'
   assert.throws(() => checkLocalChanges(original, { changed: 'a' }, { same: '삭제' }), /same/)
 })
 
-test('설치 범위는 현재 사용자부터 표시하고 한국어 설명과 기존 선택 복원을 제공한다', () => {
+test('설치 범위는 현재 사용자부터 표시하고 영어·한국어 설명과 기존 선택 복원을 제공한다', () => {
   const ui = readFileSync('build/nsis/multiUserUi.nsh', 'utf8')
   const messages = readFileSync('build/nsis/installScopeMessages.nsh', 'utf8')
-  assert.match(ui, /NSD_CreateRadioButton\} 10u 22u 280u 16u "\$9"[\s\S]*?HANUL_SCOPE_CURRENT_DETAIL_KO[\s\S]*?NSD_CreateRadioButton\} 10u 64u 280u 16u "\$8"[\s\S]*?HANUL_SCOPE_ALL_DETAIL_KO/)
-  assert.match(messages, /나만 사용 \(권장\)/)
+  assert.match(ui, /NSD_CreateRadioButton\} 10u 22u 280u 16u "\$9"[\s\S]*?\$\(hanulScopeCurrentDetail\)[\s\S]*?NSD_CreateRadioButton\} 10u 64u 280u 16u "\$8"[\s\S]*?\$\(hanulScopeAllDetail\)/)
+  assert.match(ui, /StrCpy \$8 "\$\(hanulScopeAll\)"\s+StrCpy \$9 "\$\(hanulScopeCurrent\)"/)
+  assert.match(messages, /hanulScopeCurrent 1033 "Only for me \(recommended\)"\s+LangString hanulScopeCurrent 1042 "나만 사용 \(권장\)"/)
   assert.match(messages, /이 PC의 모든 사용자/)
   assert.match(messages, /관리자 권한 없이 설치되고, 업데이트도 묻지 않고 자동으로 됩니다\./)
   assert.match(messages, /관리자 권한이 필요하고, 업데이트할 때마다 권한 확인 창이 뜹니다\./)
   assert.match(ui, /\$installMode == "all"[\s\S]*?AllUsers \$\{BM_SETCHECK\}[\s\S]*?\$\{else\}[\s\S]*?CurrentUser \$\{BM_SETCHECK\}/)
   assert.match(ui, /SendMessage \$0 \$\{BCM_SETSHIELD\} 0 1/)
   assert.match(ui, /\$\{OrIf\} \$\{isForAllUsers\}[\s\S]*?Abort[\s\S]*?\$\{OrIf\} \$\{isForCurrentUser\}[\s\S]*?Abort/)
+})
+
+test('설치기 문구는 영어와 한국어가 모두 있고 우클릭 메뉴도 설치 언어로 등록한다', () => {
+  const include = readFileSync('build/installer.nsh', 'utf8')
+  const scope = readFileSync('build/nsis/installScopeMessages.nsh', 'utf8')
+  const strings = [...`${include}\n${scope}`.matchAll(/^\s*LangString (\w+) (\S+) "(.+)"\r?$/gm)].map(([, name, language, text]) => ({ name, language, text }))
+  const names = (...languages: string[]) => strings.filter(item => languages.includes(item.language)).map(item => item.name)
+  const english = names('${LANG_ENGLISH}', '1033')
+  assert.ok(english.length > 0)
+  assert.deepEqual(names('${LANG_KOREAN}', '1042'), english)
+  assert.equal(new Set(english).size, english.length)
+  for (const item of strings) assert.equal(/[가-힣]/.test(item.text), ['${LANG_KOREAN}', '1042'].includes(item.language), item.name)
+  // 주석과 LangString 밖에는 한국어 문구가 없고, 쓰는 이름은 모두 정의되어 있다.
+  assert.doesNotMatch(include.replace(/^\s*(?:#|LangString ).*$/gm, ''), /"[^"\r\n]*[가-힣]/)
+  for (const [, name] of include.matchAll(/\$\((hanul\w+)\)/g)) assert.ok(english.includes(name), name)
+  assert.match(include, /!macro customHeader\s+LangString/)
+  assert.match(include, /\\shell\\Han-ul" "" "\$\(hanulOpenWith\)"/)
+  assert.match(include, /\$\{HANUL_PROGID\}" "" "\$\(hanulTextFile\)"/)
+  assert.match(include, /hanulOpenWith \$\{LANG_KOREAN\} "한울로 열기"/)
 })
 
 test('한울 설치기는 복사본을 사용하고 같은 이름의 제거기를 생성한다', () => {

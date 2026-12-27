@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import path from 'node:path'
 import { realFsp as fs } from '../fs/realFs'
 import { log, logOp } from '../log'
@@ -22,10 +23,10 @@ async function scriptsAt(file: string): Promise<string[]> {
 
 async function verifyTask(root: string, task: ProjectTask): Promise<string> {
   if (!task || typeof task.manifest !== 'string' || typeof task.script !== 'string'
-    || path.basename(task.manifest) !== 'package.json' || !scriptName.test(task.script)) throw new Error('프로젝트 작업을 확인해 주세요.')
+    || path.basename(task.manifest) !== 'package.json' || !scriptName.test(task.script)) throw new Error(t('main:invalidProjectTask'))
   const file = resolveInside(root, task.manifest)
-  const scripts = await scriptsAt(file).catch(() => { throw new Error('작업의 package.json을 읽을 수 없습니다.') })
-  if (!scripts.includes(task.script)) throw new Error('작업이 변경되었거나 삭제됐습니다. 목록에서 다시 선택해 주세요.')
+  const scripts = await scriptsAt(file).catch(() => { throw new Error(t('main:packageUnreadable')) })
+  if (!scripts.includes(task.script)) throw new Error(t('main:projectTaskChanged'))
   return path.dirname(file)
 }
 
@@ -35,7 +36,7 @@ async function npmOnPath(root: string): Promise<string> {
     const file = await fs.realpath(path.join(dir, 'npm.cmd')).catch(() => undefined)
     if (file && !isInside(root, file) && (await fs.stat(file).catch(() => undefined))?.isFile()) return file
   }
-  throw new Error('PATH에서 npm을 찾을 수 없습니다.')
+  throw new Error(t('main:npmMissing'))
 }
 
 export class ProjectTasks {
@@ -84,10 +85,10 @@ export class ProjectTasks {
       const directory = cwd.toLowerCase()
       const key = JSON.stringify([directory, task.script])
       const npm = await npmOnPath(root)
-      if (lifetime.signal.aborted) throw new Error('창이 닫히거나 새로고침되어 작업 실행을 취소했습니다.')
+      if (lifetime.signal.aborted) throw new Error(t('main:taskCancelled'))
       const running = this.active.get(key)
       if (running) {
-        if (running.owner !== owner || running.terminal.projectId !== projectId) throw new Error('같은 작업이 다른 창 또는 프로젝트에서 실행 중입니다.')
+        if (running.owner !== owner || running.terminal.projectId !== projectId) throw new Error(t('main:taskElsewhere'))
         if (setBuild) this.saveBuild(projectId, task)
         return { ...running.terminal, reused: true }
       }
@@ -98,7 +99,7 @@ export class ProjectTasks {
       const cleans = cleansOutput.test(task.script)
       if (outputDir) {
         const conflicting = [...this.active.values()].find(run => run.outputDir === outputDir && (cleans || run.cleans))
-        if (conflicting) throw new Error(`같은 패키지의 ${conflicting.terminal.title} 작업이 실행 중입니다.`)
+        if (conflicting) throw new Error(t('main:taskConflict', { title: conflicting.terminal.title }))
       }
 
       const env = terminalEnv({ ...process.env, HANUL_TASK_NPM: npm, HANUL_TASK_SCRIPT: task.script })

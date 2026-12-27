@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+
 const cache = new Map<string, Promise<string>>()
 let queue: Promise<unknown> = Promise.resolve()
 let nextId = 0
@@ -33,7 +35,7 @@ export function renderMermaid(source: string, dark: boolean): Promise<string> {
       return url
     } catch {
       console.error(`[Preview] Mermaid 그리기 오류 ${id} ${elapsed()}`)
-      throw new Error('Mermaid 그림을 그릴 수 없습니다.')
+      throw new Error(t('workspace:mermaidFailed'))
     }
   })
   queue = render.catch(() => undefined)

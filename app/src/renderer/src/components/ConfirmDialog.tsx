@@ -1,4 +1,5 @@
 // 공용 확인 팝업: 앱 루트에 한 번 두고 confirmDialog() 요청을 하나씩 보여 준다
+import { t } from '../../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerConfirm, confirmChoice, subscribeConfirm, type ConfirmRequest } from '../confirm'
 import './confirmDialog.css'
@@ -64,14 +65,14 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
       onCancel={event => { event.preventDefault(); onAnswer(false) }}>
       <h3 id={`confirm-title-${request.id}`}>{request.title}</h3>
       {request.message && <p className="confirm-message">{request.message}</p>}
-      {!!request.details?.length && <ul className="confirm-details mono" tabIndex={0} aria-label="자세히">
+      {!!request.details?.length && <ul className="confirm-details mono" tabIndex={0} aria-label={t('workspace:details')}>
         {request.details.map((d, i) => <li key={i}>{d}</li>)}
       </ul>}
       <div className="modal-buttons">
-        <button ref={cancelRef} type="button" onClick={() => onAnswer(false)}>{request.cancelLabel ?? '취소'}</button>
+        <button ref={cancelRef} type="button" onClick={() => onAnswer(false)}>{request.cancelLabel ?? t('common:cancel')}</button>
         {request.alwaysLabel && <button ref={alwaysRef} type="button" onClick={() => onAnswer(true, true)}>{request.alwaysLabel}</button>}
         <button ref={okRef} type="button" className={request.danger ? 'confirm-danger' : 'primary'} onClick={() => onAnswer(true)}>
-          {request.confirmLabel ?? '확인'}
+          {request.confirmLabel ?? t('workspace:ok')}
         </button>
       </div>
   </dialog>

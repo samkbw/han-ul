@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -45,13 +46,13 @@ export class Accounts {
   constructor(private db: DB, private userData: string, private adapters: Record<Provider, Adapter>) {}
   get(id: string): Account & { workerModel: string; workerEffort: string; teamExcluded: boolean } {
     const row = this.db.prepare('SELECT id, provider, name, home, worker_model AS workerModel, worker_effort AS workerEffort, team_excluded AS teamExcluded FROM accounts WHERE id=?').get(id) as (Account & { workerModel: string; workerEffort: string; teamExcluded: number }) | undefined
-    if (!row) throw new Error('계정을 찾을 수 없습니다.')
+    if (!row) throw new Error(t('main:accountMissing'))
     return { ...row, teamExcluded: row.teamExcluded === 1 }
   }
   /** 팀원에서 제외: 로그인은 그대로 두고 일을 맡기지 않는다(리드로는 쓸 수 있다). 앱 전체 설정 */
   setTeamExcluded(id: string, excluded: boolean): void {
     logOpSync('accounts', `team excluded ${id}=${excluded}`, () => {
-      if (typeof excluded !== 'boolean') throw new Error('팀원 제외 값을 확인해 주세요.')
+      if (typeof excluded !== 'boolean') throw new Error(t('main:invalidExclusion'))
       this.get(id)
       this.db.prepare('UPDATE accounts SET team_excluded=? WHERE id=?').run(excluded ? 1 : 0, id)
       events.emit('account.changed', { accountId: id })
@@ -104,7 +105,7 @@ export class Accounts {
   }
   /** 추가 계정. 별칭을 안 주면 'Claude 추가 계정'(쓰는 중이면 번호)으로 만든다 */
   async add(provider: Provider, alias?: string) {
-    if (!['claude', 'codex'].includes(provider)) throw new Error('AI를 골라 주세요.')
+    if (!['claude', 'codex'].includes(provider)) throw new Error(t('ai:chooseAI'))
     const name = alias === undefined ? addedAccountAlias(this.db, provider) : cleanAlias(alias)
     return logOp('accounts', `add ${provider}`, () => {
       assertAliasFree(this.db, name)
@@ -146,7 +147,7 @@ export class Accounts {
     let info = this.infos.get(id)
     if (!info) {
       info = logOp('accounts', `login info ${id}`, async () => {
-        if (!(await adapter.checkInstalled()).installed) return { loggedIn: false, note: '공식 도구가 설치되지 않았습니다.', checkedAt: Date.now() }
+        if (!(await adapter.checkInstalled()).installed) return { loggedIn: false, note: t('main:toolMissing'), checkedAt: Date.now() }
         return adapter.loginInfo ? adapter.loginInfo(account) : { loggedIn: (await adapter.loginStatus(account)) === 'ok', checkedAt: Date.now() }
       })
       this.infos.set(id, info)
@@ -157,9 +158,9 @@ export class Accounts {
   /** 연결 끊기: 기본 계정은 PC 전체 로그아웃이라 확인을 받는다. 세션을 먼저 닫고 공식 logout을 실행한다 */
   async logout(id: string, confirmed = false): Promise<boolean> {
     const account = this.get(id), adapter = this.adapters[account.provider]
-    if (!adapter.logout) throw new Error('이 AI는 연결 끊기를 지원하지 않습니다.')
+    if (!adapter.logout) throw new Error(t('main:disconnectUnsupported'))
     const name = account.provider === 'claude' ? 'Claude' : 'Codex'
-    if (isDefaultHome(account) && !confirmed && !(await this.confirm(`이 PC의 ${name} 로그인이 끊깁니다. VS Code·터미널 등 다른 곳에서도 로그아웃됩니다. 계속할까요?`, '연결 끊기'))) {
+    if (isDefaultHome(account) && !confirmed && !(await this.confirm(t('main:disconnectConfirm', { name }), t('main:disconnect')))) {
       log.info('accounts', `logout ${id} cancelled`); return false
     }
     await logOp('accounts', `logout ${id}`, async () => {
@@ -171,8 +172,8 @@ export class Accounts {
   /** 계정 지우기(추가 계정만): 확인 → 세션 닫기 → 연결 끊기 → 목록에서 뺌. 대화 기록은 남는다(총괄은 '지워진 계정') */
   async remove(id: string): Promise<boolean> {
     const account = this.get(id)
-    if (isDefaultHome(account)) throw new Error('기본 계정은 지울 수 없습니다. 연결 끊기만 할 수 있습니다.')
-    if (!(await this.confirm(`'${account.name}'을(를) 지울까요? 연결을 끊고 목록에서 뺍니다. 이 계정을 쓴 대화 기록은 남습니다.`, '계정 지우기'))) {
+    if (isDefaultHome(account)) throw new Error(t('main:defaultAccount'))
+    if (!(await this.confirm(t('main:removeAccountConfirm', { name: account.name }), t('main:removeAccount')))) {
       log.info('accounts', `remove ${id} cancelled`); return false
     }
     await logOp('accounts', `remove ${id}`, async () => {
@@ -194,13 +195,13 @@ export class Accounts {
     return normalizeModels(await this.adapters[account.provider].listModels(account))
   }
   async workerModel(id: string, model: string): Promise<void> {
-    if (!(await this.models(id)).includes(model)) throw new Error('이 계정에서 쓸 수 없는 모델입니다.')
+    if (!(await this.models(id)).includes(model)) throw new Error(t('main:modelUnavailable'))
     this.db.prepare('UPDATE accounts SET worker_model=? WHERE id=?').run(model, id)
     events.emit('account.changed', { accountId: id })
   }
   async workerEffort(id: string, effort: string): Promise<void> {
     const account = this.get(id)
-    if (!(await this.adapters[account.provider].listEfforts?.(account) ?? ['default']).includes(effort)) throw new Error('이 계정에서 지원하지 않는 생각 깊이입니다.')
+    if (!(await this.adapters[account.provider].listEfforts?.(account) ?? ['default']).includes(effort)) throw new Error(t('main:effortUnavailable'))
     this.db.prepare('UPDATE accounts SET worker_effort=? WHERE id=?').run(effort, id)
     events.emit('account.changed', { accountId: id })
   }
@@ -220,7 +221,7 @@ export class Accounts {
       const current = account ?? this.get(id)
       const pending: Promise<Usage | null> = logOp('accounts', `usage ${id}`, async () => {
         const usage = await this.adapters[current.provider].readUsage(current)
-        if (!usageKnown(usage)) throw new Error('사용량을 읽지 못했습니다.')
+        if (!usageKnown(usage)) throw new Error(t('ai:usageFailed'))
         return usage
       }).then(usage => {
         if (this.usageReads.get(id) !== pending) return null

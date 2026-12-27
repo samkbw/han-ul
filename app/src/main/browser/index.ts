@@ -1,5 +1,6 @@
 // 작업 영역 브라우저 탭은 화면(renderer)의 <webview>다. 메인은 보안 설정과 새 창·파일 저장만 맡는다.
 // Electron 보안 안내대로 web-contents-created → will-attach-webview에서 설정을 강제하고 주소를 검사한다.
+import { t } from '../../shared/i18n'
 import { app, session, webContents, type BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { browserUrl } from './url'
@@ -78,7 +79,7 @@ export class BrowserTabs {
         sender.removeListener('destroyed', closed)
         this.resultRequests.delete(requestId)
         if (tabId) resolve(tabId)
-        else reject(new Error('프로젝트 창에서 결과 탭을 열지 못했습니다.'))
+        else reject(new Error(t('main:resultTabFailed')))
       }
       const timeout = 10000
       const timer = setTimeout(closed, timeout)
@@ -110,7 +111,7 @@ export class BrowserTabs {
     })
     if (place && 'pane' in place) return place
     const guest = place ? webContents.fromId(place.contentsId) : undefined
-    if (!guest || guest.isDestroyed() || guest.hostWebContents !== sender) throw new Error('볼 탭이 없습니다. open_url이나 open_preview로 먼저 여세요.')
+    if (!guest || guest.isDestroyed() || guest.hostWebContents !== sender) throw new Error('No tab to view. Open one with open_url or open_preview first.')
     return { guest }
   }
   async followFrame(sender: WebContents, contentsId: number) {
@@ -126,10 +127,10 @@ export class BrowserTabs {
   devTools(sender: WebContents, pageId: number, hostId: number | null): void {
     const own = (id: number) => { const guest = webContents.fromId(id); return guest && !guest.isDestroyed() && guest.hostWebContents === sender ? guest : undefined }
     const page = own(pageId)
-    if (!page) throw new Error('브라우저 탭을 찾지 못했습니다.')
+    if (!page) throw new Error(t('main:browserTabMissing'))
     if (hostId === null) { if (page.isDevToolsOpened()) page.closeDevTools(); log.info('browser', `devtools close ${pageId}`); return }
     const host = own(hostId)
-    if (!host || host.session !== session.fromPartition(DEVTOOLS_PARTITION)) throw new Error('개발자 도구 칸을 찾지 못했습니다.')
+    if (!host || host.session !== session.fromPartition(DEVTOOLS_PARTITION)) throw new Error(t('main:devToolsMissing'))
     page.setDevToolsWebContents(host)
     page.openDevTools()
     log.info('browser', `devtools open ${pageId} in ${hostId}`)

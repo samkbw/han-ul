@@ -1,15 +1,16 @@
+import { t } from '../../shared/i18n'
 import { useCallback, useEffect, useState } from 'react'
 import { isDarkTheme, isHighContrastTheme, normalizeTheme, type ThemeName } from '@shared/ipc-types'
 import { api, errText } from './api'
 
 // 화면 테마: 한울 설정에 저장하고 <html data-theme>로 바로 적용한다(색은 styles.css 변수 묶음).
 export const THEME_OPTIONS: { value: ThemeName; label: string }[] = [
-  { value: 'sky', label: '하늘색' },
-  { value: 'beige', label: '베이지' },
-  { value: 'gray', label: '회색(어두운 모드)' },
-  { value: 'black', label: '블랙(어두운 모드)' },
-  { value: 'hcLight', label: '고대비 밝은 모드' },
-  { value: 'hcDark', label: '고대비 어두운 모드' },
+  { value: 'sky', get label() { return t('settings:themeSky') } },
+  { value: 'beige', get label() { return t('settings:themeBeige') } },
+  { value: 'gray', get label() { return t('settings:themeGray') } },
+  { value: 'black', get label() { return t('settings:themeBlack') } },
+  { value: 'hcLight', get label() { return t('settings:themeHcLight') } },
+  { value: 'hcDark', get label() { return t('settings:themeHcDark') } },
 ]
 
 /** Monaco 기본 테마: 고대비는 Monaco 공식 hc-light·hc-black(VS Code High Contrast와 같은 색) */

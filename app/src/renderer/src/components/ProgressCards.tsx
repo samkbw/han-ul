@@ -1,8 +1,10 @@
+import { t } from '../../../shared/i18n'
 import type { ProgressCard } from '../progress'
 import type { ActivityDiff } from '@shared/ipc-types'
 
 export type DiffLine = { kind: 'add' | 'del' | 'ctx'; text: string }
-export type DiffFile = { path: string; lines: DiffLine[] }
+/** path null: 파일 이름이 없는 변경 */
+export type DiffFile = { path: string | null; lines: DiffLine[] }
 
 const prefixed = (text: string, kind: 'add' | 'del'): DiffLine[] => text.split('\n').map(line => ({ kind, text: `${kind === 'add' ? '+' : '-'}${line}` }))
 const patchLine = (text: string): DiffLine => ({ kind: text.startsWith('+') ? 'add' : text.startsWith('-') ? 'del' : 'ctx', text })
@@ -30,9 +32,9 @@ export function parseDiffs(diffs: ProgressCard['diffs']): DiffFile[] {
     for (const line of text.split('\n')) {
       const head = /^diff --git a\/(.*) b\/(.*)$/.exec(line)
       if (head) { file = { path: head[2], lines: [] }; files.push(file); continue }
-      if (!file) { file = { path: '(변경)', lines: [] }; files.push(file) }
+      if (!file) { file = { path: null, lines: [] }; files.push(file) }
       if (line.startsWith('+++ ') || line.startsWith('--- ')) {
-        if (line.startsWith('+++ ') && file.path === '(변경)') file.path = line.slice(4).replace(/^b\//, '')
+        if (line.startsWith('+++ ') && file.path === null) file.path = line.slice(4).replace(/^b\//, '')
         continue
       }
       if (/^(index |new file mode|deleted file mode|similarity |rename )/.test(line)) continue
@@ -48,12 +50,15 @@ export function ProgressDiffs({ card, diffs }: { card?: ProgressCard; diffs?: Ac
   if (!files.length) return null
   if (card) console.debug('[progress-diff] render', card.id, files.length)
   return <div className="progress-diffs">
-    <div className="muted">바뀐 파일 {files.length}개</div>
-    {files.map(({ path, lines }, i) => lines.length
+    <div className="muted">{t('chat:changedFiles', { count: files.length })}</div>
+    {files.map(({ path: filePath, lines }, i) => {
+      const path = filePath ?? t('chat:unnamedChange')
+      return lines.length
       ? <details key={`${path}-${i}`} className="progress-detail progress-diff">
         <summary title={path}>{path}</summary>
         <pre>{lines.map((line, j) => <span key={j} className={`diff-line diff-${line.kind}`}>{line.text}{'\n'}</span>)}</pre>
       </details>
-      : <div key={`${path}-${i}`} title={path}>{path}</div>)}
+      : <div key={`${path}-${i}`} title={path}>{path}</div>
+    })}
   </div>
 }

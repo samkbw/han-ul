@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // 선택한 프로젝트의 대화 목록 (일반 모드 왼쪽)
 import { useState } from 'react'
 import { listedSessionKey, sameListedSession, useConversations } from './SessionPicker'
@@ -25,11 +26,11 @@ export function ConversationList({ projectId, selectedId, selectedAccountId, wai
   return (
     <div className="section">
       <div className="section-head">
-        <span>대화</span>
-        <button className="ghost small" onClick={() => setChoosing(true)} title="새 대화">+ 새 대화</button>
+        <span>{t('chat:conversations')}</span>
+        <button className="ghost small" onClick={() => setChoosing(true)} title={t('ai:newChat')}>{t('chat:addConversation')}</button>
       </div>
       {items === null && <div className="skeleton-lines"><span /><span /><span /></div>}
-      {items?.length === 0 && <div className="tree-info">아직 대화가 없습니다.</div>}
+      {items?.length === 0 && <div className="tree-info">{t('chat:noConversations')}</div>}
       {items?.map(c => <ConversationRow key={listedSessionKey(c)} item={c}
         selected={c.id === selectedId && (selectedAccountId === undefined || c.leadAccountId === selectedAccountId)} onSelect={() => onSelect(c)} onError={onError}
         transitioning={transitions.has(c.id)}

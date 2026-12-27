@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatDate } from '../../../shared/i18n/format'
 import { useState, type ReactNode } from 'react'
 import type { Conversation } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -37,15 +39,15 @@ export function ConversationRow({ item, selected, onSelect, onUpdated, onDeleted
     close()
     try { if (await api.invoke('conversations.delete', item.id)) onDeleted?.() } catch (e) { onError(errText(e)) }
   }
-  const more = <button type="button" className="icon conversation-more" aria-label={`${item.title} 메뉴`} aria-haspopup="menu" aria-expanded={!!menu} title="대화 메뉴" onClick={open}>⋯</button>
+  const more = <button type="button" className="icon conversation-more" aria-label={t('common:menuFor', { name: item.title })} aria-haspopup="menu" aria-expanded={!!menu} title={t('chat:conversationMenu')} onClick={open}>⋯</button>
   return <>
-    <div className={`project-row conversation-row ${selected ? 'active' : ''}`} onClick={onSelect} onContextMenu={open} title={messenger ? undefined : new Date(item.updatedAt).toLocaleString('ko-KR')}>
+    <div className={`project-row conversation-row ${selected ? 'active' : ''}`} onClick={onSelect} onContextMenu={open} title={messenger ? undefined : formatDate(item.updatedAt, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}>
       {messenger ? <RoomRowContent title={item.title} icon={leading} details={messenger} menu={more} badges={trailing} onSelect={onSelect} selected={selected} /> : <>
       {leading}
       <span className="project-name" title={leading ? item.title : undefined}>{item.title}</span>
-      {waitingPermission && <span className="conversation-permission-waiting">권한 기다림</span>}
-      {sessions && item.archived && <span className="muted small">완료</span>}
-      {transitioning && <span className="muted small">전환 중</span>}
+      {waitingPermission && <span className="conversation-permission-waiting">{t('chat:waitingPermission')}</span>}
+      {sessions && item.archived && <span className="muted small">{t('common:done')}</span>}
+      {transitioning && <span className="muted small">{t('chat:switching')}</span>}
       {item.provider && <span className="conversation-lead provider-mark" data-provider={item.provider}>{providerLabel(item.provider)}</span>}
       {more}
       {trailing}
@@ -53,14 +55,14 @@ export function ConversationRow({ item, selected, onSelect, onUpdated, onDeleted
     </div>
     {menu && <div role="menu" className="tree-menu" style={{ left: menu.x, top: menu.y }}>
       {sessions && <>
-        <button role="menuitem" onClick={() => { close(); onSelect() }}>열기</button>
-        <button role="menuitem" onClick={() => { close(); sessions.onOpenTab() }}>새 탭으로 열기</button>
+        <button role="menuitem" onClick={() => { close(); onSelect() }}>{t('chat:open')}</button>
+        <button role="menuitem" onClick={() => { close(); sessions.onOpenTab() }}>{t('chat:openInTab')}</button>
       </>}
-      <button role="menuitem" onClick={() => { close(); setRenaming(true) }}>이름 바꾸기</button>
+      <button role="menuitem" onClick={() => { close(); setRenaming(true) }}>{t('chat:rename')}</button>
       {roomAction && <button role="menuitem" onClick={() => { close(); roomAction.run() }}>{roomAction.label}</button>}
-      {onNewWindow && <button role="menuitem" onClick={() => { close(); onNewWindow() }}>새 창으로 열기</button>}
-      {sessions ? <button role="menuitem" onClick={() => { close(); sessions.onComplete() }}>{item.archived ? '다시 열기' : '완료 처리'}</button>
-        : <button role="menuitem" onClick={() => void remove()}>지우기</button>}
+      {onNewWindow && <button role="menuitem" onClick={() => { close(); onNewWindow() }}>{t('chat:openInWindow')}</button>}
+      {sessions ? <button role="menuitem" onClick={() => { close(); sessions.onComplete() }}>{item.archived ? t('chat:reopen') : t('chat:markDone')}</button>
+        : <button role="menuitem" onClick={() => void remove()}>{t('chat:remove')}</button>}
     </div>}
     {renaming && <ConversationRenameDialog item={item} onRenamed={title => onUpdated({ ...item, title })} onClose={() => setRenaming(false)} onError={onError} />}
   </>
@@ -88,8 +90,8 @@ export function ConversationRenameDialog({ item, onRenamed, onClose, onError }: 
       onError(errText(e))
     } finally { setBusy(false) }
   }
-  return <div className="modal-backdrop" {...dismiss.backdrop}><form className="modal" role="dialog" aria-label="대화 이름 바꾸기" onSubmit={e => { e.preventDefault(); void rename() }}>
-    <h3>이름 바꾸기</h3><input aria-label="대화 이름" autoFocus readOnly={busy} value={title} onChange={e => setTitle(e.target.value)} />
-    <div className="modal-actions"><button type="button" disabled={busy} onClick={onClose}>취소</button><button disabled={busy || !title.trim()} type="submit">확인</button></div>
+  return <div className="modal-backdrop" {...dismiss.backdrop}><form className="modal" role="dialog" aria-label={t('chat:renameConversation')} onSubmit={e => { e.preventDefault(); void rename() }}>
+    <h3>{t('chat:rename')}</h3><input aria-label={t('chat:conversationName')} autoFocus readOnly={busy} value={title} onChange={e => setTitle(e.target.value)} />
+    <div className="modal-actions"><button type="button" disabled={busy} onClick={onClose}>{t('common:cancel')}</button><button disabled={busy || !title.trim()} type="submit">{t('chat:confirm')}</button></div>
   </form></div>
 }

@@ -2,6 +2,7 @@ import './helpers/i18n'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { t } from '../src/shared/i18n'
 import { orderMcpAccounts } from '../src/renderer/src/mcpAccounts'
 import { opensMcpSettings } from '../src/renderer/src/commandPalette'
 
@@ -22,11 +23,14 @@ test('panel orders the current account then its provider and both providers with
 
 test('settings retains its pages and opens the existing MCP screen in advanced mode', () => {
  const source = readFileSync(new URL('../src/renderer/src/components/AccountsSettings.tsx', import.meta.url), 'utf8')
- assert.ok(source.includes("const PAGES = ['일반', '단축키', '계정', '연결', 'MCP', '플러그인', '규칙·권한']"))
- assert.ok(source.includes("initialSection ?? '일반'"))
- assert.match(source, /page === 'MCP' && <McpSettings/)
+ assert.ok(source.includes("const PAGES = ['general', 'shortcuts', 'accounts', 'connections', 'mcp', 'plugins', 'rules']"))
+ assert.ok(source.includes("page === 'mcp' ? 'MCP' : t(`settings:${page}Page`)"))
+ assert.deepEqual((['general', 'shortcuts', 'accounts', 'connections', 'plugins', 'rules'] as const).map(page => t(`settings:${page}Page`)), ['일반', '단축키', '계정', '연결', '플러그인', '규칙·권한'])
+ assert.ok(source.includes("PAGES.find(page => page === section) ?? 'general'"))
+ assert.ok(source.includes("initialSection ?? 'general'"))
+ assert.match(source, /page === 'mcp' && <McpSettings/)
  assert.ok(source.includes('onClick={() => pickPage(name)}'))
- for (const page of ['일반', '계정', 'MCP', '플러그인', '규칙·권한']) assert.ok(source.includes(`hidden={page !== '${page}'}`))
+ for (const page of ['general', 'accounts', 'mcp', 'plugins', 'rules']) assert.ok(source.includes(`hidden={page !== '${page}'}`))
  const panel = readFileSync(new URL('../src/renderer/src/components/McpPanel.tsx', import.meta.url), 'utf8')
  assert.equal(panel.match(/manageServers && has\('toggle'\)/g)?.length, 2)
  assert.equal(panel.includes('mcp-changed'), false)

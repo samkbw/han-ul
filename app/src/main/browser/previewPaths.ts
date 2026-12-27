@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import path from 'node:path'
 import { PathEscapeError, resolveFile } from '../projects/paths'
 
@@ -8,7 +9,7 @@ export function previewPath(root: string, url: URL) {
   const requested = decodeURIComponent(url.pathname.slice(1))
   if (!requested || requested.startsWith('/') || /[\\:\0]/.test(requested) ||
       requested.split('/').some(part => !part || part === '.' || part === '..')) {
-    throw new Error('Preview 파일 경로가 올바르지 않습니다.')
+    throw new Error(t('main:previewPath'))
   }
   const resolved = resolveFile(root, requested)
   if (resolved.outside) throw new PathEscapeError(resolved.absolutePath)

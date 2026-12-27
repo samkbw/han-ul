@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createContext, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import type { CodePreview } from './files'
@@ -20,6 +21,6 @@ export function HtmlBlockPreview({ source }: { source: string }) {
   }, [source])
 
   if (result?.source === source && result.error) return <div className="notice" role="alert">{result.error}</div>
-  if (result?.source !== source || !result.url) return <div className="notice" role="status">Preview 여는 중…</div>
+  if (result?.source !== source || !result.url) return <div className="notice" role="status">{t('workspace:openingPreview')}</div>
   return <iframe className="html-block-frame" title="HTML Preview" sandbox="allow-scripts" src={result.url} />
 }

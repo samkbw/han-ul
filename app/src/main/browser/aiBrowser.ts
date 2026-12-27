@@ -20,7 +20,7 @@ type Ports = {
 type Args = Record<string, unknown>
 type Page = { win: BrowserWindow; projectId: string; guest: WebContents; check: () => void }
 
-const STOPPED = '사용자가 브라우저 사용을 멈췄습니다. 다시 시도하지 말고 답변을 마치세요.'
+const STOPPED = 'The user stopped browser use. Do not try again. Finish your reply.'
 const text = (value: unknown) => typeof value === 'string' && value ? value : undefined
 
 export class AiBrowser {
@@ -43,7 +43,7 @@ export class AiBrowser {
   async call(conversation: string, name: 'view_browser' | 'use_browser', args: Args, projectId: string | undefined): Promise<unknown> {
     if (name === 'view_browser') {
       const { view } = args
-      if (!isViewKind(view)) throw new Error('view는 screenshot, text, console 중 하나입니다.')
+      if (!isViewKind(view)) throw new Error('view must be one of screenshot, text, console.')
       const tab = await this.tab(conversation, projectId, text(args.tabId))
       if ('pane' in tab) {
         this.running(conversation)
@@ -60,13 +60,13 @@ export class AiBrowser {
       return result
     }
     const { action } = args
-    if (!isActKind(action)) throw new Error('action은 click, type, press, scroll, go 중 하나입니다.')
+    if (!isActKind(action)) throw new Error('action must be one of click, type, press, scroll, go.')
     // 한 조작(탭 찾기·꺼내기·입력)은 같은 창에서 하나씩: 다음 요청이 앞 입력 도중 탭을 바꾸지 못한다
     const sender = this.window(conversation, projectId).webContents
     const before = this.acting.get(sender) ?? Promise.resolve()
     const work = before.catch(() => undefined).then(async () => {
       const tab = await this.tab(conversation, projectId, text(args.tabId), true)
-      if ('pane' in tab) throw new Error('이 Preview는 볼 수만 있습니다. 누르기는 웹 페이지와 HTML Preview에서 됩니다.')
+      if ('pane' in tab) throw new Error('This Preview is view-only. Actions work on web pages and HTML Previews.')
       const page = await this.page(conversation, tab.projectId, tab.win, tab.guest)
       return this.act(conversation, page, { ...args, action } as ActInput)
     })
@@ -77,7 +77,7 @@ export class AiBrowser {
   private async act(conversation: string, { win, projectId, guest, check }: Page, input: ActInput): Promise<string> {
     check()
     if (input.action === 'go' && input.url !== 'reload' && pageAddress(guest).startsWith(`${PREVIEW_SCHEME}:`))
-      throw new Error('Preview는 다른 주소로 옮길 수 없습니다. open_url이나 open_preview를 쓰세요.')
+      throw new Error('A Preview cannot go to another address. Use open_url or open_preview.')
     if (input.action === 'go' && !['back', 'forward', 'reload'].includes(String(input.url))) await this.allow(conversation, win, guest, webUrl(input.url))
     const { browsers } = this.ports
     await browsers.typingPaused(win)
@@ -107,13 +107,13 @@ export class AiBrowser {
     this.running(conversation)
     browsers.send({ type: 'followBrowser', projectId, contentsId: guest.id }, win)
     log.info('browser', `ai ${input.action} guest=${guest.id}`)
-    return `${done} 주소: ${pageAddress(guest)}`
+    return `${done} URL: ${pageAddress(guest)}`
   }
 
   private window(conversation: string, projectId: string | undefined): BrowserWindow {
     this.running(conversation)
     const win = this.ports.windowOf(projectId)
-    if (!win || !projectId) throw new Error('이 프로젝트를 한울 고급 모드 창에서 열면 볼 수 있습니다.')
+    if (!win || !projectId) throw new Error('Open this project in a Han-ul advanced mode window to use the browser.')
     return win
   }
   /** use면 따라보기와 관계없이 탭을 앞으로 꺼낸다(숨은 탭은 입력을 받지 못한다) */
@@ -127,12 +127,12 @@ export class AiBrowser {
     await pageLoaded(guest)
     const address = pageAddress(guest), target = siteOf(address)
     if (target) await this.allow(conversation, win, guest, address)
-    else if (!projectFile(address)) throw new Error('웹 페이지와 프로젝트 안의 파일만 볼 수 있습니다.')
+    else if (!projectFile(address)) throw new Error('Only web pages and files inside the project can be viewed.')
     // 묻거나 쓰는 사이 다른 사이트로 넘어갔거나 사용자가 멈췄으면 그만둔다
     const check = () => {
       this.running(conversation)
       const now = pageAddress(guest)
-      if (target ? siteOf(now)?.site !== target.site : !projectFile(now)) throw new Error('페이지가 바뀌었습니다. 다시 보세요.')
+      if (target ? siteOf(now)?.site !== target.site : !projectFile(now)) throw new Error('The page changed. Look again.')
     }
     check()
     return { win, projectId, guest, check }
@@ -140,10 +140,10 @@ export class AiBrowser {
   private running(conversation: string): void { if (this.stopped.has(conversation)) throw new Error(STOPPED) }
   private async allow(conversation: string, win: BrowserWindow, guest: WebContents, address: string): Promise<void> {
     const target = siteOf(address)
-    if (!target) throw new Error('웹 주소(http·https)만 열 수 있습니다.')
+    if (!target) throw new Error('Only HTTP and HTTPS URLs can be opened.')
     if (target.local) return
     if (!await this.ports.access.allowed(guest.id, conversation, target.site, () => this.ports.ask(win, target.site)))
-      throw new Error('사용자가 이 사이트 사용을 거부했습니다. 다시 요청하지 마세요.')
+      throw new Error('The user denied access to this site. Do not ask again.')
     this.running(conversation)
   }
 }
@@ -155,5 +155,5 @@ async function focusTab(win: BrowserWindow, contentsId: number): Promise<void> {
     view?.focus()
     return !!view && document.activeElement === view
   })()`)
-  if (!focused) throw new Error('브라우저 탭에 포커스를 둘 수 없습니다.')
+  if (!focused) throw new Error('Could not focus the browser tab.')
 }

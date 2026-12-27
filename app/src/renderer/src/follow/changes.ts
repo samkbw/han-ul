@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import type { Api, FsChangeKind, GitDiffRequest, GitDiffResult } from '../../../shared/ipc-types'
 import type { editor } from 'monaco-editor'
 
@@ -64,7 +65,7 @@ export async function readTurnComparison(invoke: Api['invoke'], projectId: strin
   options: { previous?: string; knownOnly?: boolean } = {}) {
   const editor = basis.editor.get(file.path)
   if (editor !== undefined || options.previous !== undefined) {
-    const label = editor !== undefined ? '작업 시작 전 ↔ 지금' : '직전 내용 ↔ 지금'
+    const label = editor !== undefined ? 'taskStart' : 'previous'
     const diff = await readFollowDiff(invoke, projectId, file, editor ?? options.previous)
     return diff && { ...diff, label }
   }
@@ -76,7 +77,7 @@ export async function readTurnComparison(invoke: Api['invoke'], projectId: strin
   if (options.knownOnly && !known) return null
   const target = known && file.kind === 'add' ? { ...file, kind: 'change' as const } : file
   const diff = await readFollowDiff(invoke, projectId, target, undefined, request)
-  const label = known ? '작업 시작 전 ↔ 지금' : 'Git 기준 ↔ 지금 (작업 시작 전 상태 없음)'
+  const label = known ? 'taskStart' : 'git'
   return diff && { ...diff, label }
 }
 
@@ -88,7 +89,7 @@ export async function readFollowDiff(invoke: Api['invoke'], projectId: string, f
       original === undefined ? gitRequest === undefined ? invoke('git.diffFile', projectId, file.path) : gitRequest : undefined
     ])
     if (original !== undefined) return { original, modified: working?.text ?? '' }
-    if (!request) throw new Error('프로젝트 안에 비교할 Git 저장소를 찾을 수 없습니다.')
+    if (!request) throw new Error(t('workspace:noDiffRepository'))
     const diff = await invoke('git.diff', projectId, request)
     return { original: diff.original, modified: working?.text ?? '' }
   } catch (e) {

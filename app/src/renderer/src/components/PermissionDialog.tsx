@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { ClaudeQuestionCard, QuestionCard } from './QuestionCard'
 import { createPortal } from 'react-dom'
 import { PlanCard } from './PlanCard'
@@ -88,23 +89,23 @@ export function PermissionDialog({ inline = false, request: tabRequest, visible 
       onClick={e => e.stopPropagation()} onKeyDown={tabControlled ? event => {
         if (event.key === 'Escape') { event.stopPropagation(); void answer('deny') }
       } : undefined}>
-      <h3 id={titleId}>{request.provider === 'claude' ? 'Claude' : 'Codex'} {request.card?.type === 'question' ? '질문' : request.card?.type === 'plan' ? '계획' : request.card?.type === 'elicitation' ? '입력 요청' : '권한 요청'}</h3>
+      <h3 id={titleId}>{t(request.card?.type === 'question' ? 'chat:requestQuestion' : request.card?.type === 'plan' ? 'chat:requestPlan' : request.card?.type === 'elicitation' ? 'chat:requestInput' : 'chat:requestPermission', { provider: request.provider === 'claude' ? 'Claude' : 'Codex' })}</h3>
       <p>{permissionRequester(request)}</p>
       {request.warning && <p role="alert" className="permission-warning">{request.warning}</p>}
       {request.openFiles?.map(file => <p key={file.path} role="alert" className="permission-warning">
-        {file.path}: {file.dirty ? '열려 있는 파일입니다 — 저장 안 한 내용이 있으면 사라질 수 있습니다' : '열려 있는 파일입니다'}
+        {file.path}: {file.dirty ? t('chat:fileOpenDirty') : t('chat:fileOpen')}
       </p>)}
       {request.card?.type === 'question' && <QuestionCard key={`question-${request.id}`} provider={request.provider} questions={request.card.questions} onAnswer={answer} />}
       {request.card?.type === 'plan' && <PlanCard key={`plan-${request.id}`} input={request.card.input} onAnswer={answer} />}
       {request.card?.type === 'elicitation' && <ElicitationCard key={`elicitation-${request.id}`} card={request.card} onAnswer={answer} />}
       {!request.card && <PermissionDetails request={request} />}
-      <details key={`details-${request.id}`}><summary>자세히</summary><pre>{request.tool}{'\n'}{JSON.stringify(request.raw, null, 2)}</pre></details>
+      <details key={`details-${request.id}`}><summary>{t('chat:details')}</summary><pre>{request.tool}{'\n'}{JSON.stringify(request.raw, null, 2)}</pre></details>
       {error && <p role="alert">{error}</p>}
       {!request.card && <div className="dialog-actions">
-        <button key={request.id} autoFocus={!tabControlled} onClick={() => void answer('deny')}>거부</button>
-        <button onClick={() => void answer('allow')}>허용</button>
-        <>{request.canAlwaysAllow && <button onClick={() => void answer('always')}>항상 허용</button>}</>
-        <button aria-label="권한 창 닫기" onClick={() => void answer('deny')}>닫기</button>
+        <button key={request.id} autoFocus={!tabControlled} onClick={() => void answer('deny')}>{t('chat:deny')}</button>
+        <button onClick={() => void answer('allow')}>{t('chat:allow')}</button>
+        <>{request.canAlwaysAllow && <button onClick={() => void answer('always')}>{t('chat:alwaysAllow')}</button>}</>
+        <button aria-label={t('chat:closePermission')} onClick={() => void answer('deny')}>{t('common:close')}</button>
       </div>}
     </div>
   </div>

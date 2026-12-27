@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatEvent } from '@shared/ipc-types'
 import type { ChatTabAction, ChatTabsState } from '@shared/chatTabs'
@@ -23,7 +24,7 @@ export function useChatTabs(onError: (message: string) => void) {
       const restored = await api.invoke('chatTabs.restore', projectId, useLast)
       if (restored && scope.current === target) receive(restored)
     } catch (error) {
-      if (scope.current === target) setRestoreError(`대화 탭을 복원하지 못했습니다: ${errText(error)}`)
+      if (scope.current === target) setRestoreError(t('chat:restoreTabsFailed', { error: errText(error) }))
     }
   }, [receive])
 

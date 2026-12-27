@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { events } from '../events'
@@ -37,7 +38,7 @@ export function protect(request: PermissionRequest): { warning?: string } {
     return /(?:~|\$HOME|\$env:USERPROFILE|%USERPROFILE%)[\\/]\.(?:claude|codex)(?:[\\/\s"']|$)/i.test(s)
       || roots.some(root => s.toLowerCase().includes(root.toLowerCase()))
   })
-  return { ...(protectedPath ? { warning: '강한 경고: AI 자체 설정 폴더입니다. 변경하면 로그인·규칙·도구 설정이 손상될 수 있습니다. 기본 선택은 거부입니다.' } : {}) }
+  return { ...(protectedPath ? { warning: t('main:protectedFolder') } : {}) }
 }
 
 export function irreversible(request: PermissionRequest): boolean {
@@ -140,18 +141,18 @@ export class PermissionQueue {
 
   answer(id: string, answer: PermissionAnswer): void {
     if (typeof answer === 'object') {
-      if (!answer || !['allow', 'deny'].includes(answer.decision)) throw new Error('카드 선택이 올바르지 않습니다.')
+      if (!answer || !['allow', 'deny'].includes(answer.decision)) throw new Error(t('main:invalidCard'))
       if (answer.answers !== undefined && (!answer.answers || Array.isArray(answer.answers) || typeof answer.answers !== 'object'
-        || !Object.values(answer.answers).every(a => Array.isArray(a) && a.every(v => typeof v === 'string')))) throw new Error('질문 답변이 올바르지 않습니다.')
-      if (answer.message !== undefined && typeof answer.message !== 'string') throw new Error('피드백이 올바르지 않습니다.')
+        || !Object.values(answer.answers).every(a => Array.isArray(a) && a.every(v => typeof v === 'string')))) throw new Error(t('main:invalidAnswers'))
+      if (answer.message !== undefined && typeof answer.message !== 'string') throw new Error(t('main:invalidFeedback'))
       if (answer.content !== undefined && (!answer.content || Array.isArray(answer.content) || typeof answer.content !== 'object'
-        || !Object.values(answer.content).every(v => ['string', 'number', 'boolean'].includes(typeof v) || Array.isArray(v) && v.every(x => typeof x === 'string')))) throw new Error('입력 답변이 올바르지 않습니다.')
-    } else if (answer !== 'allow' && answer !== 'deny' && answer !== 'always') throw new Error('허용 답변이 올바르지 않습니다.')
+        || !Object.values(answer.content).every(v => ['string', 'number', 'boolean'].includes(typeof v) || Array.isArray(v) && v.every(x => typeof x === 'string')))) throw new Error(t('main:invalidInput'))
+    } else if (answer !== 'allow' && answer !== 'deny' && answer !== 'always') throw new Error(t('main:invalidPermission'))
     const pending = this.pending.find(p => p.request.id === id)
     if (pending && this.head(pending.target) === pending) {
-      if (typeof answer === 'object' && !pending.request.card) throw new Error('카드 답변이 아닙니다.')
-      if (typeof answer === 'object' && answer.content !== undefined && pending.request.card?.type !== 'elicitation') throw new Error('입력 요청 답변이 아닙니다.')
-      if (answer === 'always' && !pending.request.canAlwaysAllow) throw new Error('이 요청은 항상 허용할 수 없습니다.')
+      if (typeof answer === 'object' && !pending.request.card) throw new Error(t('main:notCardAnswer'))
+      if (typeof answer === 'object' && answer.content !== undefined && pending.request.card?.type !== 'elicitation') throw new Error(t('main:notInputAnswer'))
+      if (answer === 'always' && !pending.request.canAlwaysAllow) throw new Error(t('main:alwaysUnavailable'))
       this.finish(pending, answer, 'user')
     }
   }

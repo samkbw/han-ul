@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { claudeCommands } from './commands'
 import type { Account } from './adapters/types'
 import type { ClaudeAdapter } from './adapters/claude'
@@ -40,7 +41,7 @@ export class ClaudePlugins {
       const child = this.spawn('claude', args, acc, cwd)
       let stdout = '', stderr = ''
       child.stdout.on('data', d => { stdout += d }); child.stderr.on('data', d => { stderr += d })
-      const timer = setTimeout(() => { void killChild(child); reject(new Error('플러그인 명령 시간 초과')) }, 180000)
+      const timer = setTimeout(() => { void killChild(child); reject(new Error(t('main:pluginTimeout'))) }, 180000)
       child.once('error', e => { clearTimeout(timer); reject(e) })
       child.once('close', code => { clearTimeout(timer); code === 0 ? resolve(stdout.trim()) : reject(new PluginCliError(stdout.trim(), stderr.trim() || stdout.trim() || `Claude: ${code}`)) })
     }))
@@ -91,20 +92,20 @@ export class ClaudePlugins {
     return screen
   }
   async action(acc: Account, cwd: string, r: PluginAction): Promise<void> {
-    if (!r.target.trim() || r.target.length > 4096) throw new Error('플러그인 또는 마켓플레이스를 입력해 주세요.')
+    if (!r.target.trim() || r.target.length > 4096) throw new Error(t('main:enterPlugin'))
     const screen = await this.list(acc, cwd)
-    if (!screen.actions.includes(r.action) || r.scope !== undefined && !screen.scopes.includes(r.scope)) throw new Error('공식 CLI에서 지원하지 않는 작업입니다.')
-    if (r.keepData && (r.action !== 'uninstall' || !screen.keepDataSupported)) throw new Error('공식 CLI에서 데이터 보존 제거를 지원하지 않습니다.')
+    if (!screen.actions.includes(r.action) || r.scope !== undefined && !screen.scopes.includes(r.scope)) throw new Error(t('main:cliActionUnsupported'))
+    if (r.keepData && (r.action !== 'uninstall' || !screen.keepDataSupported)) throw new Error(t('main:keepDataUnsupported'))
     if (r.action === 'install' || r.acceptCommand !== undefined) {
       const pending = this.approvals.get(acc.id)
       this.approvals.delete(acc.id)
       if (r.acceptCommand !== undefined && (r.action !== 'install' || !pending || pending.cwd !== cwd ||
           pending.target !== r.target || pending.scope !== r.scope || pending.sha256 !== r.acceptCommand)) {
-        throw new Error('설치 명령을 다시 확인해 주세요.')
+        throw new Error(t('main:checkInstallCommand'))
       }
     }
     const approvalSupported = r.action === 'install' && screen.installApprovalSupported
-    if (r.acceptCommand && !approvalSupported) throw new Error('공식 CLI에서 설치 명령 승인을 지원하지 않습니다.')
+    if (r.acceptCommand && !approvalSupported) throw new Error(t('main:approvalUnsupported'))
     try { await this.run(acc, cwd, pluginArgs(r)) }
     catch (e) {
       const shown = approvalSupported && e instanceof PluginCliError ? shownInstallCommand(e.stdout) : undefined

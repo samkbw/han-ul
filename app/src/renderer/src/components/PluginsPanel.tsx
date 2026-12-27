@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { CodexPluginsPanel } from './CodexPluginsPanel'
 import { orderMcpAccounts, type Account } from '../mcpAccounts'
 import { useEffect, useState } from 'react'
@@ -28,30 +29,30 @@ function ClaudePluginsPanel({ projectId, accountId }: { projectId?: string; acco
   }
   const has = (action: string) => screen?.actions.includes(action)
   return <div className="plugins-panel">
-    {accounts.length > 1 && <label>Claude 계정 <select disabled={busy} value={selected} onChange={e => { setPending(undefined); setSelected(e.target.value) }}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-    <nav className="card-row" aria-label="플러그인 분류">{[['installed', '설치됨'], ['available', '찾아보기'], ['marketplaces', '마켓플레이스']].map(([id, title]) => <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => { setPending(undefined); setTab(id) }}>{title}</button>)}</nav>
-    {busy && <p role="status">읽는 중…</p>}{error && <p role="alert" className="error-text">{error}</p>}
-    {pending && <section className="account-card" aria-label="설치 명령 승인">
-      <p>{pending.approval.pluginId} 설치를 위해 아래 명령을 이 컴퓨터에서 실행할까요?</p>
-      {pending.approval.archiveUrl && <p>명령이 생성한 헤더를 아카이브 주소로 보냅니다. {pending.approval.archiveUrl}</p>}
+    {accounts.length > 1 && <label>{t('settings:claudeAccount')}{' '}<select disabled={busy} value={selected} onChange={e => { setPending(undefined); setSelected(e.target.value) }}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+    <nav className="card-row" aria-label={t('settings:pluginCategories')}>{[['installed', t('settings:installed')], ['available', t('settings:browse')], ['marketplaces', t('settings:marketplaces')]].map(([id, title]) => <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => { setPending(undefined); setTab(id) }}>{title}</button>)}</nav>
+    {busy && <p role="status">{t('settings:reading')}</p>}{error && <p role="alert" className="error-text">{error}</p>}
+    {pending && <section className="account-card" aria-label={t('settings:approveCommand')}>
+      <p>{t('settings:approveInstall', { plugin: pending.approval.pluginId })}</p>
+      {pending.approval.archiveUrl && <p>{t('settings:archiveHeaders', { url: pending.approval.archiveUrl })}</p>}
       <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{pending.approval.command}</pre>
-      <div className="card-row"><button disabled={busy} onClick={() => void act({ ...pending.request, acceptCommand: pending.approval.sha256 })}>명령 실행 승인</button>
-        <button onClick={() => setPending(undefined)}>취소</button></div>
+      <div className="card-row"><button disabled={busy} onClick={() => void act({ ...pending.request, acceptCommand: pending.approval.sha256 })}>{t('settings:runCommand')}</button>
+        <button onClick={() => setPending(undefined)}>{t('common:cancel')}</button></div>
     </section>}
     {screen?.errors.map((e, i) => <p role="alert" className="error-text" key={i}>{e}</p>)}
     {tab === 'installed' && screen?.installed.map(p => <section className="account-card" key={`${p.id}:${p.scope}:${p.projectPath ?? ''}`}>
-      <strong>{p.id}</strong> <span className="muted">{p.version} · {p.scope}</span><p>{p.enabled ? '활성화됨' : '비활성화됨'}</p>
-      {typeof p.projectEnabled === 'boolean' && <p>프로젝트에서 {p.projectEnabled ? '활성화됨' : '비활성화됨'}</p>}
-      <div className="card-row">{screen.scopes.includes(p.scope) && has(p.enabled ? 'disable' : 'enable') && <button disabled={busy} onClick={() => void act({ action: p.enabled ? 'disable' : 'enable', target: p.id, scope: p.scope })}>{p.enabled ? '비활성화' : '활성화'}</button>}{screen.scopes.includes(p.scope) && has('update') && <button disabled={busy} onClick={() => void act({ action: 'update', target: p.id, scope: p.scope })}>업데이트</button>}{screen.scopes.includes(p.scope) && has('uninstall') && <button disabled={busy} onClick={() => void act({ action: 'uninstall', target: p.id, scope: p.scope })}>제거</button>}</div>
-      {screen.keepDataSupported && screen.scopes.includes(p.scope) && has('uninstall') && <button disabled={busy} onClick={() => void act({ action: 'uninstall', target: p.id, scope: p.scope, keepData: true })}>데이터를 보존하고 제거</button>}
+      <strong>{p.id}</strong> <span className="muted">{p.version} · {p.scope}</span><p>{p.enabled ? t('settings:enabled') : t('settings:disabled')}</p>
+      {typeof p.projectEnabled === 'boolean' && <p>{p.projectEnabled ? t('settings:projectEnabled') : t('settings:projectDisabled')}</p>}
+      <div className="card-row">{screen.scopes.includes(p.scope) && has(p.enabled ? 'disable' : 'enable') && <button disabled={busy} onClick={() => void act({ action: p.enabled ? 'disable' : 'enable', target: p.id, scope: p.scope })}>{p.enabled ? t('settings:disable') : t('settings:enable')}</button>}{screen.scopes.includes(p.scope) && has('update') && <button disabled={busy} onClick={() => void act({ action: 'update', target: p.id, scope: p.scope })}>{t('settings:update')}</button>}{screen.scopes.includes(p.scope) && has('uninstall') && <button disabled={busy} onClick={() => void act({ action: 'uninstall', target: p.id, scope: p.scope })}>{t('settings:remove')}</button>}</div>
+      {screen.keepDataSupported && screen.scopes.includes(p.scope) && has('uninstall') && <button disabled={busy} onClick={() => void act({ action: 'uninstall', target: p.id, scope: p.scope, keepData: true })}>{t('settings:removeKeepData')}</button>}
     </section>)}
-    {tab === 'available' && screen?.available.map(p => <section className="account-card" key={p.pluginId}><strong>{p.name}</strong> <span className="muted">{p.marketplaceName}</span><p>{p.description}</p>{has('install') && <button disabled={busy || !scope} onClick={() => void act({ action: 'install', target: p.pluginId, scope })}>설치</button>}</section>)}
-    {tab === 'marketplaces' && screen?.marketplaces.map(m => <section className="account-card" key={m.name}><strong>{m.name}</strong><p className="muted">{m.repo ?? m.url ?? m.path ?? m.source}</p><div className="card-row">{has('marketplace-update') && <button disabled={busy} onClick={() => void act({ action: 'marketplace-update', target: m.name })}>업데이트</button>}{has('marketplace-remove') && <button disabled={busy} onClick={() => void act({ action: 'marketplace-remove', target: m.name })}>제거</button>}</div></section>)}
-    {screen && tab === 'installed' && !screen.installed.length && <p className="muted">설치된 플러그인이 없습니다.</p>}
+    {tab === 'available' && screen?.available.map(p => <section className="account-card" key={p.pluginId}><strong>{p.name}</strong> <span className="muted">{p.marketplaceName}</span><p>{p.description}</p>{has('install') && <button disabled={busy || !scope} onClick={() => void act({ action: 'install', target: p.pluginId, scope })}>{t('settings:install')}</button>}</section>)}
+    {tab === 'marketplaces' && screen?.marketplaces.map(m => <section className="account-card" key={m.name}><strong>{m.name}</strong><p className="muted">{m.repo ?? m.url ?? m.path ?? m.source}</p><div className="card-row">{has('marketplace-update') && <button disabled={busy} onClick={() => void act({ action: 'marketplace-update', target: m.name })}>{t('settings:update')}</button>}{has('marketplace-remove') && <button disabled={busy} onClick={() => void act({ action: 'marketplace-remove', target: m.name })}>{t('settings:remove')}</button>}</div></section>)}
+    {screen && tab === 'installed' && !screen.installed.length && <p className="muted">{t('settings:noPlugins')}</p>}
     {screen && (has('install') || has('marketplace-add')) && <form className="card-row" onSubmit={e => { e.preventDefault(); if (target.trim()) void act({ action: tab === 'marketplaces' ? 'marketplace-add' : 'install', target: target.trim(), ...(tab !== 'marketplaces' && scope ? { scope } : {}) }) }}>
-      <input aria-label={tab === 'marketplaces' ? '마켓플레이스 소스' : '플러그인 ID'} placeholder={tab === 'marketplaces' ? '마켓플레이스 소스' : '플러그인 ID'} value={target} onChange={e => setTarget(e.target.value)} />
-      {tab !== 'marketplaces' && !!screen.scopes.length && <select aria-label="설치 범위" value={scope} onChange={e => setScope(e.target.value)}>{screen.scopes.map(s => <option key={s}>{s}</option>)}</select>}
-      <button disabled={busy || !target.trim() || (tab !== 'marketplaces' && !scope)}>{tab === 'marketplaces' ? '마켓플레이스 추가' : '설치'}</button>
+      <input aria-label={tab === 'marketplaces' ? t('settings:marketplaceSource') : t('settings:pluginId')} placeholder={tab === 'marketplaces' ? t('settings:marketplaceSource') : t('settings:pluginId')} value={target} onChange={e => setTarget(e.target.value)} />
+      {tab !== 'marketplaces' && !!screen.scopes.length && <select aria-label={t('settings:installScope')} value={scope} onChange={e => setScope(e.target.value)}>{screen.scopes.map(s => <option key={s}>{s}</option>)}</select>}
+      <button disabled={busy || !target.trim() || (tab !== 'marketplaces' && !scope)}>{tab === 'marketplaces' ? t('settings:addMarketplace') : t('settings:install')}</button>
     </form>}
   </div>
 }

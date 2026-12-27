@@ -1,3 +1,6 @@
+import { t as translate } from '../../../shared/i18n'
+import { tabTitle } from './tabTitle'
+import { tabTooltip } from './tabTooltip'
 import { useKeyHint, useKeyLabel, useShortcut } from '../shortcuts'
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -13,7 +16,7 @@ import { useMenuDismiss } from '../useMenuDismiss'
 import type { useFollow } from '../follow/useFollow'
 import { useFollowDiff, workingDiffTab } from '../follow/diffTabs'
 import { followFileComparison, isFollowDiffTab } from '../follow/changes'
-import { editorPreviewFormat, FILE_PREVIEW_ID, isLockedPreview, previewTabTitle, samePreviewPath } from '../preview/files'
+import { editorPreviewFormat, FILE_PREVIEW_ID, isLockedPreview, samePreviewPath } from '../preview/files'
 import './workspace.css'
 import { BROWSER_DEVTOOLS_EVENT } from './BrowserTab'
 import { EmptyBrowser } from './EmptyBrowser'
@@ -104,8 +107,8 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   const groupMenuButton = (target: GroupTarget, upper = false) => {
     const expanded = !!menu && 'groupId' in menu && !('tabId' in menu) &&
       menu.kind === target.kind && menu.groupId === target.groupId && !!menu.upper === upper
-    return <button type="button" className="icon-btn workspace-menu-trigger" aria-label="그룹 메뉴"
-      aria-haspopup="menu" aria-expanded={expanded} title="그룹 메뉴" onMouseDown={e => e.preventDefault()} onClick={e => {
+    return <button type="button" className="icon-btn workspace-menu-trigger" aria-label={translate('workspace:groupMenu')}
+      aria-haspopup="menu" aria-expanded={expanded} title={translate('workspace:groupMenu')} onMouseDown={e => e.preventDefault()} onClick={e => {
         const rect = e.currentTarget.getBoundingClientRect()
         if (expanded) setMenu(null)
         else openMenu(target, rect.right - 270, rect.bottom + 5, upper)
@@ -190,7 +193,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     updateBrowser: (id, url, title, sourceUrl) => w.dispatch({ type: 'updateBrowser', id, url, title, sourceUrl }),
     diffPreviewPath: previewBeside('diff') ? preview?.key : undefined,
     previewDiff: t.previewDiff
-  }) ?? <div className="empty">이 탭 종류는 현재 사용할 수 없습니다.</div>
+  }) ?? <div className="empty">{translate('workspace:tabUnavailable')}</div>
   const render = (kind: TabKind, layout: Layout, path: number[] = []): React.ReactNode => {
     if (kind === 'activity') return <ActivityWorkspace t={t} follow={follow} diff={followDiff} gitMarks={gitMarks}
       renderTab={tab => renderTab(tab, kind, w.state.kinds.activity.focusedGroup)} />
@@ -218,9 +221,9 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
       onPointerDown={e => { if (e.button === 0) focus(e) }} onFocusCapture={focus}>
       <div className="workspace-strip workspace-group-strip">
       <ScrollTabs className="workspace-file-tabs" active={active}
-        items={g.tabs.map(id => ({ id, label: previewTabTitle(id, w.state.tabs[id].title), select: () => w.activate(id) }))} aria-label="작업 영역 탭" {...(drag?.type === 'tab' && drag.kind === kind ? dropEvents(e => groupDrop(e, kind, g.id, true)) : {})}>
-        {g.tabs.map(id => { const item = w.state.tabs[id]; const isFollow = isFollowDiffTab(item); const pinLabel = isFollow ? '파일 고정' : item.pinned ? '고정 풀기' : '탭 고정'; return <div key={id} role="tab" tabIndex={0} aria-selected={active === id} data-workspace-tab={id} data-dragging={drag?.type === 'tab' && drag.id === id || undefined}
-          className={`workspace-tab ${active === id ? 'active' : ''}`} data-kind={kind} title={item.key} draggable={!zoom}
+        items={g.tabs.map(id => ({ id, label: tabTitle(w.state.tabs[id]), select: () => w.activate(id) }))} aria-label={translate('workspace:workspaceTabs')} {...(drag?.type === 'tab' && drag.kind === kind ? dropEvents(e => groupDrop(e, kind, g.id, true)) : {})}>
+        {g.tabs.map(id => { const item = w.state.tabs[id]; const isFollow = isFollowDiffTab(item); const pinLabel = isFollow ? translate('workspace:pinFile') : item.pinned ? translate('workspace:unpin') : translate('workspace:pinTab'); return <div key={id} role="tab" tabIndex={0} aria-selected={active === id} data-workspace-tab={id} data-dragging={drag?.type === 'tab' && drag.id === id || undefined}
+          className={`workspace-tab ${active === id ? 'active' : ''}`} data-kind={kind} title={tabTooltip(item)} draggable={!zoom}
           onDragStart={e => {
             e.dataTransfer.setData(TAB, id)
             setTabDragImage(e)
@@ -233,10 +236,10 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
             w.pin(id); console.info(`[작업 영역] pin ${id}`)
           }}
           onKeyDown={e => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); w.activate(id) } }}>
-          {getTabKind(item.kind)?.icon}{(() => { const file = t.getViewFile(id); const kind = gitKindOf(gitMarks, file?.relPath); return <span className={`${item.preview ? 'preview' : ''}${kind ? ` git-name git-${kind}` : ''}`}>{previewTabTitle(id, isFollow && followDiff ? followDiff.path.split('/').at(-1) ?? item.title : item.title)}</span> })()}
+          {getTabKind(item.kind)?.icon}{(() => { const file = t.getViewFile(id); const kind = gitKindOf(gitMarks, file?.relPath); return <span className={`${item.preview ? 'preview' : ''}${kind ? ` git-name git-${kind}` : ''}`}>{isFollow && followDiff ? followDiff.path.split('/').at(-1) ?? tabTitle(item) : tabTitle(item)}</span> })()}
           {/* 브라우저 탭은 Chrome처럼 고정 개념이 없다 */}
           {kind === 'preview' && <button type="button" data-workspace-control className={`workspace-pin workspace-lock ${isLockedPreview(id) ? 'pinned' : ''}`} aria-pressed={isLockedPreview(id)}
-            aria-label={isLockedPreview(id) ? 'Preview 잠금 풀기' : 'Preview 잠그기'} title={isLockedPreview(id) ? '잠금 풀기: 다시 다른 파일을 보여 줍니다' : '잠그기: 이 파일에 고정하고 다음 Preview는 새 탭으로 엽니다'}
+            aria-label={isLockedPreview(id) ? translate('workspace:unlockPreview') : translate('workspace:lockPreview')} title={isLockedPreview(id) ? translate('workspace:unlockPreviewHint') : translate('workspace:lockPreviewHint')}
             onMouseDown={e => e.preventDefault()} onClick={e => { e.stopPropagation(); console.info('[Preview]', isLockedPreview(id) ? '잠금 풀기' : '잠그기', item.key); w.dispatch({ type: 'lockPreview', id, lockedId: crypto.randomUUID() }) }}>
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="3" y="7" width="10" height="7" rx="1.2" fill={isLockedPreview(id) ? 'currentColor' : 'none'} /><path d={isLockedPreview(id) ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5.8-1'} /></svg></button>}
           {(kind === 'file' || kind === 'diff' || isFollow) && <button className={`workspace-pin ${item.pinned ? 'pinned' : ''}`} aria-label={pinLabel} title={pinLabel} aria-pressed={item.pinned}
@@ -246,24 +249,24 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
               w.togglePin(id); console.info(`[작업 영역] pin ${id} ${!item.pinned}`)
             }}><svg width="12" height="12" viewBox="0 0 16 16" fill={item.pinned ? 'currentColor' : 'none'} stroke="currentColor"><path d="M5 1h6l-1 5 3 3H9v6H7V9H3l3-3z" /></svg></button>}
           <button data-workspace-control type="button" className="workspace-tab-close" data-dirty={t.getViewFile(id)?.dirty || undefined}
-            aria-label={kind === 'preview' ? 'Preview 탭 닫기' : t.getViewFile(id)?.dirty ? '탭 닫기 (저장 안 됨)' : '탭 닫기'}
-            title={kind === 'preview' ? 'Preview 탭 닫기' : '탭 닫기'} onMouseDown={e => e.preventDefault()}
+            aria-label={kind === 'preview' ? translate('workspace:closePreviewTab') : t.getViewFile(id)?.dirty ? translate('workspace:closeUnsavedTab') : translate('main:closeTab')}
+            title={kind === 'preview' ? translate('workspace:closePreviewTab') : translate('main:closeTab')} onMouseDown={e => e.preventDefault()}
             onClick={e => { e.stopPropagation(); void t.closeTabs({ tabId: id }) }}><span className="close-mark">×</span><span className="dirty-mark">●</span></button>
         </div> })}
-        {kind === 'browser' && <button type="button" className="icon-btn workspace-new-tab" aria-label="새 탭" title="새 탭" onClick={e => { e.stopPropagation(); t.newBrowser(g.id) }}>+</button>}
+        {kind === 'browser' && <button type="button" className="icon-btn workspace-new-tab" aria-label={translate('workspace:newTab')} title={translate('workspace:newTab')} onClick={e => { e.stopPropagation(); t.newBrowser(g.id) }}>+</button>}
       </ScrollTabs>
         {file && !file.outside && editorPreviewFormat(file.relPath) && <button type="button" className="small workspace-file-diff"
           aria-pressed={previewBeside('file') && !!preview && samePreviewPath(preview.key, file.relPath)} onClick={() => t.previewFile(file.id)}>Preview</button>}
         {file && !file.outside && <button type="button" className="small workspace-file-diff" onClick={() => w.open(workingDiffTab([file.relPath]))}>Diff</button>}
         <div className="workspace-tools" data-workspace-control>
           {focused && <button type="button" className="icon-btn" disabled={!canSplit(target)}
-            aria-label="오른쪽으로 분할" title={canSplit(target) ? `오른쪽으로 분할 (${splitKey && `${splitKey}, `}Alt+클릭: 아래로 분할)` : '분할할 탭이 없습니다'}
+            aria-label={translate('main:split')} title={canSplit(target) ? translate('workspace:splitHint', { key: splitKey && `${splitKey}, ` }) : translate('workspace:noTabToSplit')}
             onClick={e => runSplit(target, e.altKey ? 'bottom' : 'right')}>{rowIcon}</button>}
-          {(insideSplit || split) && <button type="button" className="icon-btn" aria-label={zoom ? '칸 크기 복원' : '이 칸 확대'}
-            title={zoom ? '칸 크기 복원' : '이 칸 확대'} onMouseDown={e => e.preventDefault()}
+          {(insideSplit || split) && <button type="button" className="icon-btn" aria-label={zoom ? translate('workspace:restorePane') : translate('workspace:maximizePane')}
+            title={zoom ? translate('workspace:restorePane') : translate('workspace:maximizePane')} onMouseDown={e => e.preventDefault()}
             onClick={() => toggleExpand(target)}>{zoom ? '↙' : '↗'}</button>}
           {kind !== 'preview' && groupMenuButton(target)}
-          {insideSplit && <button type="button" className="icon-btn" aria-label="이 그룹 닫기" title="이 그룹 닫기"
+          {insideSplit && <button type="button" className="icon-btn" aria-label={translate('workspace:closeGroup')} title={translate('workspace:closeGroup')}
             onMouseDown={e => e.preventDefault()} onClick={() => void t.closeTabs(target)}>{closeIcon}</button>}
         </div>
       </div>
@@ -272,7 +275,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
         // 브라우저 탭은 모두 그려 두고 안 보이는 탭만 숨긴다(탭을 바꿔도 페이지·로그인 유지)
         ? g.tabs.map(id => <div key={id} className={`workspace-keep${id === g.active ? '' : ' hidden'}`} aria-hidden={id !== g.active} inert={id !== g.active}>{renderTab(w.state.tabs[id], kind, g.id)}</div>)
         : tab && projectId && t.ready && renderTab(tab, kind, g.id)}
-        {!tab && <div className="empty">{kind === 'file' ? '탐색기에서 파일을 누르면 여기에서 열립니다' : kind === 'diff' ? '파일이 바뀌면 여기에서 바뀐 내용을 비교합니다' : kind === 'preview' ? 'Preview를 열면 여기에 표시됩니다' : <EmptyBrowser onOpen={t.openBrowser} />}</div>}</div>
+        {!tab && <div className="empty">{kind === 'file' ? translate('workspace:fileEmpty') : kind === 'diff' ? translate('workspace:diffEmpty') : kind === 'preview' ? translate('workspace:previewEmpty') : <EmptyBrowser onOpen={t.openBrowser} />}</div>}</div>
     </section>
   }
   const beside = split && !zoom ? split : undefined
@@ -280,7 +283,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   const kindLabel = (kind: TabKind) => `${getTabKind(kind)?.label} (${Object.values(w.state.tabs).filter(tab => tab.kind === kind).length})`
   /** shown: 이 줄 아래에 보이는 종류. 나란히 보면 줄이 칸마다 하나씩이다. */
   const kindStrip = (shown: TabKind, defs: typeof kinds, start: boolean, tools: boolean) => <div className={`workspace-strip workspace-kinds${start ? ' start' : ''}`}>
-    <ScrollTabs className="workspace-kind-tabs" aria-label="작업 영역 종류" active={shown}
+    <ScrollTabs className="workspace-kind-tabs" aria-label={translate('workspace:workspaceKinds')} active={shown}
       items={defs.map(({ kind }) => ({ id: kind, label: kindLabel(kind), select: () => chooseKind(kind) }))}>
     {defs.map(def => <div className="workspace-kind" key={def.kind} data-beside={(split && activeKind === def.kind) || undefined}
       data-active={shown === def.kind || undefined} data-replaced={hover?.replaced === def.kind || undefined}>
@@ -295,7 +298,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
         }}
         onContextMenu={e => { e.preventDefault(); openMenu({ kind: def.kind }, e.clientX, e.clientY) }}
         onClick={() => chooseKind(def.kind)}>{kindLabel(def.kind)}</button>
-      {def.kind === 'activity' && <button type="button" className="workspace-kind-close" title={`${followStatusTitle(follow.active)} (오른쪽 클릭: 보기 방식)`} aria-label="AI 작업 따라보기" aria-pressed={follow.active}
+      {def.kind === 'activity' && <button type="button" className="workspace-kind-close" title={translate('workspace:followHint', { status: followStatusTitle(follow.active) })} aria-label={translate('workspace:followAiTask')} aria-pressed={follow.active}
         disabled={!projectId || !follow.settingsReady} onMouseDown={e => e.preventDefault()} onClick={() => {
           setFollowMenu(null)
           if (follow.visible || !follow.enabled) follow.toggle()
@@ -306,15 +309,15 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
           const rect = e.currentTarget.getBoundingClientRect()
           setFollowMenu({ top: rect.bottom + 5, left: Math.max(8, rect.left) })
         }}><FollowIcon enabled={follow.active} /></button>}
-      {(split?.order.includes(def.kind) || def.kind === 'activity' && shown === 'activity') && <button type="button" className="workspace-kind-close" aria-label={def.kind === 'activity' ? 'AI 작업 닫기' : '나란히 보기에서 빼기'}
-        title={def.kind === 'activity' ? 'AI 작업 닫기' : '나란히 보기에서 빼기'} onMouseDown={e => e.preventDefault()}
+      {(split?.order.includes(def.kind) || def.kind === 'activity' && shown === 'activity') && <button type="button" className="workspace-kind-close" aria-label={def.kind === 'activity' ? translate('workspace:closeAiTask') : translate('workspace:removeFromSplit')}
+        title={def.kind === 'activity' ? translate('workspace:closeAiTask') : translate('workspace:removeFromSplit')} onMouseDown={e => e.preventDefault()}
         onClick={() => {
           if (split?.order.includes(def.kind)) t.placeWorkspace({ type: 'removeKind', kind: def.kind })
           else if (def.kind === 'activity') t.selectWorkspaceKind('file')
         }}>{closeIcon}</button>}
     </div>)}
     </ScrollTabs>
-    {tools && <button type="button" className="terminal-toggle" aria-pressed={terminalOpen} disabled={!onToggleTerminal} title={onToggleTerminal ? `터미널 보이기·숨기기${terminalHint}` : '프로젝트를 열면 터미널을 사용할 수 있습니다'} onClick={onToggleTerminal}>{terminalIcon}터미널</button>}
+    {tools && <button type="button" className="terminal-toggle" aria-pressed={terminalOpen} disabled={!onToggleTerminal} title={onToggleTerminal ? translate('workspace:toggleTerminal', { hint: terminalHint }) : translate('workspace:terminalNeedsProject')} onClick={onToggleTerminal}>{terminalIcon}{translate('workspace:terminal')}</button>}
     {groupMenuButton({ kind: shown, groupId: w.state.kinds[shown].focusedGroup }, true)}
   </div>
   const paneStrip = (kind: TabKind) => {
@@ -325,54 +328,54 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   }
   const followChecks = activityTabs.map(({ kind, label }) => <button key={kind} role="menuitemcheckbox"
     disabled={!projectId || !follow.settingsReady} aria-checked={follow.kinds[kind]} title={followStatusTitle(follow.kinds[kind])}
-    onClick={() => follow.setKind(kind, !follow.kinds[kind])}><FollowIcon enabled={follow.kinds[kind]} />{label} 따라보기</button>)
-  return <div className="workspace">{!beside && kindStrip(activeKind, kinds, true, true)}{t.opening && t.opening.projectId === projectId && <div className="notice" role="status">{t.opening.name} 여는 중…</div>}
-{followMenu && createPortal(<div role="menu" aria-label="따라보기 보기 방식" className="tree-menu follow-menu" style={{ top: followMenu.top, left: followMenu.left }}>
+    onClick={() => follow.setKind(kind, !follow.kinds[kind])}><FollowIcon enabled={follow.kinds[kind]} />{translate('workspace:followKind', { label })}</button>)
+  return <div className="workspace">{!beside && kindStrip(activeKind, kinds, true, true)}{t.opening && t.opening.projectId === projectId && <div className="notice" role="status">{translate('workspace:openingFile', { name: t.opening.name })}</div>}
+{followMenu && createPortal(<div role="menu" aria-label={translate('workspace:followOptions')} className="tree-menu follow-menu" style={{ top: followMenu.top, left: followMenu.left }}>
     {followChecks}
   </div>, document.body)}
-{menu && createPortal(<div role="menu" aria-label={'tabId' in menu ? '탭 메뉴' : 'groupId' in menu ? '그룹 메뉴' : '상위 탭 메뉴'}
+{menu && createPortal(<div role="menu" aria-label={'tabId' in menu ? translate('workspace:tabMenu') : 'groupId' in menu ? translate('workspace:groupMenu') : translate('workspace:kindMenu')}
     className="tree-menu workspace-menu" style={{ top: menu.top, left: menu.left }}>
     {!('groupId' in menu) ? <>
       <button role="menuitem" disabled={!planPlacement(w.state, { type: 'beside', kind: menu.kind })}
-        title={!planPlacement(w.state, { type: 'beside', kind: menu.kind }) ? '선택된 칸이거나 이미 나란히 보고 있습니다' : undefined}
-        onClick={() => run(() => t.placeWorkspace({ type: 'beside', kind: menu.kind }))}>{rowIcon}옆에 열기</button>
-      <button role="menuitem" disabled={!split} title={!split ? '나란히 보기 중에 사용할 수 있습니다' : undefined}
-        onClick={() => run(() => t.placeWorkspace({ type: 'keepKind', kind: menu.kind }))}>{closeIcon}{getTabKind(menu.kind)?.label} 칸만 남기기</button>
+        title={!planPlacement(w.state, { type: 'beside', kind: menu.kind }) ? translate('workspace:alreadyBeside') : undefined}
+        onClick={() => run(() => t.placeWorkspace({ type: 'beside', kind: menu.kind }))}>{rowIcon}{translate('workspace:openBeside')}</button>
+      <button role="menuitem" disabled={!split} title={!split ? translate('workspace:splitOnly') : undefined}
+        onClick={() => run(() => t.placeWorkspace({ type: 'keepKind', kind: menu.kind }))}>{closeIcon}{translate('workspace:keepOnly', { label: getTabKind(menu.kind)?.label ?? '' })}</button>
     </> : menu.kind === 'activity' ? followChecks : <>
       {menu.upper && <>{followChecks}<div className="menu-sep" role="separator" /></>}
-      {([['right', '오른쪽', rowIcon], ['left', '왼쪽', rowIcon], ['bottom', '아래', columnIcon], ['top', '위', columnIcon]] as const).map(([side, label, icon]) => {
+      {([['right', translate('main:split'), rowIcon], ['left', translate('workspace:splitLeft'), rowIcon], ['bottom', translate('workspace:splitDown'), columnIcon], ['top', translate('workspace:splitUp'), columnIcon]] as const).map(([side, label, icon]) => {
         const id = 'tabId' in menu ? menu.tabId : undefined
         const enabled = canSplit(menu, id)
-        return <button key={side} role="menuitem" disabled={!enabled} title={!enabled ? '이 그룹에 분할할 수 있는 탭이 없습니다' : undefined}
-          onClick={() => run(() => runSplit(menu, side, id))}>{icon}{label}{side === 'top' || side === 'bottom' ? '로' : '으로'} 분할</button>
+        return <button key={side} role="menuitem" disabled={!enabled} title={!enabled ? translate('workspace:noSplittableTab') : undefined}
+          onClick={() => run(() => runSplit(menu, side, id))}>{icon}{label}</button>
       })}
       <div className="menu-sep" role="separator" />
       {'tabId' in menu ? <>
-        {([[undefined, '탭 닫기'], ['others', '다른 탭 닫기'], ['right', '오른쪽 탭 닫기'], ['saved', '저장된 탭 닫기']] as const).map(([scope, label]) => {
+        {([[undefined, translate('main:closeTab')], ['others', translate('workspace:closeOthers')], ['right', translate('workspace:closeRight')], ['saved', translate('workspace:closeSaved')]] as const).map(([scope, label]) => {
           const target = { tabId: menu.tabId, scope }
           const ids = closeTargetIds(w.state, target, t.isTabDirty)
-          return <button key={label} role="menuitem" disabled={!ids.length} title={!ids.length ? '이 그룹에 닫을 탭이 없습니다' : undefined}
+          return <button key={label} role="menuitem" disabled={!ids.length} title={!ids.length ? translate('workspace:noTabsToClose') : undefined}
             onClick={() => run(() => void t.closeTabs(target))}>{label}</button>
         })}
       </> : <button role="menuitem" disabled={!planPlacement(w.state, { type: 'merge', kind: menu.kind, groupId: menu.groupId })}
-        title={w.state.kinds[menu.kind].layout.type === 'group' ? '내부 분할 중에 사용할 수 있습니다' : undefined}
-        onClick={() => run(() => t.placeWorkspace({ type: 'merge', kind: menu.kind, groupId: menu.groupId }))}>{closeIcon}모든 그룹 합치기</button>}
+        title={w.state.kinds[menu.kind].layout.type === 'group' ? translate('workspace:innerSplitOnly') : undefined}
+        onClick={() => run(() => t.placeWorkspace({ type: 'merge', kind: menu.kind, groupId: menu.groupId }))}>{closeIcon}{translate('workspace:mergeGroups')}</button>}
       <button role="menuitem" disabled={!closeTargetIds(w.state, menu).length}
-        title={!closeTargetIds(w.state, menu).length ? '이 그룹에 닫을 탭이 없습니다' : undefined}
-        onClick={() => run(() => void t.closeTabs({ kind: menu.kind, groupId: menu.groupId }))}>이 그룹 모두 닫기</button>
+        title={!closeTargetIds(w.state, menu).length ? translate('workspace:noTabsToClose') : undefined}
+        onClick={() => run(() => void t.closeTabs({ kind: menu.kind, groupId: menu.groupId }))}>{translate('workspace:closeAllInGroup')}</button>
       {menu.kind === 'browser' && (() => {
         const tabId = 'tabId' in menu ? menu.tabId : w.state.kinds.browser.groups[menu.groupId]?.active
         const page = tabId ? w.state.tabs[tabId]?.state as { url?: string } | undefined : undefined
         return <><div className="menu-sep" role="separator" />
-          <button role="menuitem" disabled={!page?.url} title={!page?.url ? '먼저 웹 주소를 열어 주세요' : undefined}
-            onClick={() => run(() => window.dispatchEvent(new CustomEvent(BROWSER_DEVTOOLS_EVENT, { detail: tabId })))}>개발자 도구{devToolsKey && <kbd>{devToolsKey}</kbd>}</button></>
+          <button role="menuitem" disabled={!page?.url} title={!page?.url ? translate('workspace:openUrlFirst') : undefined}
+            onClick={() => run(() => window.dispatchEvent(new CustomEvent(BROWSER_DEVTOOLS_EVENT, { detail: tabId })))}>{translate('workspace:developerTools')}{devToolsKey && <kbd>{devToolsKey}</kbd>}</button></>
       })()}
     </>}
   </div>, document.body)}{t.unsupported && <div className="notice" role="alert">
     {t.unsupported.reason}
-    <button onClick={() => { const f = t.unsupported!; void api.invoke('fs.openExternal', f.projectId, f.relPath, f.outside).catch(e => window.alert(errText(e))) }}>기본 프로그램으로 열기</button>
-    <button onClick={() => { const f = t.unsupported!; const path = f.relPath.replaceAll('\\', '/'); void api.invoke('fs.openExternal', f.projectId, path.slice(0, path.lastIndexOf('/') + 1) || '.', f.outside).catch(e => window.alert(errText(e))) }}>폴더에서 보기</button>
-    <button onClick={() => t.setUnsupported(null)}>닫기</button>
+    <button onClick={() => { const f = t.unsupported!; void api.invoke('fs.openExternal', f.projectId, f.relPath, f.outside).catch(e => window.alert(errText(e))) }}>{translate('workspace:openInDefaultProgram')}</button>
+    <button onClick={() => { const f = t.unsupported!; const path = f.relPath.replaceAll('\\', '/'); void api.invoke('fs.openExternal', f.projectId, path.slice(0, path.lastIndexOf('/') + 1) || '.', f.outside).catch(e => window.alert(errText(e))) }}>{translate('workspace:showInFolder')}</button>
+    <button onClick={() => t.setUnsupported(null)}>{translate('common:close')}</button>
   </div>}<div ref={stage} className={`workspace-stage${split && !zoom ? ` workspace-split workspace-outer ${split.dir}` : ''}`}>
     {kinds.map(({ kind }) => {
       const visible = workspaceKindVisible(w.state, kind, zoom)
@@ -393,7 +396,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
       const { left, top, width, height } = hover.bounds
       return <div className={`workspace-drop-preview${hover.insertion ? ' insertion' : ''}`}
         style={{ left: left - rect.left, top: top - rect.top, width, height }}>
-        {hover.replaced && <span>{getTabKind(hover.replaced)?.label} 칸 대체</span>}
+        {hover.replaced && <span>{translate('workspace:replacePane', { label: getTabKind(hover.replaced)?.label ?? '' })}</span>}
       </div>
     })()}
   </div></div>
@@ -415,7 +418,7 @@ function SplitHandle({ layout, index, onResize, outer }: { layout: Extract<Layou
     return (horizontal ? parent.clientWidth : parent.clientHeight) - (sizes.length - 1) * SPLIT_HANDLE_SIZE
   }
   return <div className={`workspace-handle ${layout.dir}${dragging ? ' dragging' : ''}`} role="separator" tabIndex={0}
-    style={{ flexBasis: SPLIT_HANDLE_SIZE, order: outer ? 1 : undefined }} aria-label="영역 크기 조절" title="경계를 끌어 그룹 크기 조절" aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+    style={{ flexBasis: SPLIT_HANDLE_SIZE, order: outer ? 1 : undefined }} aria-label={translate('workspace:resizePane')} title={translate('workspace:resizeGroupHint')} aria-orientation={horizontal ? 'vertical' : 'horizontal'}
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(sizes[index - 1] / pair * 100)}
     onKeyDown={e => {
       const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']

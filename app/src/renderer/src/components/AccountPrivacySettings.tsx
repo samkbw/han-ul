@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { AccountPrivacy, PrivacyKey } from '@shared/accountPrivacy'
 import { api, errText } from '../api'
@@ -7,9 +8,9 @@ const trainingSettings = {
   codex: 'https://chatgpt.com/settings/data-controls'
 }
 const labels: Record<PrivacyKey, string> = {
-  analytics: '사용 통계 보내기',
-  errorReporting: '오류 보고 허용',
-  feedback: '피드백 기능'
+  get analytics() { return t('settings:analytics') },
+  get errorReporting() { return t('settings:errorReporting') },
+  get feedback() { return t('settings:feedback') }
 }
 
 export function AccountPrivacySettings({ id, provider, installed, loggedIn }: {
@@ -51,11 +52,11 @@ export function AccountPrivacySettings({ id, provider, installed, loggedIn }: {
 
   return <>
     {installed && loggedIn && <div className="card-row">
-      <span>AI 학습에 내 대화 쓰기</span>
+      <span>{t('settings:training')}</span>
       <button onClick={() => {
         setError('')
         void api.invoke('links.openWeb', trainingSettings[provider]).catch(e => setError(errText(e)))
-      }}>{provider === 'claude' ? 'Claude 개인정보 설정' : 'ChatGPT 데이터 제어'} 열기</button>
+      }}>{provider === 'claude' ? t('settings:openClaudePrivacy') : t('settings:openChatgptData')}</button>
     </div>}
     {installed && Object.keys(values).length > 0 && <div>
       <div className="card-row">
@@ -69,7 +70,7 @@ export function AccountPrivacySettings({ id, provider, installed, loggedIn }: {
           </label>
         })}
       </div>
-      <small className="muted">변경은 다음 {provider === 'claude' ? 'Claude' : 'Codex'} 실행부터 적용됩니다.</small>
+      <small className="muted">{t('settings:privacyNextRun', { name: provider === 'claude' ? 'Claude' : 'Codex' })}</small>
     </div>}
     {error && <p role="alert" className="error-text">{error}</p>}
   </>

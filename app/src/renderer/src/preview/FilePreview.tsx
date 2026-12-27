@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { BrowserTab } from '../workspace/BrowserTab'
@@ -78,11 +79,11 @@ function WatchedFilePreview({ tab, projectId, onFile, format }: Parameters<typeo
       .catch(e => { console.error('[미리보기] 외부 열기 오류', what, path, e); window.alert(errText(e)) })
   }
   const head = <div className="preview-head">
-    <button type="button" className="icon-btn" aria-label="기본 앱으로 열기" title="기본 앱으로 열기" onClick={() => openOutside('app')}><BrowserIcon name="openFile" /></button>
-    {format === 'web' && url && <button type="button" className="icon-btn" aria-label="외부 브라우저로 열기" title="외부 브라우저로 열기" onClick={() => openOutside('web')}><BrowserIcon name="external" /></button>}
+    <button type="button" className="icon-btn" aria-label={t('workspace:openInDefaultApp')} title={t('workspace:openInDefaultApp')} onClick={() => openOutside('app')}><BrowserIcon name="openFile" /></button>
+    {format === 'web' && url && <button type="button" className="icon-btn" aria-label={t('workspace:openInExternalBrowser')} title={t('workspace:openInExternalBrowser')} onClick={() => openOutside('web')}><BrowserIcon name="external" /></button>}
   </div>
   if (format !== 'web') return <div className="preview-with-head" data-preview-pane={tab.id}>{head}<MarkdownPreview format={format} projectId={projectId} path={path} revision={revision} resources={resources} onFile={onFile} /></div>
   if (error) return <div className="preview-with-head">{head}<div className="notice" role="alert">{error}</div></div>
   return <div className="preview-with-head">{head}{url ? <BrowserTab key={url} tab={{ ...tab, state: { url } }} local={{ revision }} />
-    : <div className="notice" role="status">Preview 여는 중…</div>}</div>
+    : <div className="notice" role="status">{t('workspace:openingPreview')}</div>}</div>
 }

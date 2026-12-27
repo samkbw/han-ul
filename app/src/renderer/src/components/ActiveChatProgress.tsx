@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { combineWorkActivity, workActivityLabel, type WorkActivity, type WorkerViewTask } from '@shared/ipc-types'
 import { activeWorkerCards, elapsedMs, formatElapsed, workerProgressLabel, type ProgressCard } from '../progress'
@@ -46,14 +47,14 @@ export function ActiveChatProgress({ cards, leadActivity, leadStartedAt, workers
       ? <>
         {(running > 0 || !lead) && <button type="button" className="ghost small active-chat-lead" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
           {running > 0 && <><span className="dots" aria-hidden="true"><i /><i /><i /></span>{workerLabel}{workerElapsed}</>}
-          {runningSubagents.length > 0 && !lead && (running > 0 ? ` · 서브에이전트 ${runningSubagents.length}개` : workActivityLabel({ subagents: runningSubagents.length }))}
+          {runningSubagents.length > 0 && !lead && (running > 0 ? ` · ${t('chat:subagentCount', { count: runningSubagents.length })}` : workActivityLabel({ subagents: runningSubagents.length }))}
         </button>}
         {expanded && <ul className="worker-progress-list">
           {onView && runningWorkers?.map(task => <li key={task.id}>
-            <button type="button" className="ghost small" title={task.title} onClick={() => { setExpanded(false); onView(task.id) }}>{task.title}{runningSubagents.length ? ' · 팀원' : ''}{workerName(task) && ` · ${workerName(task)}`} · {formatElapsed(elapsedMs(task, now))}</button>
+            <button type="button" className="ghost small" title={task.title} onClick={() => { setExpanded(false); onView(task.id) }}>{task.title}{runningSubagents.length ? ` · ${t('chat:teammate')}` : ''}{workerName(task) && ` · ${workerName(task)}`} · {formatElapsed(elapsedMs(task, now))}</button>
           </li>)}
           {[...new Map(runningSubagents.map(task => [task.agentThreadId ?? task.id, task])).values()].map(task => <li key={task.id}>
-            <button type="button" className="ghost small" title={task.title} onClick={() => { setExpanded(false); onViewSubagent(task.id) }}>{task.title} · 서브에이전트 · {formatElapsed(elapsedMs(task, now))}</button>
+            <button type="button" className="ghost small" title={task.title} onClick={() => { setExpanded(false); onViewSubagent(task.id) }}>{task.title} · {t('chat:subagent')} · {formatElapsed(elapsedMs(task, now))}</button>
           </li>)}
         </ul>}
       </>

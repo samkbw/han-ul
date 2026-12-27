@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { t } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { mock, test } from 'node:test'
@@ -22,14 +23,15 @@ test('loading text appears only when the same conversation waits more than 0.3 s
     assert.deepEqual(shown, ['B'])
   } finally { mock.timers.reset() }
   assert.match(panel, /useDelayedKey\(loadingKey, 300\)/)
-  assert.match(panel, /showLoading && <div[^>]*>[\s\S]{0,60}대화를 불러오는 중…/)
+  assert.match(panel, /showLoading && <div[^>]*>[\s\S]{0,60}\{t\('chat:loadingConversation'\)\}/)
+  assert.equal(t('chat:loadingConversation'), '대화를 불러오는 중…')
 })
 
 test('chat and tabs share listed titles for the same account and session', () => {
   const tabs = readFileSync(new URL('../src/renderer/src/components/ConversationTabs.tsx', import.meta.url), 'utf8')
   assert.match(panel, /const title = listedTitle \?\? conversation\?\.title/)
   assert.match(panel, /useListedTitle\(conversation\?\.projectId, conversationId, workerView \? conversation\?\.leadAccountId : undefined\)/)
-  assert.ok(!/\{conversation\?\.title \?\? '대화'\}/.test(panel))
+  assert.ok(!/\{conversation\?\.title \?\? t\('ai:chat'\)\}/.test(panel))
   assert.match(tabs, /useListedConversation\(conversation\?\.projectId, conversation\?\.id, conversation\?\.leadAccountId\)/)
   assert.match(picker, /export function useListedTitle[\s\S]*?useListedConversation\(projectId, id, accountId\)\?\.title/)
   assert.match(picker, /export function useListedConversation[\s\S]*?useList\(projectId[\s\S]*?c\.leadAccountId === accountId/)

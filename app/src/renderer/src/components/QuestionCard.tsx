@@ -1,12 +1,13 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import type { ClaudeQuestion, InputQuestion, PermissionAnswer } from '../../../main/adapters/types'
 
 export function QuestionHistory({ question, pending }: { question: ClaudeQuestion; pending: boolean }) {
-  const missingAnswer = pending ? '답변 대기 중' : '답변 없이 종료'
+  const missingAnswer = pending ? t('chat:awaitingAnswer') : t('chat:endedUnanswered')
   return <div className="chat-activity question-history">
     {question.questions.map((q, index) => <div key={index}>
       <strong>{q.question}</strong>
-      <div>{question.cancelled ? '취소' : question.answers?.[q.question] ?? missingAnswer}</div>
+      <div>{question.cancelled ? t('chat:answerCancelled') : question.answers?.[q.question] ?? missingAnswer}</div>
     </div>)}
   </div>
 }
@@ -133,26 +134,26 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
     } else choose(row, action === 'toggle')
   }
 
-  return <div ref={cardRef} tabIndex={-1} className="claude-question" role="dialog" aria-label="Claude 질문"
+  return <div ref={cardRef} tabIndex={-1} className="claude-question" role="dialog" aria-label={t('chat:claudeQuestion')}
     data-folded={folded} onKeyDown={keyDown} onFocusCapture={() => { ownsFocus.current = true }}
     onBlurCapture={event => { ownsFocus.current = event.currentTarget.contains(event.relatedTarget) }}>
     <div className="question-header">
-      <div role="tablist" aria-label="질문">
+      <div role="tablist" aria-label={t('chat:questions')}>
         {questions.map((q, index) => <button key={index} type="button" role="tab" aria-selected={index === tab}
           disabled={busy} onClick={() => { setTab(index); setFolded(false) }}>
-          {answers[index].length > 0 && <span aria-label="답변 완료">✓ </span>}{q.header || q.question}
+          {answers[index].length > 0 && <span aria-label={t('chat:answered')}>✓ </span>}{q.header || q.question}
         </button>)}
       </div>
       <button type="button" className="icon-btn" aria-expanded={!folded} disabled={busy}
-        aria-label={folded ? '질문 펼치기' : '질문 접기'} onClick={() => setFolded(!folded)}>{folded ? '⌃' : '⌄'}</button>
-      <button type="button" className="icon-btn" disabled={busy} aria-label="취소" title="취소" onClick={() => void send(true)}>×</button>
+        aria-label={folded ? t('chat:expandQuestion') : t('chat:collapseQuestion')} onClick={() => setFolded(!folded)}>{folded ? '⌃' : '⌄'}</button>
+      <button type="button" className="icon-btn" disabled={busy} aria-label={t('common:cancel')} title={t('common:cancel')} onClick={() => void send(true)}>×</button>
     </div>
     {!folded && <>
       <div className="question-content" key={tab} role="tabpanel">
         {question ? <>
           <strong>{question.question}</strong>
           <div ref={optionsRef} role={question.multiSelect ? 'group' : 'radiogroup'} aria-label={question.question}>
-            {[...options, { label: '기타 답변' }].map((option, row) => <div key={row} className="question-choice"
+            {[...options, { label: t('chat:otherAnswer') }].map((option, row) => <div key={row} className="question-choice"
               role={question.multiSelect ? 'checkbox' : 'radio'} aria-checked={choices.includes(row)} aria-disabled={busy}
               tabIndex={busy ? -1 : 0} onClick={() => { if (!busy) choose(row, false) }}
               onFocus={() => { setFocused(row); setHovered(undefined) }} onMouseEnter={() => setHovered(row)}
@@ -160,19 +161,19 @@ export function ClaudeQuestionCard({ questions, onAnswer, visible, error, initia
               <span className="question-mark" aria-hidden="true">{choices.includes(row) ? question.multiSelect ? '✓' : '●' : ''}</span>
               <div>{option.label}{option.description && <small>{option.description}</small>}
                 {row === options.length && choices.includes(row) && <input ref={otherRef} autoFocus disabled={busy}
-                  aria-label="기타 답변" autoComplete="off" value={other[tab]} onClick={event => event.stopPropagation()}
+                  aria-label={t('chat:otherAnswer')} autoComplete="off" value={other[tab]} onClick={event => event.stopPropagation()}
                   onChange={event => setOther(other.map((value, i) => i === tab ? event.target.value : value))} />}
               </div>
             </div>)}
           </div>
           {typeof preview === 'string' && preview.trim() && <pre className="question-preview">{preview}</pre>}
-        </> : <p>질문이 없습니다.</p>}
+        </> : <p>{t('chat:noQuestions')}</p>}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="question-actions">
         {tab < questions.length - 1
-          ? <button type="button" disabled={busy || !answers[tab].length} onClick={advance}>다음</button>
-          : <button type="button" className="primary" disabled={busy || !ready} onClick={() => void send(false)}>답변 보내기</button>}
+          ? <button type="button" disabled={busy || !answers[tab].length} onClick={advance}>{t('chat:next')}</button>
+          : <button type="button" className="primary" disabled={busy || !ready} onClick={() => void send(false)}>{t('chat:sendAnswer')}</button>}
       </div>
     </>}
   </div>
@@ -196,11 +197,11 @@ export function QuestionCard({ questions, provider, onAnswer }: { questions: Inp
             if (!q.multiSelect) setOther(s => ({ ...s, [key]: '' }))
           }} /><span>{option.label}{option.description && <small>{option.description}</small>}</span>
         </label>)}
-        {(provider === 'claude' || q.isOther || !q.options?.length) && <label className="question-other">기타 답변
+        {(provider === 'claude' || q.isOther || !q.options?.length) && <label className="question-other">{t('chat:otherAnswer')}
           <input type={q.isSecret ? 'password' : 'text'} autoComplete="off" value={other[key] ?? ''} onChange={e => { setOther(s => ({ ...s, [key]: e.target.value })); if (!q.multiSelect) setSelected(s => ({ ...s, [key]: [] })) }} />
         </label>}
       </fieldset>
     })}
-    <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => void submit({ decision: 'deny', message: 'User cancelled the question' })}>취소</button><button disabled={busy || !questions.length || questions.some(q => !values(q).length)}>답변 보내기</button></div>
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={() => void submit({ decision: 'deny', message: 'User cancelled the question' })}>{t('common:cancel')}</button><button disabled={busy || !questions.length || questions.some(q => !values(q).length)}>{t('chat:sendAnswer')}</button></div>
   </form>
 }

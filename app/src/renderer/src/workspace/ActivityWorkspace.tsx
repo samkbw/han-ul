@@ -1,3 +1,4 @@
+import { t as translate } from '../../../shared/i18n'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { activityContentName, activityTab, activityTabs } from './activityTabs'
 import { ActivityKindIcon, closeIcon, FollowIcon, followStatusTitle } from './tabIcons'
@@ -39,13 +40,13 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
   const [moving, setMoving] = useState<FollowKind | null>(null)
   const workList = group && <div className="workspace-tools activity-work-list">
     <button type="button" className="small" title={group.title}
-      aria-label={`${group.title} 목록 보기`} onClick={() => showTurnList(group.id)}>
-      {group.team ? '팀원 작업 목록' : '리드 작업 목록'}
+      aria-label={translate('workspace:showTaskList', { title: group.title })} onClick={() => showTurnList(group.id)}>
+      {group.team ? translate('workspace:teamTaskList') : translate('workspace:leadTaskList')}
     </button>
   </div>
   return <section className="workspace-group" data-kind="activity">
     {!tabs.length && group && <div className="workspace-strip workspace-kinds">{workList}</div>}
-    {!tabs.length && <div className="empty">AI 작업에서 파일 변경, Preview 또는 브라우저가 열리면 여기에 표시됩니다.</div>}
+    {!tabs.length && <div className="empty">{translate('workspace:aiTaskEmpty')}</div>}
     <div className="activity-panes">
       {tabs.map(({ kind, label, content, name }, index) => {
         const selected = content.id === active
@@ -55,7 +56,7 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
         return <section className="activity-pane" key={kind}
           onPointerDown={e => { if (e.button === 0 && !(e.target as Element).closest('button')) select() }}>
           <div className="workspace-strip workspace-kinds">
-            <div className="workspace-kind-tabs" role="tablist" aria-label="AI 작업 하위 탭">
+            <div className="workspace-kind-tabs" role="tablist" aria-label={translate('workspace:aiTaskTabs')}>
               <div className="workspace-kind activity-kind-tab" data-active={selected || undefined} title={title}
                 onDragOver={e => {
                   if (!moving || !e.dataTransfer.types.includes(dragType)) return
@@ -76,10 +77,10 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
                   onDragEnd={() => setMoving(null)}
                   onClick={select}>{name}</button>
                 <div className="activity-tab-actions">
-                  <button type="button" className="workspace-kind-close" aria-label={`${label} 따라보기`} title={followStatusTitle(following)}
+                  <button type="button" className="workspace-kind-close" aria-label={translate('workspace:followKind', { label })} title={followStatusTitle(following)}
                     disabled={!t.ready || !follow.settingsReady} aria-pressed={following}
                     onClick={() => follow.setKind(kind, !following)}><FollowIcon enabled={following} /></button>
-                  <button type="button" className="workspace-kind-close" title={`${label} 내용 닫기`} aria-label={`${label} 내용 닫기`}
+                  <button type="button" className="workspace-kind-close" title={translate('workspace:closeContent', { label })} aria-label={translate('workspace:closeContent', { label })}
                     onMouseDown={e => e.preventDefault()}
                     onClick={() => void t.closeTabs({ tabId: content.id })}>
                     {closeIcon}
@@ -106,8 +107,8 @@ function ActivityFileBar({ kind, tab, t, diff, gitMarks }: Pick<Props, 't' | 'di
     const { url } = tab.state as { url: string }
     return <div className="activity-file-bar">
       <span title={url}>{url}</span>
-      <button type="button" className="small" onClick={() => t.openActivityBrowser(url)}>브라우저 탭에서 열기</button>
-      <button type="button" className="small" onClick={() => void t.refreshActivityBrowser(tab)}>새로고침</button>
+      <button type="button" className="small" onClick={() => t.openActivityBrowser(url)}>{translate('workspace:openInBrowserTab')}</button>
+      <button type="button" className="small" onClick={() => void t.refreshActivityBrowser(tab)}>{translate('workspace:reloadPage')}</button>
     </div>
   }
   if (kind === 'diff' && !diff) return null
@@ -124,9 +125,9 @@ function ActivityFileBar({ kind, tab, t, diff, gitMarks }: Pick<Props, 't' | 'di
   }
   return <div className="activity-file-bar">
     <span title={path}>{path}</span>
-    <button type="button" className="small" onClick={() => t.openActivityFile(path, preview?.outside)}>파일 열기</button>
-    {preview && <button type="button" className="small" onClick={() => t.openActivityPreview(path, preview)}>Preview 열기</button>}
-    {(kind === 'diff' || changed) && <button type="button" className="small" onClick={openDiff}>Diff 열기</button>}
+    <button type="button" className="small" onClick={() => t.openActivityFile(path, preview?.outside)}>{translate('main:openFile')}</button>
+    {preview && <button type="button" className="small" onClick={() => t.openActivityPreview(path, preview)}>{translate('workspace:openPreview')}</button>}
+    {(kind === 'diff' || changed) && <button type="button" className="small" onClick={openDiff}>{translate('workspace:openDiff')}</button>}
   </div>
 }
 

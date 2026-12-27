@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { gitDiffLabel, type GitDiffRequest, type GitFileAction, type GitOperation, type GitStatusResult } from '../../../shared/ipc-types'
 import { api, baseName, errText, parentOf } from '../api'
@@ -29,9 +30,20 @@ type GitLines = { staged: Record<string, [number, number]>; changes: Record<stri
 const VIEW_KEY = 'hanul.git.view'
 const readView = (): GitView => { try { return ['task', 'ai'].includes(localStorage.getItem(VIEW_KEY) ?? '') ? 'ai' : 'list' } catch { return 'list' } }
 
-const labels = { stage: '스테이징', unstage: '스테이징 해제', revert: '되돌리기', open: '파일 열기' }
 const symbols = { stage: '+', unstage: '−', revert: '↶', open: '↗' }
-const statusLabel = { M: '수정', A: '추가', D: '삭제', U: '새 파일', R: '이름 변경', C: '복사', T: '형식 변경', '!': '충돌' }
+const statusLabel = (letter: string): string => {
+  switch (letter) {
+    case 'M': return t('workspace:gitModified')
+    case 'A': return t('workspace:gitAdded')
+    case 'D': return t('workspace:gitDeleted')
+    case 'U': return t('workspace:gitUntracked')
+    case 'R': return t('workspace:gitRenamed')
+    case 'C': return t('workspace:gitCopied')
+    case 'T': return t('workspace:gitTypeChanged')
+    case '!': return t('workspace:gitConflict')
+    default: return letter
+  }
+}
 
 // VS Code SCM 저장소 보기처럼 이름이 같을 때만 상위 폴더 경로를 표시한다.
 export function repositoryLabels(projectPath: string, repos: readonly string[]): string[] {
@@ -110,16 +122,16 @@ export function GitPanel({ projectId, onClone, onCount, visible = true, activePa
 
   return <ActiveFile.Provider value={{ path: activePath, repo: repo ?? '.' }}><div className="git-panel">
     <div className="git-head">
-      <h2>소스 제어</h2>
-      <div className="git-switch" role="group" aria-label="보기">
-        <button type="button" aria-pressed={view === 'list'} onClick={() => choose('list')}>목록</button>
-        <button type="button" aria-pressed={view === 'ai'} onClick={() => choose('ai')}>AI 작업</button>
+      <h2>{t('workspace:sourceControl')}</h2>
+      <div className="git-switch" role="group" aria-label={t('workspace:view')}>
+        <button type="button" aria-pressed={view === 'list'} onClick={() => choose('list')}>{t('workspace:list')}</button>
+        <button type="button" aria-pressed={view === 'ai'} onClick={() => choose('ai')}>{t('workspace:aiTask')}</button>
       </div>
     </div>
     {projectId && view === 'ai' && <div className="git-list" ref={list}><GitFollowGroups follow={follow} /></div>}
     <div className="git-status-view" hidden={view === 'ai'}>
       {error && <pre role="alert" className="git-panel-error">{error}</pre>}
-      {repos && repos.length > 1 && <label className="git-repository">저장소
+      {repos && repos.length > 1 && <label className="git-repository">{t('workspace:repository')}
         <select value={repo} disabled={busy} onChange={event => {
           onCount(undefined)
           setSelection(event.target.value)
@@ -129,11 +141,11 @@ export function GitPanel({ projectId, onClone, onCount, visible = true, activePa
       </label>}
       {projectId && repo !== undefined ? <GitRepository key={repo} projectId={projectId} repo={repo} onCount={onCount}
         onBusy={setBusy} onRescan={rescan} visible={visible && view === 'list'} {...actions} />
-        : projectId && !repos && !error ? <p role="status">Git 저장소 찾는 중…</p>
+        : projectId && !repos && !error ? <p role="status">{t('workspace:findingRepositories')}</p>
         : <div className="git-panel-empty">
-          {!error && <p>Git 저장소가 없는 폴더입니다.</p>}
-          {!error && <button type="button" onClick={onClone}>Git 저장소 가져오기…</button>}
-          {projectId && <button type="button" onClick={rescan}>새로 고침</button>}
+          {!error && <p>{t('workspace:noRepository')}</p>}
+          {!error && <button type="button" onClick={onClone}>{t('menu:cloneRepository')}</button>}
+          {projectId && <button type="button" onClick={rescan}>{t('workspace:refresh')}</button>}
         </div>}
     </div>
   </div></ActiveFile.Provider>
@@ -245,25 +257,24 @@ function GitRepository({ projectId, repo, onCount, onBusy, onRescan, onChanged, 
   const projectPath = (file: string) => repo === '.' ? file : `${repo}/${file}`
   return <>
     {(operationError || readError) && <pre role="alert" className="git-panel-error">{operationError || readError}</pre>}
-    {!status && !readError && <p role="status">Git 상태 읽는 중…</p>}
+    {!status && !readError && <p role="status">{t('workspace:loadingGit')}</p>}
     <GitRepositoryView lines={lines} status={status} busy={busy} readFailed={!!readError} message={message} onMessage={setMessage}
       onRefresh={() => { setOperationError(''); onRescan(); void refresh(); onChanged?.(); updateDiff() }} onOperate={operation => void operate(operation)}
       onOpenFile={onOpenFile && (file => {
         const path = projectPath(file)
         void api.invoke('fs.resolve', projectId, path).then(({ outside }) => {
-          if (outside) throw new Error('프로젝트 밖의 파일은 열 수 없습니다.')
+          if (outside) throw new Error(t('workspace:outsideFile'))
           if (mounted.current) onOpenFile(path, false)
         }).catch(e => { if (mounted.current) setOperationError(errText(e)) })
       })}
       onOpenDiff={(follow?.pickGit || onOpenDiff) && ((file, staged) => {
         const request: GitDiffRequest = { repo, path: file, staged, indexOnly: staged }
-        const label = gitDiffLabel(request)
         if (follow?.pickGit) {
-          follow.pickGit(request, projectPath(file), label)
+          follow.pickGit(request, projectPath(file), staged ? 'headIndex' : 'indexWorktree')
           return
         }
         onOpenDiff!({ kind: 'diff', key: `${projectPath(file)} (${staged ? '스테이징됨' : '작업 트리'})`,
-          title: `${baseName(file)} · ${label}`, state: request })
+          title: `${baseName(file)} · ${gitDiffLabel(request)}`, state: request })
       })} />
   </>
 }
@@ -283,33 +294,33 @@ export function GitRepositoryView({ status, busy, readFailed, message, onMessage
   const branch = status?.branch
   const marks = new Map(status?.marks)
   const { staged, changes } = gitSections(status?.marks ?? [])
-  const ref = branch?.detached ? 'HEAD (분리됨)' : `${branch?.name ?? '–'}${branch?.unborn ? ' (첫 커밋 전)' : ''}`
+  const ref = branch?.detached ? t('workspace:detachedHead') : branch?.unborn ? t('workspace:unbornBranch', { name: branch.name ?? '–' }) : branch?.name ?? '–'
   const disabled = busy || !status || readFailed
   const canCommit = !disabled && !!message.trim() && (staged.length > 0 || changes.length > 0)
   return <div className="git-list" aria-busy={busy}>
     <div className="git-branch">
       <GitIcon name="branch" />
       <span className="git-ref" title={ref}>{ref}</span>
-      <button type="button" className="git-sync" aria-label="변경 사항 동기화" title={branch?.upstream ?? '변경 사항 동기화'}
+      <button type="button" className="git-sync" aria-label={t('workspace:syncChanges')} title={branch?.upstream ?? t('workspace:syncChanges')}
         disabled={disabled || !branch || branch.detached || branch.unborn} onClick={() => onOperate({ action: 'sync' })}>
         <GitIcon name="sync" />
-        <span>{branch?.gone ? '원격 없음' : branch?.upstream ? `↑${branch.ahead ?? 0} ↓${branch.behind ?? 0}` : '동기화'}</span>
+        <span>{branch?.gone ? t('workspace:noRemote') : branch?.upstream ? `↑${branch.ahead ?? 0} ↓${branch.behind ?? 0}` : t('workspace:sync')}</span>
       </button>
-      <button type="button" className="git-tool" aria-label="새로 고침" title="새로 고침" disabled={busy} onClick={onRefresh}><GitIcon name="refresh" /></button>
+      <button type="button" className="git-tool" aria-label={t('workspace:refresh')} title={t('workspace:refresh')} disabled={busy} onClick={onRefresh}><GitIcon name="refresh" /></button>
     </div>
     {status && <>
       <form className="git-commit" onSubmit={event => {
         event.preventDefault()
         if (canCommit) onOperate({ action: 'commit', message: message.trim() })
       }}>
-        <input aria-label="커밋 메시지" placeholder="커밋 메시지" required value={message} disabled={disabled} onChange={event => onMessage(event.target.value)} />
-        <button type="submit" className="git-primary" disabled={!canCommit}>커밋</button>
+        <input aria-label={t('workspace:commitMessage')} placeholder={t('workspace:commitMessage')} required value={message} disabled={disabled} onChange={event => onMessage(event.target.value)} />
+        <button type="submit" className="git-primary" disabled={!canCommit}>{t('workspace:commit')}</button>
         {changes.length > 0 && staged.length === 0 && !changes.some(file => file.letter === '!') &&
-          <p>커밋 전에 모든 변경 사항을 스테이징할지 확인합니다.</p>}
+          <p>{t('workspace:commitStageHint')}</p>}
       </form>
       <GitSection staged files={staged} lines={lines?.staged} marks={marks} disabled={!!disabled} onOperate={onOperate} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />
       <GitSection staged={false} files={changes} lines={lines?.changes} marks={marks} disabled={!!disabled} onOperate={onOperate} onOpenDiff={onOpenDiff} onOpenFile={onOpenFile} />
-      {!staged.length && !changes.length && <p>변경된 파일이 없습니다.</p>}
+      {!staged.length && !changes.length && <p>{t('workspace:noChanges')}</p>}
     </>}
   </div>
 }
@@ -323,7 +334,7 @@ function GitSection({ staged, files, lines, marks, disabled, onOperate, onOpenDi
 } & Pick<Parameters<typeof GitRepositoryView>[0], 'onOperate' | 'onOpenDiff' | 'onOpenFile'>) {
   const [open, setOpen] = useState(true)
   const id = useId()
-  const title = staged ? '스테이징된 변경 사항' : '변경 사항'
+  const title = staged ? t('workspace:stagedChanges') : t('workspace:changes')
   const action: GitFileAction = staged ? 'unstage' : 'stage'
   const dup = duplicateNames(files)
   return <section className="git-group" aria-label={title}>
@@ -331,9 +342,9 @@ function GitSection({ staged, files, lines, marks, disabled, onOperate, onOpenDi
       <button type="button" className="git-group-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
         <span aria-hidden="true">{open ? '▾' : '▸'}</span> {title} <span className="git-count">{files.length}</span>
       </button>
-      <GitAction action={action} label={`모두 ${labels[action]}`} disabled={disabled || !files.length}
+      <GitAction action={action} label={staged ? t('workspace:unstageAll') : t('workspace:stageAll')} disabled={disabled || !files.length}
         onClick={() => onOperate({ action, paths: files.map(file => file.path) })} />
-      {!staged && <GitAction action="revert" label="모두 되돌리기" disabled={disabled || !files.length}
+      {!staged && <GitAction action="revert" label={t('workspace:discardAll')} disabled={disabled || !files.length}
         onClick={() => onOperate({ action: 'revert', paths: files.map(file => file.path) })} />}
     </div>
     <div id={id} hidden={!open}>
@@ -363,11 +374,11 @@ function GitRow({ entry: { path, letter, kind }, staged, showPath, marks, disabl
     <GitFileButton entry={{ path, letter, kind }} counts={counts} showPath={showPath} staged={staged}
       onClick={onOpenDiff && (() => onOpenDiff(path, staged))} disabled={disabled} />
     <div className="git-row-actions">
-      <GitAction action={action} label={`${name} ${labels[action]}`} disabled={disabled}
+      <GitAction action={action} label={staged ? t('workspace:unstageFile', { name }) : t('workspace:stageFile', { name })} disabled={disabled}
         onClick={() => onOperate({ action, paths: [path] })} />
-      {!staged && <GitAction action="revert" label={`${name} 되돌리기`} disabled={disabled}
+      {!staged && <GitAction action="revert" label={t('workspace:discardFile', { name })} disabled={disabled}
         onClick={() => onOperate({ action: 'revert', paths: [path] })} />}
-      <GitAction action="open" label={`${name} 파일 열기`} disabled={disabled || missing || !onOpenFile} onClick={() => onOpenFile?.(path)} />
+      <GitAction action="open" label={t('workspace:openNamedFile', { name })} disabled={disabled || missing || !onOpenFile} onClick={() => onOpenFile?.(path)} />
     </div>
   </div>
 }
@@ -380,11 +391,11 @@ function GitFileButton({ entry: { path, letter, kind }, staged, showPath, counts
   onClick?: () => void
   disabled?: boolean
 }) {
-  const label = statusLabel[letter as keyof typeof statusLabel] ?? letter
-  return <button type="button" className="git-file" title={path} aria-label={`${path} · ${label}${staged ? ' · 스테이징됨' : ''} · 변경 내용 열기`}
+  const label = statusLabel(letter)
+  return <button type="button" className="git-file" title={path} aria-label={staged ? t('workspace:openStagedChange', { path, status: label }) : t('workspace:openChange', { path, status: label })}
     disabled={disabled || !onClick} onClick={onClick}>
     <span className={`git-name git-${kind}`}>{baseName(path)}</span>
-    {counts ? <span className="git-lines" aria-label={`추가 ${counts[0]}줄, 삭제 ${counts[1]}줄`}><span>+{counts[0]}</span><span>−{counts[1]}</span></span> : <span />}
+    {counts ? <span className="git-lines" aria-label={t('workspace:lineCounts', { added: counts[0], deleted: counts[1] })}><span>+{counts[0]}</span><span>−{counts[1]}</span></span> : <span />}
     <span className="git-status" title={label}>{letter}</span>
     {showPath && <span className="git-path">{parentOf(path) || '.'}</span>}
   </button>
@@ -408,7 +419,7 @@ export function GitFollowGroups({ follow }: { follow?: FollowGitLink }) {
       </div>)}
     </section>
   }
-  return <>{groups.length ? groups.map(renderGroup) : <p>변경된 파일이 없습니다.</p>}</>
+  return <>{groups.length ? groups.map(renderGroup) : <p>{t('workspace:noChanges')}</p>}</>
 }
 
 function GitAction({ action, label, disabled, onClick }: { action: GitFileAction | 'open'; label: string; disabled: boolean; onClick: () => void }) {

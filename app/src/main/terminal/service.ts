@@ -1,4 +1,5 @@
 // 터미널 패널(셸)과 CLI 화면(리드 AI의 원래 프로그램)을 띄운다.
+import { t } from '../../shared/i18n'
 import { accountEnv } from '../adapters/process'
 import type { Account, McpServerConfig } from '../adapters/types'
 import type { CliOpened, CliRequest, Conversation } from '../../shared/ipc-types'
@@ -40,10 +41,10 @@ export class TerminalService {
   }
 
   async openCli(request: CliRequest, cols?: number, rows?: number, owner?: number): Promise<CliOpened> {
-    if (!request || (request.mode !== 'resume' && request.mode !== 'new')) throw new Error('CLI 여는 방법을 골라 주세요.')
-    if (request.provider !== 'claude' && request.provider !== 'codex') throw new Error('AI를 골라 주세요.')
+    if (!request || (request.mode !== 'resume' && request.mode !== 'new')) throw new Error(t('main:cliMode'))
+    if (request.provider !== 'claude' && request.provider !== 'codex') throw new Error(t('ai:chooseAI'))
     const conversationId = typeof request.conversationId === 'string' ? request.conversationId : undefined
-    if (request.mode === 'resume' && !conversationId) throw new Error('이어서 열 대화가 없습니다. "새로 열기"를 골라 주세요.')
+    if (request.mode === 'resume' && !conversationId) throw new Error(t('main:noResume'))
     // 대화에 연결된 CLI는 그 대화 리드의 AI로 열린다(요청의 provider가 아님).
     const leadProvider = conversationId ? this.conversations.leadAccount(conversationId)?.provider : undefined
     return logOp('terminal', `cli open ${leadProvider ?? request.provider} ${request.mode} ${conversationId ?? 'draft'}`, async () => {
@@ -58,7 +59,7 @@ export class TerminalService {
         cwd = this.rootOf(request.projectId)
         if (conversationId) {
           const lead = this.conversations.leadAccount(conversationId)
-          if (!lead) throw new Error('리드 AI가 없는 대화입니다.')
+          if (!lead) throw new Error(t('main:noLead'))
           account = lead
           servers = [await this.conversations.teamServer(conversationId)]
         } else account = defaultAccount(this.db, request.provider)

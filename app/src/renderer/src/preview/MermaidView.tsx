@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useDarkTheme } from '../theme'
 import { renderMermaid } from './mermaid'
@@ -19,15 +20,15 @@ export function MermaidView({ source, code, onEnlarge }: { source: string; code?
   const current = result?.source === source && result.dark === dark ? result : undefined
   const original = code ?? <pre><code>{source}</code></pre>
   if (current && !current.url) return <div className="mermaid-view">
-    <p role="alert">Mermaid 그림을 그릴 수 없습니다.</p>{original}
+    <p role="alert">{t('workspace:mermaidFailed')}</p>{original}
   </div>
   return <div className="mermaid-view">
     {code && <div className="preview-code-actions">
-      {onEnlarge && <button type="button" className="small" onClick={onEnlarge}>크게 보기</button>}
+      {onEnlarge && <button type="button" className="small" onClick={onEnlarge}>{t('workspace:enlarge')}</button>}
       <button type="button" className="small" aria-pressed={showCode} onClick={() => setShowCode(value => !value)}>
-        {showCode ? '그림 보기' : '코드 보기'}
+        {showCode ? t('workspace:viewDiagram') : t('workspace:viewCode')}
       </button>
     </div>}
-    {showCode || !current?.url ? original : <img className="mermaid-diagram" alt="Mermaid 그림" src={current.url} />}
+    {showCode || !current?.url ? original : <img className="mermaid-diagram" alt={t('workspace:mermaidDiagram')} src={current.url} />}
   </div>
 }

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { fileURLToPath } from 'node:url'
 import { browserUrl } from '../../shared/browserUrl'
 export { browserUrl, normalizeUrl, matchingFileUrl } from '../../shared/browserUrl'
@@ -6,14 +7,14 @@ export function openUrlRoute(external: boolean, advanced: boolean, window: boole
 }
 /** 외부 브라우저로 넘길 수 있는 주소(http·https)만 통과시킨다. */
 export function webUrl(url: unknown): string {
-  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error('웹 주소(http·https)만 열 수 있습니다.')
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) throw new Error(t('main:webOnly'))
   return url
 }
 /** 공식 데스크톱 앱 딥 링크만 통과시킨다(웹 주소 검사 webUrl과 따로). */
 export function appUrl(url: unknown, schemes: readonly string[]): string {
-  if (typeof url !== 'string') throw new Error('앱 링크가 아닙니다.')
+  if (typeof url !== 'string') throw new Error(t('main:invalidAppLink'))
   const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url)?.[1]?.toLowerCase()
-  if (!scheme || !schemes.includes(scheme)) throw new Error('허용된 앱 링크만 열 수 있습니다.')
+  if (!scheme || !schemes.includes(scheme)) throw new Error(t('main:appLinkBlocked'))
   return url
 }
 

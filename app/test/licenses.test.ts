@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { t } from '../src/shared/i18n'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -70,7 +71,8 @@ test('한울 MIT 전문과 설치 및 도움말 연결', async () => {
   assert.match(config, /from: LICENSE\s+to: LICENSE/)
   const about = await readFile(new URL('../src/renderer/src/help/AboutDialog.tsx', import.meta.url), 'utf8')
   assert.match(about, /api.invoke\('help.hanulLicense'\)/)
-  assert.match(about, /라이선스 보기/)
+  assert.match(about, /t\('menu:viewLicense'\)/)
+  assert.equal(t('menu:viewLicense'), '라이선스 보기')
   const dialog = await readFile(new URL('../src/renderer/src/help/OpenSourceLicensesDialog.tsx', import.meta.url), 'utf8')
   assert.match(dialog, /api.invoke\('help.openSourceLicenses'\)/)
   assert.match(dialog, /open\('electron'\)/)

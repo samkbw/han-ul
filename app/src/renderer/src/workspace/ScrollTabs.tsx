@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuDismiss } from '../useMenuDismiss'
@@ -23,12 +24,12 @@ export function ScrollTabs({ items, active, children, ...list }: { items: Scroll
   }, [active, overflow])
   return <div className="scroll-tabs">
     <div {...list} ref={box} role="tablist" onWheel={e => { if (!e.deltaX && !e.shiftKey) e.currentTarget.scrollLeft += e.deltaY }}>{children}</div>
-    {overflow && <button type="button" className="icon-btn scroll-tabs-more" aria-label="책갈피 목록" title="책갈피 목록" aria-haspopup="menu" aria-expanded={!!menu}
+    {overflow && <button type="button" className="icon-btn scroll-tabs-more" aria-label={t('workspace:tabList')} title={t('workspace:tabList')} aria-haspopup="menu" aria-expanded={!!menu}
       onClick={e => {
         const rect = e.currentTarget.getBoundingClientRect()
         setMenu(menu ? null : { top: rect.bottom + 5, left: Math.max(8, rect.right - 270) })
       }}>»</button>}
-    {overflow && menu && createPortal(<div role="menu" aria-label="책갈피 목록" className="tree-menu workspace-menu scroll-tabs-menu" style={menu}>
+    {overflow && menu && createPortal(<div role="menu" aria-label={t('workspace:tabList')} className="tree-menu workspace-menu scroll-tabs-menu" style={menu}>
       {items.map(item => <button key={item.id} role="menuitemradio" aria-checked={item.id === active} title={item.label}
         onClick={() => { setMenu(null); item.select() }}>{item.id === active ? '✓ ' : ''}{item.label}</button>)}
     </div>, document.body)}

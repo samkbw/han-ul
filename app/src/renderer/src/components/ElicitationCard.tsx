@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useMemo, useState } from 'react'
 import type { ElicitationCard as Card, PermissionAnswer } from '../../../main/adapters/types'
 import { elicitationContent, elicitationFields, type FieldValues } from '../elicitation'
@@ -10,7 +11,7 @@ export function ElicitationCard({ card, onAnswer }: { card: Card; onAnswer: (ans
   const content = card.mode === 'form' ? elicitationContent(fields, values) : null
   const submit = async (answer: PermissionAnswer) => { setBusy(true); try { await onAnswer(answer) } finally { setBusy(false) } }
   const set = (key: string, value: string | boolean | string[]) => setValues(s => ({ ...s, [key]: value }))
-  const decline = <button type="button" disabled={busy} onClick={() => void submit({ decision: 'deny' })}>거부</button>
+  const decline = <button type="button" disabled={busy} onClick={() => void submit({ decision: 'deny' })}>{t('chat:deny')}</button>
   return <form className="question-card elicitation-card" onSubmit={e => { e.preventDefault(); if (card.mode === 'url') { if (/^https?:/i.test(card.url ?? '')) window.open(card.url, '_blank'); void submit({ decision: 'allow' }) } else if (content) void submit({ decision: 'allow', content }) }}>
     <p className="elicitation-server">{card.serverName}</p>
     <p className="elicitation-message">{card.message}</p>
@@ -29,9 +30,9 @@ export function ElicitationCard({ card, onAnswer }: { card: Card; onAnswer: (ans
         {f.kind === 'multi' && f.options!.map(o => <label className="question-option" key={o.value}>
           <input type="checkbox" checked={Array.isArray(v) && v.includes(o.value)} onChange={e => set(f.key, e.target.checked ? [...(Array.isArray(v) ? v : []), o.value] : (Array.isArray(v) ? v : []).filter(x => x !== o.value))} /><span>{o.label}</span>
         </label>)}
-        {f.kind === 'unsupported' && <p role="alert">지원하지 않는 입력 형식입니다.</p>}
+        {f.kind === 'unsupported' && <p role="alert">{t('chat:unsupportedInput')}</p>}
       </fieldset>
     })}
-    <div className="dialog-actions">{decline}<button disabled={busy || card.mode === 'form' && !content}>{card.mode === 'url' ? '열고 계속' : '보내기'}</button></div>
+    <div className="dialog-actions">{decline}<button disabled={busy || card.mode === 'form' && !content}>{card.mode === 'url' ? t('chat:openAndContinue') : t('chat:send')}</button></div>
   </form>
 }

@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../api'
@@ -102,14 +103,14 @@ function ClaudeModsView({ sessionId, isWorking, dock }: { sessionId: string; isW
   if (!state) return null
   const pane = state.panes.find(p => p.id === state.shownId)
   const action = (r: ModAction) => { void api.invoke('plugins.modAction', sessionId, r).then(() => liveSession.current === sessionId ? api.invoke('plugins.mods', sessionId) : null).then(s => { if (s && liveSession.current === sessionId) updateState(s) }).catch(() => undefined) }
-  const tabs = !!state.panes.length && state.available && <nav aria-label="플러그인 패널" className="card-row">{state.panes.map(p => <button type="button" aria-pressed={pane?.id === p.id} key={p.id} onClick={() => action({ action: 'show', id: p.id })}>{p.title}</button>)}{pane && <button type="button" aria-label="플러그인 패널 닫기" onClick={() => action({ action: 'close', id: pane.id })}>×</button>}</nav>
+  const tabs = !!state.panes.length && state.available && <nav aria-label={t('settings:pluginPanels')} className="card-row">{state.panes.map(p => <button type="button" aria-pressed={pane?.id === p.id} key={p.id} onClick={() => action({ action: 'show', id: p.id })}>{p.title}</button>)}{pane && <button type="button" aria-label={t('settings:closePluginPanel')} onClick={() => action({ action: 'close', id: pane.id })}>×</button>}</nav>
   const docked = !!dock && !!pane && state.available
   return <div className="claude-mods">
     {docked ? createPortal(<>{tabs}<section aria-label={pane.title} className="claude-mod-pane docked" tabIndex={-1} style={{ backgroundColor: pane.backgroundColor }} onKeyDown={e => { if (e.key === 'Escape' && pane.closeOnEscape) { e.stopPropagation(); action({ action: 'close', id: pane.id }) } }} onFocus={() => action({ action: 'focus', id: pane.id })} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) action({ action: 'focus', id: null }) }}><Drawing sessionId={sessionId} component="Pane" instanceId={pane.id} title={pane.title} revision={state.revision} state={state} isWorking={isWorking} docked /></section></>, dock) : tabs}
     {!docked && pane && state.available && <section aria-label={pane.title} className="claude-mod-pane" tabIndex={-1} style={{ backgroundColor: pane.backgroundColor }} onKeyDown={e => { if (e.key === 'Escape' && pane.closeOnEscape) { e.stopPropagation(); action({ action: 'close', id: pane.id }) } }} onFocus={() => action({ action: 'focus', id: pane.id })} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) action({ action: 'focus', id: null }) }}><Drawing sessionId={sessionId} component="Pane" instanceId={pane.id} title={pane.title} revision={state.revision} state={state} isWorking={isWorking} /></section>}
     {state.available && <Drawing sessionId={sessionId} component="AbovePrompt" instanceId="above-prompt" revision={state.revision} state={state} isWorking={isWorking} />}
-    {!!state.startupHooks && <p role="status"><span className="spinner" /> 시작 훅 실행 중…</p>}
-    {!state.startupHooks && !!state.promptHooks && <p role="status"><span className="spinner" /> UserPromptSubmit 훅 실행 중…</p>}
+    {!!state.startupHooks && <p role="status"><span className="spinner" /> {t('settings:startupHooks')}</p>}
+    {!state.startupHooks && !!state.promptHooks && <p role="status"><span className="spinner" /> {t('settings:promptHooks')}</p>}
     {Object.entries(state.statuses).map(([plugin, text]) => <p className="claude-mod-status" role="status" key={plugin} title={plugin}>{text}</p>)}
     <div className="claude-mod-toasts" aria-live="polite">{(pane?.holdToasts ? [] : state.toasts).map(t => <div className="claude-mod-toast" key={t.id} title={t.plugin}>{t.text}</div>)}</div>
   </div>

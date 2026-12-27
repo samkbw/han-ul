@@ -1,8 +1,10 @@
 // 입력창 '/' 명령 고르기 창의 순수 로직: 언제 열지, 무엇을 보일지, 고르면 무엇을 할지.
+import { t } from '../../shared/i18n'
 import type { CommandSource, SlashCommand } from '../../shared/ipc-types'
 
 export const SOURCE_LABEL: Record<CommandSource, string> = {
-  'claude-agent': 'Claude 에이전트', 'claude-command': 'Claude 명령', 'codex-skill': 'Codex 스킬', 'codex-command': 'Codex 명령', hanul: '한울'
+  get 'claude-agent'() { return t('menu:claudeAgent') }, get 'claude-command'() { return t('menu:claudeCommand') },
+  get 'codex-skill'() { return t('menu:codexSkill') }, get 'codex-command'() { return t('menu:codexCommand') }, get hanul() { return t('common:appName') }
 }
 
 /** 입력이 '/'로 시작하고 아직 띄어쓰기·줄바꿈이 없으면 '/' 뒤 글자, 아니면 null(창을 닫음) */
@@ -25,7 +27,7 @@ export function filterCommands(list: SlashCommand[], query: string): SlashComman
 export const RESUME = 'resume'
 export function withHanulActions(list: SlashCommand[]): SlashCommand[] {
   if (list.some(c => c.name.toLowerCase() === RESUME)) return list
-  return [...list, { name: RESUME, source: 'hanul', description: '지난 대화를 골라 이어 열기' }]
+  return [...list, { name: RESUME, source: 'hanul', description: t('menu:resumeChat') }]
 }
 /** 입력이 한울 동작 하나뿐이면 그 이름(보내지 않고 화면에서 처리) */
 export function hanulAction(text: string, list: SlashCommand[] | null): string | null {

@@ -81,6 +81,33 @@
   !endif
 !macroend
 
+# Han-ul installer text. NSIS picks the language from Windows: Korean on Korean Windows, English otherwise.
+# installer.nsi inserts this macro after the languages are loaded.
+!macro customHeader
+  LangString hanulRunning ${LANG_ENGLISH} "Han-ul is running. In that Windows account, choose [Quit Han-ul] from the tray and try again."
+  LangString hanulRunning ${LANG_KOREAN} "실행 중인 한울이 있습니다. 해당 Windows 계정의 트레이에서 [한울 종료]를 선택한 뒤 다시 시도해 주세요."
+  LangString hanulToolsInUse ${LANG_ENGLISH} "Codex or Claude is using Han-ul tools. Quit those programs and try again."
+  LangString hanulToolsInUse ${LANG_KOREAN} "Codex 또는 Claude에서 한울 도구를 사용 중입니다. 해당 프로그램을 종료한 뒤 다시 시도하세요."
+  LangString hanulFileInUse ${LANG_ENGLISH} "The Han-ul program file is still in use. Check whether Han-ul, Codex or Claude is running in another Windows account."
+  LangString hanulFileInUse ${LANG_KOREAN} "한울 실행 파일이 아직 사용 중입니다. 다른 Windows 계정에서 한울, Codex 또는 Claude가 실행 중인지 확인해 주세요."
+  LangString hanulCheckFailed ${LANG_ENGLISH} "Could not check whether the Han-ul files can be replaced. Try again or cancel the installation. ($R0)"
+  LangString hanulCheckFailed ${LANG_KOREAN} "한울 설치 파일을 교체할 수 있는지 확인하지 못했습니다. 다시 시도하거나 설치를 취소해 주세요. ($R0)"
+  LangString hanulUpdateTitle ${LANG_ENGLISH} "Han-ul Update"
+  LangString hanulUpdateTitle ${LANG_KOREAN} "한울 업데이트"
+  LangString hanulUpdateProgress ${LANG_ENGLISH} "Installing the new version. Please wait."
+  LangString hanulUpdateProgress ${LANG_KOREAN} "새 버전을 설치하고 있습니다. 잠시 기다려 주세요."
+  LangString hanulRemoveAllUsersFailed ${LANG_ENGLISH} "Could not remove the existing all-users installation of Han-ul. Approve the administrator request and install again. ($R0)"
+  LangString hanulRemoveAllUsersFailed ${LANG_KOREAN} "기존 모든 사용자용 한울을 제거하지 못했습니다. 관리자 권한 요청을 승인하고 다시 설치해 주세요. ($R0)"
+  LangString hanulAllUsersInstalled ${LANG_ENGLISH} "Han-ul is already installed for all users. Update it with [Everyone on this PC], or remove it in Windows Settings and install with [Only for me]."
+  LangString hanulAllUsersInstalled ${LANG_KOREAN} "모든 사용자용 한울이 이미 설치되어 있습니다. [모든 사용자]로 업데이트하거나, Windows 설정에서 기존 설치를 제거한 뒤 [이 계정에만] 설치해 주세요."
+  LangString hanulInstallFailed ${LANG_ENGLISH} "Could not complete the installation."
+  LangString hanulInstallFailed ${LANG_KOREAN} "설치를 완료하지 못했습니다."
+  LangString hanulOpenWith ${LANG_ENGLISH} "Open with Han-ul"
+  LangString hanulOpenWith ${LANG_KOREAN} "한울로 열기"
+  LangString hanulTextFile ${LANG_ENGLISH} "Han-ul text file"
+  LangString hanulTextFile ${LANG_KOREAN} "한울 텍스트 파일"
+!macroend
+
 # Native checks cover the normal shutdown path. PowerShell classifies running
 # processes (including their command lines) and handles any ambiguous result.
 !macro hanulNativePreflight
@@ -268,16 +295,16 @@
     !endif
     ${Switch} $R0
       ${Case} 10
-        StrCpy $R2 "실행 중인 한울이 있습니다. 해당 Windows 계정의 트레이에서 [한울 종료]를 선택한 뒤 다시 시도해 주세요."
+        StrCpy $R2 "$(hanulRunning)"
         ${Break}
       ${Case} 11
-        StrCpy $R2 "Codex 또는 Claude에서 한울 도구를 사용 중입니다. 해당 프로그램을 종료한 뒤 다시 시도하세요."
+        StrCpy $R2 "$(hanulToolsInUse)"
         ${Break}
       ${Case} 12
-        StrCpy $R2 "한울 실행 파일이 아직 사용 중입니다. 다른 Windows 계정에서 한울, Codex 또는 Claude가 실행 중인지 확인해 주세요."
+        StrCpy $R2 "$(hanulFileInUse)"
         ${Break}
       ${Default}
-        StrCpy $R2 "한울 설치 파일을 교체할 수 있는지 확인하지 못했습니다. 다시 시도하거나 설치를 취소해 주세요. ($R0)"
+        StrCpy $R2 "$(hanulCheckFailed)"
     ${EndSwitch}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$R2" IDRETRY +3
     SetErrorLevel 1
@@ -345,8 +372,8 @@
     Call HanulInstallPreflight
   FunctionEnd
   Function HanulShowUpdateProgress
-    SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:한울 업데이트"
-    !insertmacro MUI_HEADER_TEXT "한울 업데이트" "새 버전을 설치하고 있습니다. 잠시 기다려 주세요."
+    SendMessage $HWNDPARENT ${WM_SETTEXT} 0 "STR:$(hanulUpdateTitle)"
+    !insertmacro MUI_HEADER_TEXT "$(hanulUpdateTitle)" "$(hanulUpdateProgress)"
     ShowWindow $HWNDPARENT ${SW_SHOW}
     System::Call 'user32::UpdateWindow(p $HWNDPARENT)'
     !insertmacro hanulInstallLog a "installer progress shown"
@@ -370,7 +397,7 @@
     ${If} $R0 != 0
     ${OrIf} $R2 != ""
     ${OrIf} $R3 != ""
-      MessageBox MB_OK|MB_ICONEXCLAMATION "기존 모든 사용자용 한울을 제거하지 못했습니다. 관리자 권한 요청을 승인하고 다시 설치해 주세요. ($R0)"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(hanulRemoveAllUsersFailed)"
       SetErrorLevel 1
       Quit
     ${EndIf}
@@ -401,7 +428,7 @@
           ${AndIf} ${isUpdated}
             !insertmacro hanulInstallLog a "preflight error: machine-wide installation already exists"
           ${Else}
-            MessageBox MB_OK|MB_ICONEXCLAMATION "모든 사용자용 한울이 이미 설치되어 있습니다. [모든 사용자]로 업데이트하거나, Windows 설정에서 기존 설치를 제거한 뒤 [이 계정에만] 설치해 주세요."
+            MessageBox MB_OK|MB_ICONEXCLAMATION "$(hanulAllUsersInstalled)"
           ${EndIf}
           SetErrorLevel 1
           Quit
@@ -427,14 +454,14 @@
   DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
 !macroend
 !macro hanulContextMenuAdd KEY ARG
-  WriteRegStr SHCTX "Software\Classes\${KEY}\shell\Han-ul" "" "한울로 열기"
+  WriteRegStr SHCTX "Software\Classes\${KEY}\shell\Han-ul" "" "$(hanulOpenWith)"
   WriteRegStr SHCTX "Software\Classes\${KEY}\shell\Han-ul" "Icon" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
   WriteRegStr SHCTX "Software\Classes\${KEY}\shell\Han-ul\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "${ARG}"'
 !macroend
 
 !macro hanulRegisterOpenWith
   !insertmacro hanulInstallLog a "open-with registration start"
-  WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}" "" "한울 텍스트 파일"
+  WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}" "" "$(hanulTextFile)"
   WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
   WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   !insertmacro hanulOpenWithAdd txt
@@ -598,7 +625,7 @@
   ReadRegStr $0 SHCTX "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion"
   ${If} $0 != "${VERSION}"
     !insertmacro hanulInstallLog a "uninstall registration error: DisplayVersion=$0 expected=${VERSION}"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "설치를 완료하지 못했습니다."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(hanulInstallFailed)"
     SetErrorLevel 1
     Quit
   ${EndIf}
@@ -609,7 +636,7 @@
     WriteRegStr HKLM "${INSTALL_REGISTRY_KEY}" "HanulInstallScope" "all"
     ${If} ${Errors}
       !insertmacro hanulInstallLog a "machine installation scope registration failed"
-      MessageBox MB_OK|MB_ICONEXCLAMATION "설치를 완료하지 못했습니다."
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(hanulInstallFailed)"
       SetErrorLevel 1
       Quit
     ${EndIf}

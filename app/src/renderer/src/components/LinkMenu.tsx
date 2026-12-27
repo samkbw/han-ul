@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { classifyLink, localLinkPath } from '@shared/presentation'
@@ -9,8 +10,8 @@ import { useMenuDismiss } from '../useMenuDismiss'
 export const ConversationLinkScope = createContext<{ projectId: string; advanced: boolean } | null>(null)
 
 const labels = {
-  preview: 'Preview로 열기', editor: '편집기로 열기', app: '기본 앱으로 열기', reveal: '폴더에서 보기',
-  explorer: '파일 탐색기로 열기', browser: '한울 브라우저로 열기', external: '외부 브라우저로 열기', copy: '주소 복사'
+  get preview() { return t('workspace:openInPreview') }, get editor() { return t('workspace:openInEditor') }, get app() { return t('workspace:openInDefaultApp') }, get reveal() { return t('workspace:showInFolder') },
+  get explorer() { return t('workspace:openInExplorer') }, get browser() { return t('workspace:openInAppBrowser') }, get external() { return t('workspace:openInExternalBrowser') }, get copy() { return t('workspace:copyUrl') }
 }
 type LinkAction = keyof typeof labels
 type MenuAnchor = { x: number; y: number }
@@ -57,11 +58,11 @@ export function ReplyLink({ href, children, onFile, onError }: {
       }
       action ??= kind === 'web' ? 'external' : 'editor'
       if (action === 'editor') { await onFile(input); return }
-      console.info(`[대화 링크] ${labels[action]} 시작`)
+      console.info(`[대화 링크] ${action} 시작`)
       await run(action, file)
-      console.info(`[대화 링크] ${labels[action]} 완료 ${Math.round(performance.now() - started)}ms`)
+      console.info(`[대화 링크] ${action} 완료 ${Math.round(performance.now() - started)}ms`)
     } catch (error) {
-      console.error(`[대화 링크] ${action ? labels[action] : '경로 확인'} 오류 ${Math.round(performance.now() - started)}ms`, errText(error))
+      console.error(`[대화 링크] ${action ?? '경로 확인'} 오류 ${Math.round(performance.now() - started)}ms`, errText(error))
       onError(error)
     }
   }
@@ -117,7 +118,7 @@ function LinkMenu({ anchor, advanced, resolve, onClose, onChoose }: {
     first.focus({ preventScroll: true })
   }, [anchor, file, error])
 
-  return createPortal(<div ref={popup} className="reply-link-menu" role="menu" aria-label="링크 열기 방법" tabIndex={-1} onKeyDown={event => {
+  return createPortal(<div ref={popup} className="reply-link-menu" role="menu" aria-label={t('workspace:openLinkWith')} tabIndex={-1} onKeyDown={event => {
     if (event.key === 'Tab') { onClose(true); return }
     const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End']
     if (!keys.includes(event.key)) return
@@ -132,7 +133,7 @@ function LinkMenu({ anchor, advanced, resolve, onClose, onChoose }: {
     {file !== undefined ? <>
       {linkActions(file, advanced).map(action => <button type="button" role="menuitem" tabIndex={-1} key={action}
         onClick={() => onChoose(action, file)}>{labels[action]}</button>)}
-      {!advanced && !file?.isDirectory && <span className="reply-link-menu-note" role="menuitem" aria-disabled="true">한울 안에서는 고급 모드에서 볼 수 있음</span>}
-    </> : <span className="reply-link-menu-note" role={error ? 'alert' : 'status'}>{error || '링크 확인 중…'}</span>}
+      {!advanced && !file?.isDirectory && <span className="reply-link-menu-note" role="menuitem" aria-disabled="true">{t('workspace:advancedOnly')}</span>}
+    </> : <span className="reply-link-menu-note" role={error ? 'alert' : 'status'}>{error || t('workspace:checkingLink')}</span>}
   </div>, document.body)
 }

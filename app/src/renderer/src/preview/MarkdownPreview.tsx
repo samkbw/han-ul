@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useState, type RefObject } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -57,7 +58,7 @@ export function MarkdownPreview({ format, projectId, path, revision, resources, 
     return () => { alive = false }
   }, [projectId, path, revision, format])
   if (error) return <div className="notice" role="alert">{error}</div>
-  if (text === undefined) return <div className="notice" role="status">Preview 여는 중…</div>
+  if (text === undefined) return <div className="notice" role="status">{t('workspace:openingPreview')}</div>
   if (format === 'mermaid') return <div className="code-preview-tab"><MermaidView source={text} /></div>
   return <div className="markdown file-markdown-preview"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{
     pre: DiagramBlock,

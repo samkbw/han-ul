@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -93,27 +94,27 @@ export class CodexPlugins {
       case 'marketplace/add': params = { source: request.source }; break
       case 'marketplace/remove': case 'marketplace/upgrade': params = { marketplaceName: request.marketplaceName }; break
       case 'skills/config/write': params = { path: request.path, enabled: request.enabled }; break
-      default: throw new Error('지원하지 않는 플러그인 요청입니다.')
+      default: throw new Error(t('main:pluginRequest'))
     }
     const detail = await this.call(entry, request.method, params)
     const unavailable = !entry.methods.has(request.method)
     const screen = await this.list(acc, cwd, request.method !== 'plugin/read')
     if (request.method !== 'plugin/read' && unavailable) {
       screen.methods = screen.methods.filter(method => method !== request.method)
-      screen.mutationError = `공식 Codex에서 ${request.method} 작업을 지원하지 않아 변경을 적용하지 못했습니다.`
+      screen.mutationError = t('main:pluginMethod', { method: request.method })
     } else if (request.method === 'skills/config/write') {
       const effective = detail?.effectiveEnabled
       if (typeof effective === 'boolean') {
         screen.skills = screen.skills.map(skill => skill.path === request.path ? { ...skill, enabled: effective } : skill)
         if (effective !== request.enabled) {
-          screen.mutationError = `스킬 ${request.enabled ? '활성화' : '비활성화'} 요청이 적용되지 않았습니다. Codex가 반환한 실제 상태는 ${effective ? '활성화' : '비활성화'}입니다.`
+          screen.mutationError = t(request.enabled ? 'main:skillEnableFailed' : 'main:skillDisableFailed')
         }
       } else {
-        screen.mutationError = 'Codex 응답에 실제 적용 상태가 없어 스킬 설정 결과를 확인할 수 없습니다.'
+        screen.mutationError = t('main:skillUnknown')
       }
     }
     for (const error of detail?.errors ?? []) screen.errors.push(JSON.stringify(error))
-    if (request.method === 'plugin/install' && detail?.appsNeedingAuth?.length) screen.errors.push('플러그인의 앱 인증이 필요합니다. Codex 공식 확장에서 연결을 완료해 주세요.')
+    if (request.method === 'plugin/install' && detail?.appsNeedingAuth?.length) screen.errors.push(t('main:pluginAuth'))
     return { screen, ...(request.method === 'plugin/read' ? { detail } : {}) }
   }
   private async closeKey(key: string) {

@@ -1,4 +1,5 @@
 // 칸 경계(끌기 손잡이): 끌어서 폭 바꾸기, 두 번 눌러 기본 폭, 초점이 있으면 ←→로 조절
+import { t } from '../../../shared/i18n'
 import { useState } from 'react'
 import { PANE_STEP } from '@shared/panes'
 import type { PaneWidths } from '@shared/ipc-types'
@@ -8,9 +9,9 @@ export function PaneHandle({ which, widths, move, reset, save }: {
   move: (which: 'sidebar' | 'chat', delta: number, from?: PaneWidths, commit?: boolean) => PaneWidths; reset: () => void; save: (w: PaneWidths) => void
 }) {
   const [dragging, setDragging] = useState(false)
-  const label = which === 'sidebar' ? '탐색기 폭 조절' : '대화창 폭 조절'
+  const label = which === 'sidebar' ? t('workspace:resizeExplorer') : t('workspace:resizeChat')
   const style = which === 'sidebar' ? { left: widths.sidebar } : { left: `calc(100% - ${widths.chat}px)` }
-  return <div role="separator" aria-orientation="vertical" aria-label={label} title={`${label} (끌기 · 두 번 눌러 기본 폭 · ←→)`} tabIndex={0}
+  return <div role="separator" aria-orientation="vertical" aria-label={label} title={t('workspace:resizeHint', { label })} tabIndex={0}
     aria-valuenow={which === 'sidebar' ? widths.sidebar : widths.chat}
     className={`pane-handle pane-${which} ${dragging ? 'dragging' : ''}`} style={style}
     onPointerDown={e => {

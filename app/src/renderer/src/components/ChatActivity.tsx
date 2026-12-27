@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '@shared/ipc-types'
 import { DISPATCH_LABEL, elapsedMs, formatElapsed, workerProgressLabel, type ProgressCard } from '../progress'
@@ -11,29 +12,29 @@ import { useWorkerClock } from './WorkerTabs'
 import { QuestionHistory } from './QuestionCard'
 
 const activityLabels: Record<string, string> = {
-  commandExecution: '명령 실행',
-  fileChange: '파일 변경',
-  mcpToolCall: 'MCP 도구 호출',
-  dynamicToolCall: '도구 호출',
-  collabAgentToolCall: '에이전트 도구 호출',
-  subAgentActivity: '서브에이전트 작업',
-  functionCallOutput: '도구 결과',
-  webSearch: '웹 검색',
-  imageView: '이미지 보기',
-  imageGeneration: '이미지 생성',
-  contextCompaction: '대화 맥락 압축'
+  get commandExecution() { return t('chat:toolCommand') },
+  get fileChange() { return t('chat:toolFileChange') },
+  get mcpToolCall() { return t('chat:toolMcp') },
+  get dynamicToolCall() { return t('chat:toolCall') },
+  get collabAgentToolCall() { return t('chat:toolAgent') },
+  get subAgentActivity() { return t('chat:toolSubagent') },
+  get functionCallOutput() { return t('chat:toolResult') },
+  get webSearch() { return t('chat:toolWebSearch') },
+  get imageView() { return t('chat:toolViewImage') },
+  get imageGeneration() { return t('chat:toolCreateImage') },
+  get contextCompaction() { return t('chat:toolCompact') }
 }
 
 const statusLabels: Record<string, string> = {
-  pending: '대기 중', queued: '대기 중', inProgress: '진행 중', completed: '완료',
-  failed: '실패', declined: '거절됨', interrupted: '중단됨', cancelled: '취소됨'
+  get pending() { return t('chat:waiting') }, get queued() { return t('chat:waiting') }, get inProgress() { return t('chat:inProgress') }, get completed() { return t('common:done') },
+  get failed() { return t('chat:failed') }, get declined() { return t('chat:declined') }, get interrupted() { return t('chat:interrupted') }, get cancelled() { return t('chat:cancelled') }
 }
 
 export function CompletedActivities({ messages }: { messages: Message[] }) {
   return <>
     {messages.map(message => message.provider === 'claude' || message.elapsedMs === undefined ? null : <LeadElapsed key={message.id} elapsedMs={message.elapsedMs} />)}
     <details className="chat-activity">
-      <summary>작업 내역 {messages.length}개</summary>
+      <summary>{t('chat:activityCount', { count: messages.length })}</summary>
       {messages.map(message => message.activity && <ChatActivity key={message.id} activity={message.activity} />)}
     </details>
   </>
@@ -72,13 +73,13 @@ export const ClaudeActivity = memo(function ClaudeActivity({ activity, running, 
     {label}
     {showOutput && input !== undefined && <pre className="plain">{command || toolContent(input)}</pre>}
     {activity.diffs?.length ? <ProgressDiffs diffs={activity.diffs} /> : null}
-    {showOutput && activity.output !== undefined && <pre className="plain" aria-label="도구 결과">{toolContent(activity.output)}</pre>}
+    {showOutput && activity.output !== undefined && <pre className="plain" aria-label={t('chat:toolResult')}>{toolContent(activity.output)}</pre>}
   </div>
   return <details className="chat-activity chat-claude-tool">
     <summary>{label}</summary>
     <div className="chat-bash-command">
       <pre>{command}</pre>
-      <CopyButton text={command} label="코드 복사" className="chat-code-copy" />
+      <CopyButton text={command} label={t('chat:copyCode')} className="chat-code-copy" />
     </div>
   </details>
 })
@@ -109,7 +110,7 @@ export function ChatActivity({ activity, showOutput }: { activity: NonNullable<M
   const isCommand = activity.type === 'commandExecution'
   const status = activity.status
   const label = activity.type === activity.name ? activityLabels[activity.type] ?? activity.name : activity.name
-  const name = isCommand && status === 'failed' && activity.exitCode !== undefined ? `${label} 실패 · 종료 코드 ${activity.exitCode}` : label
+  const name = isCommand && status === 'failed' && activity.exitCode !== undefined ? t('chat:commandFailed', { label, code: activity.exitCode }) : label
   useLayoutEffect(() => {
     if (isCommand && details.current) {
       details.current.open = status === 'inProgress' || status === 'failed' || status === 'declined'
@@ -122,26 +123,26 @@ export function ChatActivity({ activity, showOutput }: { activity: NonNullable<M
   if (showOutput && (activity.input !== undefined || activity.output !== undefined)) return <div className="chat-activity">
     <span>{name}</span>
     {activity.input !== undefined && <pre className="plain">{toolContent(activity.input)}</pre>}
-    {activity.output !== undefined && <pre className="plain" aria-label="도구 결과">{toolContent(activity.output)}</pre>}
+    {activity.output !== undefined && <pre className="plain" aria-label={t('chat:toolResult')}>{toolContent(activity.output)}</pre>}
     {!!activity.diffs?.length && <ProgressDiffs diffs={activity.diffs} />}
   </div>
   if (activity.diffs?.length) return <div className="chat-activity">
-    <span role={status === 'inProgress' ? 'status' : undefined}>{name}{status === 'inProgress' && ' · 진행 중'}</span>
+    <span role={status === 'inProgress' ? 'status' : undefined}>{name}{status === 'inProgress' && ` · ${t('chat:inProgress')}`}</span>
     <ProgressDiffs diffs={activity.diffs} />
   </div>
   if (!activity.server && !status && activity.durationMs === undefined) return <div className="chat-activity">{name}</div>
   return <details ref={details} className="chat-activity">
     <summary>{name}</summary>
     <dl>
-      {activity.server && <><dt>서버</dt><dd>{activity.server}</dd></>}
-      {status && <><dt>상태</dt><dd>{statusLabels[status] ?? status}</dd></>}
-      {activity.durationMs !== undefined && <><dt>소요 시간</dt><dd>{formatElapsed(activity.durationMs)}</dd></>}
+      {activity.server && <><dt>{t('chat:server')}</dt><dd>{activity.server}</dd></>}
+      {status && <><dt>{t('chat:status')}</dt><dd>{statusLabels[status] ?? status}</dd></>}
+      {activity.durationMs !== undefined && <><dt>{t('chat:duration')}</dt><dd>{formatElapsed(activity.durationMs)}</dd></>}
     </dl>
   </details>
 }
 
 export function LeadElapsed({ elapsedMs }: { elapsedMs: number }) {
-  return <div className="chat-lead-elapsed">{formatElapsed(elapsedMs)} 동안 작업함</div>
+  return <div className="chat-lead-elapsed">{t('chat:workedFor', { duration: formatElapsed(elapsedMs) })}</div>
 }
 
 /** '팀에 맡김' 카드: 진행 중(움직이는 점·맡은 AI·걸린 시간), 끝남(완료·걸린 시간, 펼치면 결과), 확인 필요, 실패 */
@@ -154,10 +155,10 @@ export function SubagentCard({ task, onView }: { task: SubagentTask; onView: () 
     <span role={running ? 'status' : undefined}>
       {running && <span className="dots" aria-hidden="true"><i /><i /><i /></span>}
       <span className="dispatch-title provider-mark" data-provider={task.provider}>{task.title}</span>
-      <span className="muted"> · 서브에이전트</span>
-      <span className="dispatch-status"> · {running ? '진행 중' : DISPATCH_LABEL[status]}{running || task.endedAt !== undefined ? ` · ${formatElapsed(elapsedMs(task, now))}` : ''}</span>
+      <span className="muted">{` · ${t('chat:subagent')}`}</span>
+      <span className="dispatch-status"> · {running ? t('chat:inProgress') : DISPATCH_LABEL[status]}{running || task.endedAt !== undefined ? ` · ${formatElapsed(elapsedMs(task, now))}` : ''}</span>
     </span>
-    <button type="button" className="ghost small worker-view-button" onClick={onView}>대화 보기</button>
+    <button type="button" className="ghost small worker-view-button" onClick={onView}>{t('chat:viewConversation')}</button>
   </div>
 }
 
@@ -177,7 +178,7 @@ export function DispatchCard({ title, card, result, taskId, provider, onView }: 
     {card && <span className="muted"> · {card.who}</span>}
     <span className="dispatch-status"> · {running ? workerProgressLabel(card?.workActivity) : DISPATCH_LABEL[status]}{card ? ` · ${formatElapsed(elapsedMs(card, now))}` : ''}</span>
   </>
-  const viewButton = onView && <button type="button" className="ghost small worker-view-button" onClick={onView}>대화 보기</button>
+  const viewButton = onView && <button type="button" className="ghost small worker-view-button" onClick={onView}>{t('chat:viewConversation')}</button>
   const diffs = <ProgressDiffs card={card} />
   if (!result?.text.trim()) return onView
     ? <div className={`dispatch-card status-${status}`} data-task-dispatch={taskId}><span role={running ? 'status' : undefined}>{head}</span>{viewButton}{diffs}</div>

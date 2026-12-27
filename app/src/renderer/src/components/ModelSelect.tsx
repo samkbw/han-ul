@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // 계정이 쓸 수 있는 모델만 보여 주는 선택 칸: CLI가 준 목록 그대로(기본 묶음 + "더 보기")
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ModelInfo, Provider } from '@shared/ipc-types'
@@ -5,7 +6,7 @@ import type { ModelInfo, Provider } from '@shared/ipc-types'
 import { useProviderStatuses } from '../useProviderStatus'
 import { modelOptions } from '../uiLogic'
 
-export const modelLabel = (model: string): string => model === 'default' ? '기본 모델' : model
+export const modelLabel = (model: string): string => model === 'default' ? t('chat:defaultModel') : model
 
 export function ModelSelect({ provider, value, onChange, disabled }: {
   provider: Provider; value: string; onChange: (model: string) => void; disabled?: boolean
@@ -27,20 +28,20 @@ export function ModelSelect({ provider, value, onChange, disabled }: {
     popup.scrollTop += firstVisibleRow.getBoundingClientRect().top
       - popup.getBoundingClientRect().top - popup.clientTop
   }, [expanded])
-  const selection = checking ? '확인 중…' : current?.displayName ?? modelLabel(value)
+  const selection = checking ? t('ai:checking') : current?.displayName ?? modelLabel(value)
   const option = (model: ModelInfo) => <button key={model.value} type="button" title={model.description}
     aria-current={model === current ? 'true' : undefined} popoverTarget={menu} popoverTargetAction="hide"
     disabled={disabled || checking} onClick={() => { if (model !== current) onChange(model.value) }}>{model.displayName}</button>
 
   return <span className="model-select">
-    <span className="select-label">모델: <button type="button" className="model-trigger" aria-label={`모델: ${selection}`}
+    <span className="select-label">{t('chat:modelPrefix')} <button type="button" className="model-trigger" aria-label={t('chat:modelSelection', { model: selection })}
       title={current?.description} disabled={disabled || checking || shown.length === 0}
       value={current?.value ?? value} popoverTarget={menu}>{selection}</button></span>
-    <span id={menu} ref={menuRef} popover="auto" className="model-menu" role="group" aria-label="모델 목록"
+    <span id={menu} ref={menuRef} popover="auto" className="model-menu" role="group" aria-label={t('chat:modelList')}
       onToggle={event => { if (!event.currentTarget.matches(':popover-open')) setExpanded(false) }}>
       {shown.map(option)}
       {folded.length > 0 && <button ref={moreRef} type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        더 보기 <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+        {t('chat:showMore')} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
       </button>}
       {expanded && folded.map(option)}
     </span>

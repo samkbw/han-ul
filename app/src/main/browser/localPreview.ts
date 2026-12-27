@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
@@ -71,7 +72,7 @@ export class LocalPreviews {
   }
 
   openHtml(host: WebContents, source: string): string {
-    if (host.isDestroyed()) throw new Error('창이 닫혔습니다.')
+    if (host.isDestroyed()) throw new Error(t('main:windowClosed'))
     const url = `${HTML_PREVIEW_SCHEME}://${randomUUID()}/`
     this.html.set(url, { host, source, navigating: false })
     this.track(host)
@@ -81,8 +82,8 @@ export class LocalPreviews {
   async open(host: WebContents, root: string, input: string, allowOutside = false): Promise<string> {
     root = realAbsolute(root)
     const file = resolveFile(root, input)
-    if ((file.outside && !allowOutside) || !(await stat(file.absolutePath)).isFile()) throw new Error('미리 볼 파일을 확인해 주세요.')
-    if (host.isDestroyed()) throw new Error('창이 닫혔습니다.')
+    if ((file.outside && !allowOutside) || !(await stat(file.absolutePath)).isFile()) throw new Error(t('main:checkPreviewFile'))
+    if (host.isDestroyed()) throw new Error(t('main:windowClosed'))
     const id = randomUUID()
     const relative = file.outside ? path.basename(file.absolutePath) : file.relPath
     const dependency = process.platform === 'win32' ? relative.toLowerCase() : relative

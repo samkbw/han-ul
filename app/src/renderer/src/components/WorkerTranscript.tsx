@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react'
 import type { Message, WorkerHistory, WorkerViewTask } from '@shared/ipc-types'
 import { noticeLine } from '@shared/ipc-types'
@@ -38,7 +39,7 @@ function WorkTranscriptPanel({ title, meta, action, details, children }: {
       {details}
     </header>
     {children}
-    <footer className="worker-readonly muted">읽기 전용 · 추가 지시는 리드 탭에서</footer>
+    <footer className="worker-readonly muted">{t('chat:readOnly')}</footer>
   </aside>
 }
 
@@ -51,13 +52,13 @@ export function SubagentWorkTranscript({ conversationId, task, onFile, onBack, T
 }) {
   const { messages, error } = useSubagentHistory(conversationId, task)
   const [actionError, setActionError] = useState('')
-  return <WorkTranscriptPanel title={task.title} meta={`서브에이전트 · ${workerStatus(task)}`}
-    action={<button type="button" className="ghost small" onClick={onBack}>{task.workerTaskId ? '팀원 대화로 돌아가기' : '리드 대화로 돌아가기'}</button>}>
+  return <WorkTranscriptPanel title={task.title} meta={`${t('chat:subagent')} · ${workerStatus(task)}`}
+    action={<button type="button" className="ghost small" onClick={onBack}>{task.workerTaskId ? t('chat:backToTeammate') : t('chat:backToLead')}</button>}>
     <TranscriptBody conversationId={conversationId} task={task} messages={messages} onFile={onFile} onError={setActionError}
       contentVersion={error || actionError} showToolOutput>
       {actionError && <p className="error-text" role="alert">{actionError}</p>}
       {error ? <p className="error-text" role="alert">{error}</p> : !messages?.length &&
-        <p className="muted" role="status">{!messages ? '작업 내역 읽는 중…' : task.status === 'running' ? '작업 내역을 기다리는 중…' : '작업 내역이 없습니다.'}</p>}
+        <p className="muted" role="status">{!messages ? t('chat:loadingActivity') : task.status === 'running' ? t('chat:awaitingActivity') : t('chat:noActivity')}</p>}
     </TranscriptBody>
   </WorkTranscriptPanel>
 }
@@ -131,13 +132,13 @@ export function WorkerTranscript({ conversationId, task, leadResult, onShowDispa
   const resultText = result?.text || (task.status === 'done' ? history?.messages?.findLast(message => message.role === 'lead' && !message.activity)?.text : undefined) || status
   const isQuestion = task.status === 'question' || leadResult?.kind === 'task_question'
   return <WorkTranscriptPanel title={task.title} meta={[workerName(task), task.model, notice || status, workerElapsed(task, now)].filter(Boolean).join(' · ')}
-    action={<button type="button" className="ghost small" onClick={onShowDispatch}>리드 대화에서 카드 보기</button>}
+    action={<button type="button" className="ghost small" onClick={onShowDispatch}>{t('chat:showCard')}</button>}
     details={<>{!!history?.files.length && <details className="worker-files">
-        <summary>맡긴 파일 {history.files.length}개</summary>
+        <summary>{t('chat:assignedFiles', { count: history.files.length })}</summary>
         <ul>{history.files.map(file => <li key={file}>{file}</li>)}</ul>
     </details>}
     {!!subagents.length && <details className="worker-files">
-      <summary>작업 내역</summary>
+      <summary>{t('chat:activity')}</summary>
       <ul>{[...new Map(subagents.map(agent => [agent.agentThreadId, agent])).values()].map(agent => <li key={agent.id}>
         <button type="button" className="ghost small" onClick={() => onViewSubagent(agent.id)}>{agent.title} · {workerStatus(agent)}</button>
       </li>)}</ul>
@@ -145,13 +146,13 @@ export function WorkerTranscript({ conversationId, task, leadResult, onShowDispa
     <TranscriptBody conversationId={conversationId} task={task} messages={history?.messages} onFile={onFile} onError={setError}
       instructionId={history?.messages?.find(message => message.role === 'user')?.id}
       contentVersion={contentVersion} subagents={subagents} onViewSubagent={onViewSubagent}>
-      {!history && !error && <div className="skeleton-lines chat-skeleton" aria-label="기록 읽는 중…"><span /><span /><span /></div>}
-      {(history?.messages === null || !history && error) && <p className="muted">기록을 찾을 수 없습니다.</p>}
+      {!history && !error && <div className="skeleton-lines chat-skeleton" aria-label={t('chat:loadingHistory')}><span /><span /><span /></div>}
+      {(history?.messages === null || !history && error) && <p className="muted">{t('chat:noHistory')}</p>}
       {error && <p role="alert" className="error-text">{error}</p>}
       {actionError && <p role="alert" className="error-text">{actionError}</p>}
-      {task.waitingPermission && <div className="dispatch-card" role="status">허용 기다리는 중</div>}
+      {task.waitingPermission && <div className="dispatch-card" role="status">{t('chat:awaitingApproval')}</div>}
       {task.status !== 'running' && <article className={`dispatch-card status-${task.status}`}>
-        <strong>{isQuestion ? '팀원 질문' : '작업 결과'}</strong>
+        <strong>{isQuestion ? t('chat:teammateQuestion') : t('chat:taskResult')}</strong>
         <MarkdownReply text={resultText} onFile={onFile} onError={onReplyError} />
         {!!result?.files?.length && <ResultFiles conversationId={conversationId} files={result.files} onError={setError} onOpen={onFile} />}
       </article>}

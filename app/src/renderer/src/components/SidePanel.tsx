@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import type { GitBranch, IpcChannels } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -33,7 +34,7 @@ export function SidePanel({ view, open, onToggle, onView, workerRunning, explore
   const count = badge?.project === projectKey ? badge.count ?? fallbackCount : fallbackCount
   const [pendingNotices, setPendingNotices] = useState(0)
   const toolPanel = view === 'schedule' || view === 'favorites' ? view : null
-  return <aside id="advanced-side-panel" className="advanced-side-panel" aria-label="왼쪽 칸" hidden={!open}>
+  return <aside id="advanced-side-panel" className="advanced-side-panel" aria-label={t('workspace:sidebar')} hidden={!open}>
     <div className="sidebar-head">
       <SidebarTabs active={view} onSelect={onView} workerRunning={workerRunning} changes={count} pendingNotices={pendingNotices} />
       <SidebarToggle open onToggle={onToggle} />
@@ -55,8 +56,8 @@ export function SidePanel({ view, open, onToggle, onView, workerRunning, explore
         {view === 'explorer' && explorerFallback}
         {view === 'search' && (explorer
           ? <FileSearch key={`${explorer.projectId}:${explorer.path}`} projectId={explorer.projectId} onOpen={explorer.onOpenFile} />
-          : <p className="advanced-side-note">검색할 프로젝트 폴더를 열어 주세요.</p>)}
-        {view === 'conversations' && (conversations ?? <p className="advanced-side-note">열 수 있는 대화 목록이 없습니다.</p>)}
+          : <p className="advanced-side-note">{t('workspace:searchNeedsFolder')}</p>)}
+        {view === 'conversations' && (conversations ?? <p className="advanced-side-note">{t('workspace:noChatList')}</p>)}
       </div>}
     </div>
     {children}
@@ -82,15 +83,15 @@ function FileSearch({ projectId, onOpen }: { projectId: string; onOpen: (rel: st
 
   const current = result?.query === needle ? result : undefined
   return <div className="advanced-side-search">
-    <input type="search" aria-label="파일 이름 검색" placeholder="파일 이름 검색" value={query} onChange={event => {
+    <input type="search" aria-label={t('workspace:searchFileNames')} placeholder={t('workspace:searchFileNames')} value={query} onChange={event => {
       const value = event.target.value
       if (value.trim() !== needle) setResult(undefined)
       setQuery(value)
     }} />
     {needle && (current?.error ? <p className="advanced-side-note error" role="alert">{current.error}</p>
-      : !current ? <p className="advanced-side-note" role="status">검색 중…</p>
+      : !current ? <p className="advanced-side-note" role="status">{t('workspace:searching')}</p>
         : current.files.length ? current.files.map(file => <button type="button" key={file.path} title={file.path}
           onClick={() => onOpen(file.path, false)}><span>{file.name}</span><span>{file.path}</span></button>)
-          : <p className="advanced-side-note" role="status">일치하는 파일이 없습니다.</p>)}
+          : <p className="advanced-side-note" role="status">{t('workspace:noMatchingFiles')}</p>)}
   </div>
 }

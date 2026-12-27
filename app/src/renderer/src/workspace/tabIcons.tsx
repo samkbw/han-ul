@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import type { FollowKind } from '../follow/activityKinds'
 
 export const closeIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
@@ -25,4 +26,4 @@ export function FollowIcon({ enabled }: { enabled: boolean }) {
   </svg>
 }
 
-export const followStatusTitle = (enabled: boolean) => enabled ? '따라보기 켜짐' : '따라보기 꺼짐'
+export const followStatusTitle = (enabled: boolean) => enabled ? t('workspace:followOn') : t('workspace:followOff')

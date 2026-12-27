@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createElement, type ReactNode } from 'react'
 import { fileModelId, type Tab, type TabKind } from './types'
 import { BrowserTab } from './BrowserTab'
@@ -11,7 +12,7 @@ export type TabKindDef = { kind: TabKind; label: string; render(tab: Tab, ctx: T
 const registry = new Map<TabKind, TabKindDef>()
 export function registerTabKind(def: TabKindDef): void { registry.set(def.kind, def) }
 export function getTabKind(kind: TabKind): TabKindDef | undefined { return registry.get(kind) }
-registerTabKind({ kind: 'file', label: '편집기', render: (tab, ctx) =>
+registerTabKind({ kind: 'file', get label() { return t('workspace:editor') }, render: (tab, ctx) =>
   createElement(EditorArea, { t: ctx.files, tabId: fileModelId(tab), viewId: tab.id, hideTabs: true, focusActive: ctx.focused,
     onViewState: ctx.onViewState, onViewChanged: ctx.onViewChanged, onUserEdit: ctx.onUserEdit }) })
 
@@ -23,7 +24,7 @@ registerTabKind({ kind: 'preview', label: 'Preview', render: (tab, ctx) => {
   return createElement(FilePreview, { key: `${ctx.projectId}:${tab.key}`, tab, projectId: ctx.projectId, onFile: ctx.openFile })
 } })
 
-registerTabKind({ kind: 'browser', label: '브라우저', render: (tab, ctx) => createElement(BrowserTab, {
+registerTabKind({ kind: 'browser', get label() { return t('workspace:browser') }, render: (tab, ctx) => createElement(BrowserTab, {
   key: tab.id, tab,
   onUpdate: (url?: string, title?: string) => ctx.updateBrowser(tab.id, url, title)
 }) })
@@ -32,7 +33,7 @@ registerTabKind({ kind: 'diff', label: 'Diff', render: (tab, ctx) => createEleme
   key: tab.id, tab, projectId: ctx.projectId, previewPath: ctx.diffPreviewPath, onPreview: ctx.previewDiff, onOpenFile: ctx.openFile
 }) })
 
-registerTabKind({ kind: 'activity', label: 'AI 작업', render: (tab, ctx) => {
+registerTabKind({ kind: 'activity', get label() { return t('workspace:aiTask') }, render: (tab, ctx) => {
   const item = tab.state as { view?: 'preview' | 'browser'; image?: string; sourceUrl?: string } | undefined
   if (item?.view === 'browser') {
     if (item.image) return createElement('img', { src: item.image, alt: tab.title, className: 'activity-browser-frame' })

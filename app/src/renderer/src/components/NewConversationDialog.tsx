@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 // 새 대화: 리드 AI·모델 고르기 (미니·일반 모드 공통)
 import { useEffect, useRef, useState } from 'react'
 import type { Conversation, Provider } from '@shared/ipc-types'
@@ -38,19 +39,19 @@ export function NewConversationDialog({ projectId, onCreated, onClose, onError }
   const create = async () => {
     if (creating) return
     setCreating(true)
-    try { onCreated(await api.invoke('conversations.create', projectId, '새 대화', provider, 'default', draftId.current)); onClose() }
-    catch (e) { onError(`대화를 만들지 못했습니다: ${errText(e)}`) }
+    try { onCreated(await api.invoke('conversations.create', projectId, t('ai:newChat'), provider, 'default', draftId.current)); onClose() }
+    catch (e) { onError(t('chat:createFailed', { error: errText(e) })) }
     finally { setCreating(false) }
   }
   return <div className="modal-backdrop" {...dismiss.backdrop}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="new-conversation-title">
-    <h3 id="new-conversation-title">리드 AI 선택</h3>
+    <h3 id="new-conversation-title">{t('chat:chooseLeadAI')}</h3>
     {!statuses && <div className="skeleton-lines"><span /><span /></div>}
     {statuses?.map(status => <label className="choice provider-choice" key={status.provider}>
       <input type="radio" name="provider" autoFocus={provider === status.provider} checked={provider === status.provider} onChange={() => { setProvider(status.provider); setModel('default') }} />
-      <span><strong>{status.provider === 'claude' ? 'Claude' : 'Codex'}</strong> <span className="muted">{status.checking ? '확인 중…' : !status.installed ? '설치되어 있지 않습니다.' : status.login !== 'ok' ? '로그인되어 있지 않습니다. 설정 › 계정에서 로그인해 주세요.' : '로그인됨'}</span></span>
+      <span><strong>{status.provider === 'claude' ? 'Claude' : 'Codex'}</strong> <span className="muted">{status.checking ? t('ai:checking') : !status.installed ? t('chat:notInstalled') : status.login !== 'ok' ? t('chat:notSignedIn') : t('chat:signedIn')}</span></span>
     </label>)}
-    {ready && <label className="field"><span>모델</span><ModelSelect provider={provider} value={model} onChange={changeModel} disabled={!settingsReady} /></label>}
-    <div className="dialog-actions"><button onClick={onClose}>취소</button>
-      <button className="primary" disabled={creating || !ready} onClick={() => void create()}>대화 만들기</button></div>
+    {ready && <label className="field"><span>{t('chat:model')}</span><ModelSelect provider={provider} value={model} onChange={changeModel} disabled={!settingsReady} /></label>}
+    <div className="dialog-actions"><button onClick={onClose}>{t('common:cancel')}</button>
+      <button className="primary" disabled={creating || !ready} onClick={() => void create()}>{t('chat:createConversation')}</button></div>
   </div></div>
 }

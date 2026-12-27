@@ -19,7 +19,9 @@ test('only a requested restart opens the update installer page and relaunches Ha
   assert.match(install, /HideWindow\s+!insertmacro hanulInstallLog a "installer progress hidden"\s+!insertmacro hanulInstallLog a "installation complete, restarting app"\s+\$\{StdUtils\.ExecShellAsUser\}[^\r\n]*"--updated"\s+\$\{Else\}/)
   const progress = /Function HanulShowUpdateProgress\s+([\s\S]*?)FunctionEnd/.exec(source)![1]
   assert.match(page, /\$\{If\} \$\{isUpdated\}\s+Call HanulShowUpdateProgress/)
-  assert.match(progress, /MUI_HEADER_TEXT "한울 업데이트" "새 버전을 설치하고 있습니다\. 잠시 기다려 주세요\."[\s\S]*?installer progress shown/)
+  assert.match(progress, /MUI_HEADER_TEXT "\$\(hanulUpdateTitle\)" "\$\(hanulUpdateProgress\)"[\s\S]*?installer progress shown/)
+  assert.match(source, /LangString hanulUpdateTitle \$\{LANG_KOREAN\} "한울 업데이트"/)
+  assert.match(source, /LangString hanulUpdateProgress \$\{LANG_KOREAN\} "새 버전을 설치하고 있습니다\. 잠시 기다려 주세요\."/)
   assert.match(source, /\$\{If\} \$\{Silent\}\s+\$\{AndIf\} \$\{isUpdated\}\s+SetErrorLevel 1\s+Quit/)
   assert.equal(source.match(/Function HanulInstallPreflight\s/g)?.length, 1)
   assert.ok(!source.includes('HanulInstallPreflightBeforePage'))

@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { comparisonLabel } from '../follow/comparisonLabel'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { monaco } from '../monaco-setup'
 import { gitDiffLabel, type GitDiffRequest, type GitDiffResult } from '@shared/ipc-types'
@@ -18,9 +20,9 @@ type ComparisonProps = DiffPreview & { projectId: string }
 export function DiffTab({ tab, ...props }: ComparisonProps & { tab: Tab }) {
   if (tab.key === FOLLOW_DIFF_KEY) return <FollowComparison {...props} />
   const state = tab.state as GitDiffRequest | FileDiffList | PinnedFollowDiff | undefined
-  if (state && 'type' in state && state.type === 'follow-file') return <section className="editor-area git-diff" aria-label="파일 변경 내용">
+  if (state && 'type' in state && state.type === 'follow-file') return <section className="editor-area git-diff" aria-label={t('workspace:fileDiff')}>
     <div className="follow-diff-head">
-      <p className="git-diff-path" title={state.path}>{state.path} · {state.label}</p>
+      <p className="git-diff-path" title={state.path}>{state.path} · {comparisonLabel(state.label)}</p>
       <OpenFileButton path={state.path} onOpenFile={props.onOpenFile} />
       <DiffPreviewButton path={state.path} {...props} />
     </div>
@@ -45,17 +47,17 @@ function DiffPreviewButton({ projectId, path, previewPath, onPreview }: Comparis
 
 // Diff 탭에서 같은 파일을 편집기 탭으로 연다(VS Code의 '파일 열기'와 같은 역할)
 function OpenFileButton({ path, onOpenFile }: { path: string; onOpenFile: (path: string) => void }) {
-  return <button type="button" className="small" title={`${path} 편집기에서 열기`} onClick={() => {
+  return <button type="button" className="small" title={t('workspace:openPathInEditor', { path })} onClick={() => {
     console.info('[Diff] 파일 열기', path)
     onOpenFile(path)
-  }}>파일 열기</button>
+  }}>{t('main:openFile')}</button>
 }
 
 function FollowComparison({ projectId }: ComparisonProps) {
   const diff = useFollowDiff(projectId)
-  return <section className="editor-area git-diff follow-inline-diff" aria-label="AI 작업 변경 내용">
+  return <section className="editor-area git-diff follow-inline-diff" aria-label={t('workspace:aiTaskDiff')}>
     {diff ? <ComparisonEditor path={diff.path} result={diff} follow={diff} />
-      : <p className="empty" role="status">파일이 바뀌면 여기에서 바뀐 내용을 비교합니다</p>}
+      : <p className="empty" role="status">{t('workspace:diffEmpty')}</p>}
   </section>
 }
 
@@ -70,7 +72,7 @@ function WorkingFile({ projectId, path, ...preview }: ComparisonProps & { path: 
   }, [projectId, path])
   if (!request) return <div className="follow-diff-status">
     <p className="git-diff-path">{path}</p>
-    <p className="empty" role={error ? 'alert' : 'status'}>{error || (request === null ? '프로젝트 안에 비교할 Git 저장소를 찾을 수 없습니다.' : '변경 내용 읽는 중…')}</p>
+    <p className="empty" role={error ? 'alert' : 'status'}>{error || (request === null ? t('workspace:noDiffRepository') : t('workspace:loadingDiff'))}</p>
   </div>
   return <GitComparison projectId={projectId} request={request} working {...preview} />
 }
@@ -112,17 +114,17 @@ function GitComparison({ projectId, request, working = false, onOpenFile, ...pre
     }
   }, [projectId, request?.repo, request?.path, request?.staged, request?.indexOnly])
 
-  if (!request || typeof request.path !== 'string') return <p className="empty">변경 내용을 열 수 없습니다.</p>
+  if (!request || typeof request.path !== 'string') return <p className="empty">{t('workspace:diffFailed')}</p>
   const path = request.repo === '.' ? request.path : `${request.repo}/${request.path}`
-  return <section className="editor-area git-diff" aria-label="Git 변경 내용">
+  return <section className="editor-area git-diff" aria-label={t('workspace:gitDiff')}>
     <div className="follow-diff-head">
       <p className="git-diff-path">{path} · {gitDiffLabel(request)}</p>
       <OpenFileButton path={path} onOpenFile={onOpenFile} />
       <DiffPreviewButton key={`${projectId}:${path}`} projectId={projectId} path={path} onOpenFile={onOpenFile} {...preview} />
     </div>
     {error ? <pre role="alert" className="git-panel-error">{error}</pre>
-      : !result ? <p className="empty" role="status">변경 내용 읽는 중…</p>
-      : working && result.original === result.modified ? <p className="empty">현재 Git 작업 트리에 표시할 변경이 없습니다.</p>
+      : !result ? <p className="empty" role="status">{t('workspace:loadingDiff')}</p>
+      : working && result.original === result.modified ? <p className="empty">{t('workspace:noWorktreeChanges')}</p>
       : <ComparisonEditor key={path} path={path} result={result} />}
   </section>
 }

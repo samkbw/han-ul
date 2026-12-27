@@ -16,12 +16,12 @@ export class PageMessages {
     }
     guest.on('did-navigate', (_e, _url, status) => {
       this.byGuest.delete(id)
-      if (status >= 400) add('error', `페이지 응답 HTTP ${status}`)
+      if (status >= 400) add('error', `Page returned HTTP ${status}`)
     })
     guest.on('console-message', ({ level, message, sourceId, lineNumber }) => {
       if (level === 'warning' || level === 'error') add(level, `${message}${sourceId ? ` (${sourceId.slice(0, 200)}:${lineNumber})` : ''}`)
     })
-    guest.on('did-fail-load', (_e, code, description) => { if (code !== -3) add('error', `불러오기 실패 ${description}`) })
+    guest.on('did-fail-load', (_e, code, description) => { if (code !== -3) add('error', `Failed to load: ${description}`) })
     guest.once('destroyed', () => this.byGuest.delete(id))
   }
 }

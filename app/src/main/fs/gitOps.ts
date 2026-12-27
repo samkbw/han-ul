@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { execFile } from 'node:child_process'
 import { realFsp } from './realFs'
 const { lstat, readdir, readFile, readlink, realpath } = realFsp
@@ -57,7 +58,7 @@ function fileInfo(file: string) {
 function safePath(root: string, rel: string): string {
   if (typeof rel !== 'string' || !rel || rel.includes('\0') || rel.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git') ||
       (process.platform === 'win32' && /[:\\]/.test(rel)) || path.isAbsolute(rel)) {
-    throw new Error('올바른 Git 상대 경로가 아닙니다.')
+    throw new Error(t('main:gitPath'))
   }
   resolveInside(root, rel)
   return path.join(root, rel)
@@ -79,7 +80,7 @@ async function isRepo(dir: string): Promise<boolean> {
 async function repoRoot(project: string, rel: string): Promise<string> {
   const root = await realpath(project)
   const repo = rel === '.' ? root : await realpath(safePath(root, rel))
-  if (!isInside(root, repo) || !(await isRepo(repo))) throw new Error('프로젝트 안에서 Git 저장소를 찾을 수 없습니다.')
+  if (!isInside(root, repo) || !(await isRepo(repo))) throw new Error(t('main:repoMissing'))
   return repo
 }
 
@@ -207,7 +208,7 @@ function operationPaths(repo: string, files: string[], marks: Map<string, string
   for (const file of files) {
     safePath(repo, file)
     const mark = marks.get(file)
-    if (!mark) throw new Error('Git 상태가 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.')
+    if (!mark) throw new Error(t('main:gitChanged'))
     paths.add(file)
     const source = sources.get(file)
     if (mark[column] === 'R' && source) {
@@ -222,7 +223,7 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
   return logOp('git', `${operation?.action} ${project} ${rel}`, async () => {
     const repo = await repoRoot(project, rel)
     const lock = process.platform === 'win32' ? repo.toLowerCase() : repo
-    if (activeRepos.has(lock)) throw new Error('이 저장소에서 Git 작업이 이미 진행 중입니다.')
+    if (activeRepos.has(lock)) throw new Error(t('main:gitBusy'))
     activeRepos.add(lock)
     try {
       if (operation.action === 'sync') {
@@ -236,10 +237,10 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
       const sources = new Map(status.renames)
       if (operation.action === 'commit') {
         const message = typeof operation.message === 'string' ? operation.message.trim() : ''
-        if (!message) throw new Error('커밋 메시지를 입력해 주세요.')
+        if (!message) throw new Error(t('main:commitMessage'))
         if (!staged.size) {
           const files = [...worktree.keys()]
-          if (!files.length) throw new Error('커밋할 변경 사항이 없습니다.')
+          if (!files.length) throw new Error(t('main:nothingToCommit'))
           const pathspecs = operationPaths(repo, files, worktree, sources, 1)
           if (!(await options.confirm('commit', files))) return false
           await verifyStatus(repo, status)
@@ -251,7 +252,7 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
       }
       const { action, paths } = operation
       if (!['stage', 'unstage', 'revert'].includes(action) || !Array.isArray(paths) || !paths.length) {
-        throw new Error('Git 작업과 파일을 확인해 주세요.')
+        throw new Error(t('main:invalidGitAction'))
       }
       const files = [...new Set(paths)]
       const pathspecs = action === 'unstage'
@@ -269,7 +270,7 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
         for (const file of files) if (worktree.get(file) === '??') {
           const target = safePath(repo, file)
           const info = await fileInfo(target)
-          if (!info?.isFile() && !info?.isSymbolicLink()) throw new Error('되돌릴 파일의 상태가 바뀌었습니다.')
+          if (!info?.isFile() && !info?.isSymbolicLink()) throw new Error(t('main:revertChanged'))
           await options.trash(target)
         }
       }
@@ -282,12 +283,12 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
 
 async function verifyStatus(repo: string, before: GitStatusResult): Promise<void> {
   if (JSON.stringify(await readStatus(repo)) !== JSON.stringify(before)) {
-    throw new Error('Git 상태가 바뀌었습니다. 새로 고친 뒤 다시 시도해 주세요.')
+    throw new Error(t('main:gitChanged'))
   }
 }
 
 function textContent(content: string): string {
-  if (content.includes('\0')) throw new Error('바이너리 파일은 변경 내용을 표시할 수 없습니다.')
+  if (content.includes('\0')) throw new Error(t('main:binaryDiff'))
   return content
 }
 
@@ -318,7 +319,7 @@ export function gitFileDiff(project: string, request: GitDiffRequest & { indexOn
       return { original: textContent(original), modified: textContent(modified) }
     }
     const info = await fileInfo(file)
-    if (info && ((!info.isFile() && !info.isSymbolicLink()) || info.size > maxBuffer)) throw new Error('이 파일은 변경 내용을 표시할 수 없습니다.')
+    if (info && ((!info.isFile() && !info.isSymbolicLink()) || info.size > maxBuffer)) throw new Error(t('main:diffUnavailable'))
     const modified = info?.isSymbolicLink() ? await readlink(file) : info ? await readFile(file, 'utf8') : ''
     return { original: textContent(original), modified: textContent(modified) }
   })

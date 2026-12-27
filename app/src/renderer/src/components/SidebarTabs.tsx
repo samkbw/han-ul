@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import type { ReactNode } from 'react'
 import { SidebarIcon, sidebarTabs as tabs } from './SidebarIcon'
 import { useKeyHint } from '../shortcuts'
@@ -23,7 +24,7 @@ function Icon({ children }: { children: ReactNode }) {
 }
 
 export function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  const label = open ? '사이드바 접기' : '사이드바 열기'
+  const label = open ? t('workspace:collapseSidebar') : t('workspace:openSidebar')
   const hint = useKeyHint('sidebar')
   return <button type="button" className="sidebar-toggle" aria-controls="advanced-side-panel" aria-expanded={open}
     aria-label={label} title={label + hint} onClick={onToggle}>
@@ -35,13 +36,13 @@ export function SidebarTabs({ active, onSelect, workerRunning, changes, pendingN
   active: SidebarView; onSelect: (view: SidebarView) => void; workerRunning?: boolean; changes: number; pendingNotices?: number
 }) {
   const keys: Partial<Record<SidebarView, string>> = { explorer: useKeyHint('explorer'), search: useKeyHint('search'), git: useKeyHint('git') }
-  return <div className="sidebar-tabs" role="tablist" aria-label="왼쪽 칸 도구">
+  return <div className="sidebar-tabs" role="tablist" aria-label={t('workspace:sidebarTools')}>
     {views.map((view, index) => {
       const { label } = tabs[view]
       const running = view === 'conversations' && workerRunning
       const count = view === 'git' ? changes : view === 'schedule' ? pendingNotices : 0
-      const hint = running ? '대화 · 진행 중인 팀원 있음' : !count ? label
-        : view === 'schedule' ? `일정 · 처리할 알림 ${count}건` : `Git · 변경 ${count}개`
+      const hint = running ? t('workspace:chatTeamRunning') : !count ? label
+        : view === 'schedule' ? t('workspace:schedulePending', { total: count }) : t('workspace:gitChangeCount', { total: count })
       return <button key={view} type="button" role="tab" id={`sidebar-tab-${view}`} aria-label={label} title={hint + (keys[view] ?? '')}
         aria-description={hint === label ? undefined : hint} aria-selected={active === view} tabIndex={active === view ? 0 : -1}
         aria-controls="sidebar-view" onClick={() => onSelect(view)}

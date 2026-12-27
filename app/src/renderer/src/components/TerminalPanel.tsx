@@ -1,4 +1,5 @@
 // 터미널 패널(일반 모드): 프로젝트 폴더의 셸을 여러 개(탭) 연다. 머리줄 메뉴로 아래쪽·오른쪽·편집기 탭으로 옮긴다.
+import { t as translate } from '../../../shared/i18n'
 import { useKeyHint } from '../shortcuts'
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectTaskTerminal, TerminalPosition } from '@shared/ipc-types'
@@ -8,13 +9,15 @@ import { useMenuDismiss } from '../useMenuDismiss'
 import { XtermView } from './XtermView'
 
 type Tab = { id: string; title: string; task?: true; exit?: number; stopped?: true; stopping?: boolean }
-const POSITION_LABEL: Record<TerminalPosition, string> = { bottom: '아래쪽', right: '오른쪽', tab: '편집기 탭' }
+const POSITION_LABEL: Record<TerminalPosition, string> = {
+  get bottom() { return translate('workspace:positionBottom') }, get right() { return translate('workspace:positionRight') }, get tab() { return translate('workspace:positionTab') }
+}
 
 function tabStatus(tab: Tab): string {
-  if (!tab.task) return tab.exit === undefined ? '' : ' (끝남)'
-  if (tab.stopped) return ' (중지됨)'
-  if (tab.exit === undefined) return ' (실행 중)'
-  return tab.exit === 0 ? ' (성공)' : ' (실패)'
+  if (!tab.task) return tab.exit === undefined ? '' : translate('workspace:terminalEnded')
+  if (tab.stopped) return translate('workspace:terminalStopped')
+  if (tab.exit === undefined) return translate('workspace:terminalRunning')
+  return tab.exit === 0 ? translate('workspace:terminalSucceeded') : translate('workspace:terminalFailed')
 }
 
 export function TerminalPanel({ projectId, visible, position, onPosition, onHide, onError, launched, onTaskAttached }: {
@@ -45,11 +48,12 @@ export function TerminalPanel({ projectId, visible, position, onPosition, onHide
         await api.invoke('terminal.close', terminalId).finally(() => forgetTerminal(terminalId))
         return
       }
-      const title = `터미널 ${++count.current}`
+      const number = ++count.current
+      const title = translate('workspace:terminalName', { number })
       setTabs(list => [...list, { id: terminalId, title }])
       setActive(terminalId)
-      console.info(`[터미널] 열기 ${title} ${Math.round(performance.now() - started)}ms`)
-    } catch (e) { console.error('[터미널] 열기 오류', e); onError(`터미널을 열지 못했습니다: ${errText(e)}`) }
+      console.info(`[터미널] 열기 터미널 ${number} ${Math.round(performance.now() - started)}ms`)
+    } catch (e) { console.error('[터미널] 열기 오류', e); onError(translate('workspace:terminalOpenFailed', { error: errText(e) })) }
     finally { opening.current.delete(projectId) }
   }
   const close = (id: string) => {
@@ -93,29 +97,29 @@ export function TerminalPanel({ projectId, visible, position, onPosition, onHide
     })
   }
 
-  return <section className={`terminal-panel pos-${position}`} style={{ display: visible ? undefined : 'none' }} aria-label="터미널">
+  return <section className={`terminal-panel pos-${position}`} style={{ display: visible ? undefined : 'none' }} aria-label={translate('workspace:terminal')}>
     <div className="terminal-head">
       <div className="terminal-tabs" role="tablist">
         {tabs.map(t => <span key={t.id} role="tab" aria-selected={t.id === active} className={`terminal-tab ${t.id === active ? 'on' : ''}`} onClick={() => setActive(t.id)}>
           <span>{t.title}{tabStatus(t)}</span>
-          <button className="icon" aria-label={`${t.title} 닫기`} title="닫기" onClick={e => { e.stopPropagation(); close(t.id) }}>✕</button>
+          <button className="icon" aria-label={translate('workspace:closeTerminal', { title: t.title })} title={translate('common:close')} onClick={e => { e.stopPropagation(); close(t.id) }}>✕</button>
         </span>)}
-        <button className="icon terminal-add" aria-label="새 터미널" title="새 터미널" onClick={() => void add()}>＋</button>
+        <button className="icon terminal-add" aria-label={translate('workspace:newTerminal')} title={translate('workspace:newTerminal')} onClick={() => void add()}>＋</button>
       </div>
       <div className="terminal-menu">
-        {activeTask && <button className="ghost small" disabled={activeTask.stopping} onClick={() => stopTask(activeTask.id)}>작업 중지</button>}
-        <button className="ghost small" aria-haspopup="menu" aria-expanded={menu} title="터미널 위치" onClick={() => setMenu(m => !m)}>위치: {POSITION_LABEL[position]} ▾</button>
+        {activeTask && <button className="ghost small" disabled={activeTask.stopping} onClick={() => stopTask(activeTask.id)}>{translate('workspace:stopTask')}</button>}
+        <button className="ghost small" aria-haspopup="menu" aria-expanded={menu} title={translate('workspace:terminalPosition')} onClick={() => setMenu(m => !m)}>{translate('workspace:terminalPositionLabel', { position: POSITION_LABEL[position] })}</button>
         {menu && <div className="menu terminal-position-menu" role="menu">
           {(Object.keys(POSITION_LABEL) as TerminalPosition[]).map(p => <button key={p} role="menuitemradio" aria-checked={p === position} className={p === position ? 'on' : ''}
             onClick={() => { setMenu(false); onPosition(p) }}>{POSITION_LABEL[p]}{p === position ? ' ✓' : ''}</button>)}
         </div>}
-        <button className="icon" aria-label="터미널 숨기기" title={`숨기기${hint}`} onClick={onHide}>－</button>
+        <button className="icon" aria-label={translate('workspace:hideTerminal')} title={translate('workspace:hideWithKey', { hint })} onClick={onHide}>－</button>
       </div>
     </div>
     <div className="terminal-body">
       {tabs.map(t => <XtermView key={t.id} terminalId={t.id} visible={visible && t.id === active} focusKey={position}
         onExit={(exit, stopped) => setTabs(list => list.map(x => x.id === t.id ? { ...x, exit, stopped } : x))} />)}
-      {!tabs.length && <div className="muted terminal-empty">터미널을 여는 중…</div>}
+      {!tabs.length && <div className="muted terminal-empty">{translate('workspace:openingTerminal')}</div>}
     </div>
   </section>
 }

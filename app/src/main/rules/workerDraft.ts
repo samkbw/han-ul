@@ -1,4 +1,4 @@
-import { t } from '../../shared/i18n'
+import { i18n, t } from '../../shared/i18n'
 import type { Account, Adapter } from '../adapters/types'
 import { errMsg } from '../log'
 import { formatWorkerRules, parseWorkerDraft, type WorkerRulesContent } from '../orchestra/workerRules'
@@ -15,7 +15,7 @@ const instructions = [
 export async function draftWorkerRules(adapter: Adapter, account: Account, cwd: string,
   { leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body }: WorkerRulesContent, history: DraftMessage[], request: string) {
   const current = { leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body }
-  const reply = await ruleReviewTurn(adapter, account, cwd, instructions, JSON.stringify({
+  const reply = await ruleReviewTurn(adapter, account, cwd, `${instructions} Reply in the app display language (${i18n.language}).`, JSON.stringify({
     currentRules: formatWorkerRules(current), history, request
   }))
   if (!reply.trim()) throw new Error(t('ai:noDraft'))

@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { TreeEntry } from '@shared/ipc-types'
@@ -325,11 +326,11 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
 
   const input = (depth: number) => edit && <form className="advanced-explorer-input" style={indent(depth)}
     onSubmit={event => { event.preventDefault(); void submit() }}>
-    <input autoFocus aria-label={edit.kind === 'rename' ? '새 이름' : '이름'} value={edit.value} disabled={busy}
+    <input autoFocus aria-label={edit.kind === 'rename' ? t('workspace:newName') : t('workspace:name')} value={edit.value} disabled={busy}
       onChange={event => { const value = event.target.value; setEdit(prev => prev && { ...prev, value }) }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) { if (edit.kind === 'rename') focusNext.current = edit.rel; setEdit(null) } }} />
-    <button type="submit" disabled={busy || !edit.value.trim()}>확인</button>
-    <button type="button" disabled={busy} onClick={() => setEdit(null)}>취소</button>
+    <button type="submit" disabled={busy || !edit.value.trim()}>{t('workspace:ok')}</button>
+    <button type="button" disabled={busy} onClick={() => setEdit(null)}>{t('common:cancel')}</button>
   </form>
 
   const mark = (rel?: string) => {
@@ -341,12 +342,12 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
 
   const renderDir = (dir: string, depth: number): ReactNode => {
     const entries = Object.hasOwn(dirs, dir) ? dirs[dir] : undefined
-    if (!entries || entries === 'loading') return <div className="advanced-explorer-info" style={indent(depth)}>읽는 중…</div>
+    if (!entries || entries === 'loading') return <div className="advanced-explorer-info" style={indent(depth)}>{t('workspace:loading')}</div>
     if (!Array.isArray(entries)) return <div className="advanced-explorer-info error" role="alert" style={indent(depth)}>{entries.error}</div>
     const creating = edit && edit.kind !== 'rename' && edit.parent === dir
     return <>
       {creating && input(depth)}
-      {!creating && !entries.length && <div className="advanced-explorer-info" style={indent(depth)}>비어 있음</div>}
+      {!creating && !entries.length && <div className="advanced-explorer-info" style={indent(depth)}>{t('workspace:empty')}</div>}
       {entries.map(entry => {
         const rel = entry.relPath
         const open = entry.isDir && expanded.has(rel)
@@ -384,7 +385,7 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
               onDoubleClick={event => { if (!event.ctrlKey && !event.shiftKey && !busy && !edit && !entry.isDir) { focusEditor(event.currentTarget); onOpenFile(rel, false) } }}>
               <span className="advanced-explorer-symbol" aria-hidden="true">{entry.isDir ? (open ? '▾' : '▸') : '◇'}</span>
               <span className="advanced-explorer-name">{entry.name}</span>
-              {entry.isDir && dirtyDirs.has(rel) && <span className="advanced-explorer-dot" title="안에 바뀐 파일 있음" aria-label="안에 바뀐 파일 있음" />}
+              {entry.isDir && dirtyDirs.has(rel) && <span className="advanced-explorer-dot" title={t('workspace:containsChanges')} aria-label={t('workspace:containsChanges')} />}
               {mark(rel)}
             </button>}
           {open && renderDir(rel, depth + 1)}
@@ -396,12 +397,12 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
   const entry = menu?.entry
   return <>
     <div className="advanced-side-head">
-      <h2>탐색기</h2>
-      <div className="advanced-explorer-tools" aria-label="탐색기 도구">
-        <button type="button" title="새 파일" aria-label="새 파일" disabled={busy || !!edit} onClick={() => create('file')}>＋</button>
-        <button type="button" title="새 폴더" aria-label="새 폴더" disabled={busy || !!edit} onClick={() => create('folder')}>▱</button>
-        <button type="button" title="새로 고침" aria-label="새로 고침" disabled={busy || !!edit} onClick={refresh}>↻</button>
-        <button type="button" title="모두 접기" aria-label="모두 접기" disabled={busy || !!edit} onClick={() => {
+      <h2>{t('main:explorer')}</h2>
+      <div className="advanced-explorer-tools" aria-label={t('workspace:explorerTools')}>
+        <button type="button" title={t('workspace:newFile')} aria-label={t('workspace:newFile')} disabled={busy || !!edit} onClick={() => create('file')}>＋</button>
+        <button type="button" title={t('workspace:newFolder')} aria-label={t('workspace:newFolder')} disabled={busy || !!edit} onClick={() => create('folder')}>▱</button>
+        <button type="button" title={t('workspace:refresh')} aria-label={t('workspace:refresh')} disabled={busy || !!edit} onClick={refresh}>↻</button>
+        <button type="button" title={t('workspace:collapseAll')} aria-label={t('workspace:collapseAll')} disabled={busy || !!edit} onClick={() => {
           setExpanded(new Set([''])); pickOne(null)
         }}>⊟</button>
       </div>
@@ -418,23 +419,23 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
         {expanded.has('') && renderDir('', 1)}
       </div>
     </div>
-    {visible && menu && createPortal(<div className="advanced-explorer-menu" ref={menuRef} role="group" aria-label="탐색기 바로 가기">
-      <button type="button" onClick={() => create('file', menu.entry)}>새 파일</button>
-      <button type="button" onClick={() => create('folder', menu.entry)}>새 폴더</button>
+    {visible && menu && createPortal(<div className="advanced-explorer-menu" ref={menuRef} role="group" aria-label={t('workspace:explorerMenu')}>
+      <button type="button" onClick={() => create('file', menu.entry)}>{t('workspace:newFile')}</button>
+      <button type="button" onClick={() => create('folder', menu.entry)}>{t('workspace:newFolder')}</button>
       {entry && <>
         <button type="button" onClick={() => runMenu(async () => {
           const file = await api.invoke('fs.resolve', projectId, entry.relPath)
           await navigator.clipboard.writeText(file.absolutePath)
-        })}>경로 복사</button>
+        })}>{t('workspace:copyPath')}</button>
         <button type="button" onClick={() => runMenu(() => entry.isDir
           ? api.invoke('fs.openExternal', projectId, entry.relPath) : api.invoke('fs.showItem', projectId, entry.relPath))}>
-          {entry.isDir ? '파일 탐색기에서 폴더 열기' : '파일 탐색기에서 보기'}
+          {entry.isDir ? t('workspace:openFolderInExplorer') : t('workspace:revealInExplorer')}
         </button>
         {!entry.isDir && <button type="button" onClick={() => runMenu(() => {
           window.dispatchEvent(new CustomEvent<ExplorerFile>(EXPLORER_ATTACH_EVENT, { detail: { projectId, relPath: entry.relPath } }))
-        })}>채팅에 첨부</button>}
-        <button type="button" onClick={() => startRename(entry.relPath)}>이름 바꾸기</button>
-        <button type="button" onClick={() => void trash(targetsOf(entry.relPath))}>휴지통으로 보내기</button>
+        })}>{t('workspace:attachToChat')}</button>}
+        <button type="button" onClick={() => startRename(entry.relPath)}>{t('workspace:rename')}</button>
+        <button type="button" onClick={() => void trash(targetsOf(entry.relPath))}>{t('workspace:moveToRecycleBin')}</button>
       </>}
     </div>, document.body)}
   </>

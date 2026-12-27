@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { followUpMode } from '@shared/codexFollowups'
 // Codex 다음 턴 대기 글 목록과 취소 (입력창 위에 붙여 쓴다)
 import type { FollowupSnapshot } from '../../../main/conversation/followups'
@@ -21,25 +22,25 @@ export function CodexFollowups({ snapshot, running, behavior, onCancel, onResume
     ? followUpMode(behavior.mode, true, behavior.modes) : undefined
   if (!running && items.length === 0 && !error) return null
   return (
-    <div className="codex-followups" role="region" aria-label="다음 턴 대기 중인 메시지">
+    <div className="codex-followups" role="region" aria-label={t('chat:nextTurnMessages')}>
       {running && (
         <div className="codex-followups-hints">
-          <span><kbd>Enter</kbd> {mode === 'queue' ? '다음 턴에 예약' : mode === 'interrupt' ? '중단 후 보내기' : '현재 턴에 바로 추가'}</span>
-          {alternate && <span><kbd>Ctrl+Shift+Enter</kbd> {alternate === 'queue' ? '이번 메시지를 대기열에 추가' : '이번 메시지를 현재 작업에 추가'}</span>}
+          <span><kbd>Enter</kbd> {mode === 'queue' ? t('chat:queueNext') : mode === 'interrupt' ? t('chat:interruptSend') : t('chat:steerNow')}</span>
+          {alternate && <span><kbd>Ctrl+Shift+Enter</kbd> {alternate === 'queue' ? t('chat:queueThis') : t('chat:steerThis')}</span>}
         </div>
       )}
       {items.length > 0 && (
         <ul className="codex-followups-list">
           {items.map(item => <PendingSend key={item.id} text={item.text} images={item.images}
-            status={item.status === 'sending' ? '보내는 중' : paused ? '일시정지' : '대기'}
+            status={item.status === 'sending' ? t('chat:sending') : paused ? t('chat:paused') : t('chat:queued')}
             busy={item.status === 'sending' || item.id === sendingId}
-            sendNow={snapshot.canSendNow && onSendNow ? { label: '지금 보내기', run: () => onSendNow(item.id) } : undefined}
+            sendNow={snapshot.canSendNow && onSendNow ? { label: t('chat:sendNow'), run: () => onSendNow(item.id) } : undefined}
             onAction={item.status === 'sending' ? undefined : edit => onCancel(item.id, edit)} />)}
         </ul>
       )}
       {error && <div className="codex-followups-error" role="alert">{error}</div>}
       {paused && items.length > 0 && <button type="button" className="codex-followups-resume" disabled={!canResume}
-        title={canResume ? undefined : 'Codex 리드로 돌아오면 이어서 보낼 수 있습니다.'} onClick={onResume}>이어서 보내기</button>}
+        title={canResume ? undefined : t('chat:resumeHint')} onClick={onResume}>{t('chat:resumeSending')}</button>}
     </div>
   )
 }

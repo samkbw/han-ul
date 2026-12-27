@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useCallback, useState } from 'react'
 import { FAVORITE_FORMS } from '@shared/favorites'
 import { api, errText } from '../api'
@@ -18,14 +19,14 @@ export function FavoriteConfirmations({ conversationId }: { conversationId: stri
   }
 
   if (!items.length && !error && !decisionError) return null
-  return <div className="favorite-proposals" aria-label="즐겨찾기 저장 확인" aria-live="polite">
+  return <div className="favorite-proposals" aria-label={t('workspace:confirmFavorite')} aria-live="polite">
     {items.map(item => <section key={item.id} className="favorite-proposal">
       <strong>{FAVORITE_FORMS[item.form].icon} {item.title}</strong>
-      <small className="muted">{item.skill ? '공식 스킬' : FAVORITE_FORMS[item.form].label}</small>
+      <small className="muted">{item.skill ? t('workspace:officialSkill') : FAVORITE_FORMS[item.form].label}</small>
       <p className="favorite-content">{item.content}</p>
       <div className="favorite-actions">
-        <button className="small" disabled={busy} onClick={() => decide(item.id, false)}>취소</button>
-        <button className="small primary" disabled={busy} onClick={() => decide(item.id, true)}>저장</button>
+        <button className="small" disabled={busy} onClick={() => decide(item.id, false)}>{t('common:cancel')}</button>
+        <button className="small primary" disabled={busy} onClick={() => decide(item.id, true)}>{t('common:save')}</button>
       </div>
     </section>)}
     {(decisionError || error) && <p className="error-text" role="alert">{decisionError || error}</p>}

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // 요청별 진행 카드 상태 (순수 함수). 리드 한 턴·맡긴 일 하나가 카드 하나.
 import type { ChatEvent, Message, WorkActivity } from '../../shared/ipc-types'
 import { noticeLine, workActivityLabel } from '../../shared/ipc-types'
@@ -27,7 +28,7 @@ const oneLine = (text: string): string => { const one = text.replace(/\s+/g, ' '
 /** 한 줄로 줄인 단계 글(말줄임) */
 export function stepText(name: string): string {
   const one = name.replace(/\s+/g, ' ').trim()
-  return `작업 중: ${one.length > STEP_MAX ? `${one.slice(0, STEP_MAX - 1)}…` : one}`
+  return t('ai:working', { name: one.length > STEP_MAX ? `${one.slice(0, STEP_MAX - 1)}…` : one })
 }
 
 const patch = (state: ProgressState, id: string, f: (c: ProgressCard) => ProgressCard): ProgressState =>
@@ -89,14 +90,19 @@ export function consumeWorkerEvent(message: ChatEvent, dispatch: (action: Progre
 }
 
 /** 맡긴 일 카드 제목: "리드가 Codex에게 맡겼습니다" */
-export const delegatedTo = (provider?: 'claude' | 'codex', alias?: string): string => `리드가 ${alias || (provider === 'claude' ? 'Claude' : provider === 'codex' ? 'Codex' : '팀원')}에게 맡겼습니다`
+export const delegatedTo = (provider?: 'claude' | 'codex', alias?: string): string => {
+  const name = alias || (provider === 'claude' ? 'Claude' : provider === 'codex' ? 'Codex' : undefined)
+  return name ? t('chat:delegatedTo', { name }) : t('chat:delegatedTeammate')
+}
 export const elapsedMs = (c: { startedAt: number; endedAt?: number }, now: number): number => Math.max(0, (c.endedAt ?? now) - c.startedAt)
 /** 끝난 카드는 접어서 보여 준다(눌러서 펼침) */
 export const isCollapsedByDefault = (c: ProgressCard): boolean => c.status !== 'running'
-export const STATUS_LABEL: Record<CardStatus, string> = { running: '실행 중', done: '완료', error: '오류', stopped: '중단', question: '질문' }
+export const STATUS_LABEL: Record<CardStatus, string> = { get running() { return t('chat:running') }, get done() { return t('common:done') }, get error() { return t('chat:error') }, get stopped() { return t('chat:stopped') }, get question() { return t('chat:question') } }
 export function formatElapsed(ms: number): string {
   const s = Math.floor(ms / 1000)
-  return s < 60 ? `${s}초` : s < 3600 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${Math.floor(s / 3600)}시간 ${Math.floor(s % 3600 / 60)}분`
+  return s < 60 ? t('chat:elapsedSeconds', { seconds: s })
+    : s < 3600 ? t('chat:elapsedMinutes', { minutes: Math.floor(s / 60), seconds: s % 60 })
+      : t('chat:elapsedHours', { hours: Math.floor(s / 3600), minutes: Math.floor(s % 3600 / 60) })
 }
 
 export function activeWorkerCards(cards: ProgressCard[]): ProgressCard[] {
@@ -130,7 +136,7 @@ export function cardsByRequest(cards: ProgressCard[], messages: Message[]): Map<
 }
 
 /** '팀에 맡김' 카드: 알림의 작업 번호로 기존 작업 카드와 결과 메시지를 찾는다(새 상태를 따로 두지 않음) */
-export const DISPATCH_LABEL: Record<CardStatus, string> = { running: '팀원 진행 중', done: '완료', error: '실패', stopped: '중단', question: '확인 필요' }
+export const DISPATCH_LABEL: Record<CardStatus, string> = { get running() { return t('chat:teamRunning') }, get done() { return t('common:done') }, get error() { return t('chat:failed') }, get stopped() { return t('chat:stopped') }, get question() { return t('chat:needsAttention') } }
 export const workerProgressLabel = (activity?: WorkActivity): string => workActivityLabel(activity) ?? DISPATCH_LABEL.running
 export function dispatchView(message: Message, cards: ProgressCard[], messages: Message[]): { card?: ProgressCard; result?: Message } | undefined {
   if (message.kind !== 'task_dispatch' || !message.taskId) return

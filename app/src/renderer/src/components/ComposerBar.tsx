@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Provider } from '@shared/ipc-types'
@@ -33,8 +34,6 @@ interface ComposerBarProps {
   onStop: () => void
 }
 
-const deferredTitle = '모델·생각 깊이는 답변이 끝난 뒤 다음 질문부터 바뀝니다.'
-
 function ComposerAdd({ provider, onAttach, onMention, onOpen }: {
   provider: Provider; onAttach: () => void; onMention?: () => void; onOpen?: () => void
 }) {
@@ -60,7 +59,7 @@ function ComposerAdd({ provider, onAttach, onMention, onOpen }: {
     trigger.current?.focus()
     callback()
   }
-  const addLabel = provider === 'claude' ? '추가' : '파일 및 컨텍스트 추가'
+  const addLabel = provider === 'claude' ? t('chat:add') : t('chat:addContext')
   return <div className="composer-add" ref={menu} onKeyDown={event => {
     if (!open) return
     if (event.key === 'Escape') {
@@ -83,17 +82,17 @@ function ComposerAdd({ provider, onAttach, onMention, onOpen }: {
       </svg>
     </button>
     {open && <div className="composer-add-menu" role="group" aria-label={addLabel}>
-      <button type="button" title="컴퓨터에서 파일 첨부" onClick={() => choose(onAttach)}>
+      <button type="button" title={t('chat:attachHint')} onClick={() => choose(onAttach)}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
           <path d={provider === 'claude' ? 'M10 13V3.5m-4 4 4-4 4 4M3.5 13v3.5h13V13' : 'm7 11 5-5a2 2 0 0 1 3 3l-6 6a4 4 0 0 1-6-6l6-6m-3 9 5-5'} />
         </svg>
-        파일 첨부
+        {t('chat:attachFile')}
       </button>
-      {onMention && <button type="button" title="메시지에 파일이나 폴더를 멘션" onClick={() => choose(onMention)}>
+      {onMention && <button type="button" title={t('chat:mentionHint')} onClick={() => choose(onMention)}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeLinejoin="round">
           <path d="M5 2.5h6.5L15.5 6v11.5H5zM11.5 2.5V6h4M7.5 10h5m-5 3h5" />
         </svg>
-        파일·폴더 멘션
+        {t('chat:mention')}
       </button>}
     </div>}
   </div>
@@ -132,14 +131,15 @@ export function ComposerBar({ provider, usage, remote, settings, permission, def
   useLayoutEffect(() => {
     const row = rowRef.current!
     const fit = () => fitFooter(row, provider)
-    const originalTitles = new Map<HTMLElement, string | null>()
+    const deferredTitles = new Map<HTMLElement, { original: string | null; shown: string }>()
     const updateTitles = () => {
       if (!deferredSettings) return
       // 선택 컴포넌트가 비동기로 받은 설명도 유지한다.
       for (const control of row.querySelectorAll<HTMLElement>('.composer-models :is(select, .model-trigger)')) {
-        if (control.title.endsWith(deferredTitle)) continue
-        originalTitles.set(control, control.getAttribute('title'))
-        control.title = [control.title, deferredTitle].filter(Boolean).join(' · ')
+        if (control.title === deferredTitles.get(control)?.shown) continue
+        const shown = [control.title, t('chat:deferredTitle')].filter(Boolean).join(' · ')
+        deferredTitles.set(control, { original: control.getAttribute('title'), shown })
+        control.title = shown
       }
     }
     const resize = new ResizeObserver(fit)
@@ -156,10 +156,10 @@ export function ComposerBar({ provider, usage, remote, settings, permission, def
     return () => {
       resize.disconnect()
       changes.disconnect()
-      for (const [select, title] of originalTitles) {
-        if (!select.title.endsWith(deferredTitle)) continue
-        if (title === null) select.removeAttribute('title')
-        else select.title = title
+      for (const [select, { original, shown }] of deferredTitles) {
+        if (select.title !== shown) continue
+        if (original === null) select.removeAttribute('title')
+        else select.title = original
       }
     }
   }, [provider, deferredSettings])
@@ -180,12 +180,12 @@ export function ComposerBar({ provider, usage, remote, settings, permission, def
   const permissionControl = permission && <span className="composer-permission composer-select">
     <span className="composer-icon" aria-hidden="true">⛨</span>{permission}
   </span>
-  const action = active ? '중지' : '보내기'
+  const action = active ? t('chat:stop') : t('chat:send')
 
   return <div className="composer-row composer-bar" data-provider={provider} ref={rowRef}>
     {provider && canEdit && onAttach && <ComposerAdd key={provider} provider={provider} onAttach={onAttach} onMention={onMention} onOpen={onOpenAdd} />}
     {provider === 'claude' ? <>
-      {canEdit && onToggleCommands && <button type="button" className="composer-tool" title="명령 목록 (/)" aria-label="명령 목록 (/)"
+      {canEdit && onToggleCommands && <button type="button" className="composer-tool" title={t('chat:commandList')} aria-label={t('chat:commandList')}
         aria-expanded={commandMenuOpen} aria-controls="command-palette-list" onClick={onToggleCommands}>
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeLinecap="round">
           <rect x="5" y="5" width="10" height="10" rx="1" /><path d="m8.5 13 3-6" />
@@ -201,12 +201,12 @@ export function ComposerBar({ provider, usage, remote, settings, permission, def
       {remote}
       {usageControl}
       {modelControls}
-      {onDisableIdeContext && <button type="button" className="composer-ide" aria-label="IDE 컨텍스트 끄기"
-        title="활성 파일, 선택 텍스트, 최근 탭 포함 · /ide로 전환" onClick={onDisableIdeContext}>
+      {onDisableIdeContext && <button type="button" className="composer-ide" aria-label={t('chat:disableIde')}
+        title={t('chat:ideHint')} onClick={onDisableIdeContext}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
           <rect x="2.5" y="3.5" width="15" height="13" rx="2" /><path d="m8 8-2 2 2 2m4-4 2 2-2 2" />
         </svg>
-        <span>IDE 컨텍스트</span>
+        <span>{t('chat:ideContext')}</span>
       </button>}
     </>}
     <button type={active ? 'button' : 'submit'} className={active ? 'send stop' : 'send primary'}

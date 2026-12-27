@@ -39,7 +39,7 @@ const fakeHome = (name: string) => path.resolve(__dirname, '../.tmp-test/fake-cl
 test('Claude login info shows email, plan and method and never secrets', () => {
   const info = parseClaudeStatus(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', email: 'me@example.com', orgName: '내 조직',
     subscriptionType: 'pro', accessToken: 'sk-ant-oat01-SECRETSECRET', apiKey: 'sk-ant-api03-xyz' }), 5)
-  assert.deepEqual(info, { loggedIn: true, email: 'me@example.com', plan: 'Pro', method: '구독 로그인(claude.ai)', org: '내 조직', checkedAt: 5 })
+  assert.deepEqual(info, { loggedIn: true, email: 'me@example.com', plan: 'Pro', method: '구독 로그인(claude.ai)', subscription: true, org: '내 조직', checkedAt: 5 })
   assert.ok(!JSON.stringify(info).includes('SECRET'))
   assert.equal(parseClaudeStatus('{"loggedIn":false}').loggedIn, false)
   assert.equal(parseClaudeStatus('{"loggedIn":true,"authMethod":"console"}').method, 'API 사용(Anthropic Console)')
@@ -48,7 +48,7 @@ test('Claude login info shows email, plan and method and never secrets', () => {
 
 test('Codex login info combines login status with account/read and masks keys', () => {
   const info = parseCodexStatus('Logged in using ChatGPT', { account: { type: 'chatgpt', email: 'a@b.c', planType: 'plus', workspaceName: null } }, 1)
-  assert.deepEqual(info, { loggedIn: true, email: 'a@b.c', plan: 'Plus', method: 'ChatGPT 구독 로그인', org: undefined, note: undefined, checkedAt: 1 })
+  assert.deepEqual(info, { loggedIn: true, email: 'a@b.c', plan: 'Plus', method: 'ChatGPT 구독 로그인', subscription: true, org: undefined, note: undefined, checkedAt: 1 })
   const key = parseCodexStatus('Logged in using an API key - sk-proj-abcdef123456', { account: { type: 'apiKey' } })
   assert.equal(key.method, 'API 키'); assert.ok(!JSON.stringify(key).includes('abcdef123456'))
   const out = parseCodexStatus('Not logged in')

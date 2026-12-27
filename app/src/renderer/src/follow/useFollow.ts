@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatDate } from '../../../shared/i18n/format'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { workspaceKindVisible, type useFileWorkspace } from '../workspace/useFileWorkspace'
@@ -128,8 +130,8 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
       const { startedAt = Date.now(), taskId, taskTitle, resumed } = options
       const basis = emptyBasis()
       const id = String(++groupSequence.current)
-      const time = new Date(startedAt).toLocaleTimeString('ko-KR', { hour12: false })
-      const title = taskId ? taskTitle ?? '팀원 작업' : `리드 작업 · ${time} (#${id})`
+      const time = formatDate(startedAt, { hour: 'numeric', minute: 'numeric', second: 'numeric', hour12: false })
+      const title = taskId ? taskTitle ?? t('workspace:teamTask') : t('workspace:leadTask', { time, id })
       const group: Turn = { id, projectId: project, key, title, startedAt, taskId, files: new Map(), basis, confirmedFiles: new Set() }
       const scope = JSON.stringify([project, key])
       let work = workByConversation.current.get(scope)
@@ -244,7 +246,7 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
       console.info('[따라보기] Git 파일 비교 시작', path, label)
       const read = async () => {
         const target = request ?? await api.invoke('git.diffFile', projectId, path)
-        if (!target) throw new Error('프로젝트 안에 비교할 Git 저장소를 찾을 수 없습니다.')
+        if (!target) throw new Error(t('workspace:noDiffRepository'))
         return api.invoke('git.diff', projectId, target)
       }
       void read().then(diff => {
@@ -263,7 +265,7 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
       if (!projectId || !key) return
       const work = workFor(projectId, key)
       const group = groupId === undefined ? leadWork(work) : work?.groups.find(group => group.id === groupId)
-      if (group?.files.has(path)) openGit(path, 'HEAD ↔ 작업 파일', undefined, group)
+      if (group?.files.has(path)) openGit(path, 'headWorktree', undefined, group)
     }
     pickGit.current = (request, path, label) => openGit(path, label, request)
     const collect = (work: Turn, path: string, kind: ChangedFile['kind']) => {

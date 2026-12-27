@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { createContext, memo, useContext, useState } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -32,7 +33,7 @@ function codeBlock(provider: Provider): NonNullable<Components['pre']> {
     const original = <div className={`chat-code-block ${provider}`}>
       <div className="chat-code-actions">
         {provider === 'codex' && language && <span>{language}</span>}
-        <CopyButton text={text} label="코드 복사" copiedLabel={provider === 'codex' ? '복사됨' : undefined} className="chat-code-copy" />
+        <CopyButton text={text} label={t('chat:copyCode')} copiedLabel={provider === 'codex' ? t('chat:copied') : undefined} className="chat-code-copy" />
       </div>
       <pre {...props}>{children}</pre>
     </div>
@@ -55,7 +56,7 @@ function HtmlCodeBlock({ source, openPreview, children }: {
     <div className="preview-code-actions">
       <button type="button" className="small" disabled={openPreview === false} aria-expanded={openPreview === null ? showHtml : undefined}
         onClick={() => openPreview ? openPreview({ format: 'html', source }) : setShowHtml(value => !value)}>
-        {openPreview === null && showHtml ? 'Preview 닫기' : 'Preview'}
+        {openPreview === null && showHtml ? t('chat:closePreview') : 'Preview'}
       </button>
     </div>
     {children}
