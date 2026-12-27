@@ -11,7 +11,7 @@ import { codexExecControl, codexExecEvents, type ExecTurn } from '../src/main/ad
 import { RelayChild } from '../src/main/spawnThreads/relay'
 import type { SpawnCli } from '../src/main/adapters/process'
 import type { Account, AiEvent, OpenOptions } from '../src/main/adapters/types'
-import { fixture, waitFor } from './fakes'
+import { fixture } from './fakes'
 
 const FAKE = path.join(__dirname, 'codex-exec-fake.cjs')
 const acc: Account = { id: 'codex-test', provider: 'codex', name: 'Codex', home: path.join(tmpdir(), 'hanul-fake-codex-home') }
@@ -19,10 +19,10 @@ const acc: Account = { id: 'codex-test', provider: 'codex', name: 'Codex', home:
 function fakeCodex(mode = 'ok') {
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-exec-'))
   const logFile = path.join(dir, 'calls.jsonl')
-  const spawned: { bin: string; args: string[]; proc: ChildProcessWithoutNullStreams }[] = []
+  const spawned: { bin: string; args: string[]; proc: ChildProcessWithoutNullStreams; exited: Promise<unknown[]> }[] = []
   const spawnFn: SpawnCli = (bin, args, _acc, cwd) => {
     const proc = spawn(process.execPath, [FAKE, ...args], { cwd, env: { ...process.env, FAKE_CODEX_LOG: logFile, FAKE_CODEX_MODE: mode } })
-    spawned.push({ bin, args, proc })
+    spawned.push({ bin, args, proc, exited: once(proc, 'exit') })
     return proc
   }
   const calls = () => existsSync(logFile) ? readFileSync(logFile, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { args: string[]; input: string; pid: number }) : []
@@ -50,7 +50,8 @@ test('codex worker first turn runs exec --json with the bypass flag, never app-s
     assert.equal(first.input, 'do it')
     assert.equal(session.sessionId, '01fake00-0000-7000-8000-000000000001')
     assert.deepEqual(events.at(-1), { t: 'done', text: 'finished' })
-    await waitFor(() => !codexExecControl(session)!.processPending())
+    await fake.spawned[0].exited
+    assert.equal(codexExecControl(session)!.processPending(), false)
     const again = await collect(session.send('more', { images: [image] }))
     const second = fake.calls()[1]
     assert.deepEqual(second.args.slice(0, 4), ['exec', 'resume', session.sessionId, '--json'])
@@ -132,14 +133,13 @@ test('codex worker cancel kills the exec process and ends the turn without an er
     const proc = fake.spawned[0].proc
     assert.equal(proc.pid, pid)
     const started = performance.now()
-    const exited = once(proc, 'exit')
     try {
       await session.cancel()
     } catch (error) {
       t.diagnostic(`cancel failed after ${Math.round(performance.now() - started)}ms: pid=${pid} exitCode=${proc.exitCode} signal=${proc.signalCode}`)
       throw error
     }
-    const [code, signal] = await exited
+    const [code, signal] = await fake.spawned[0].exited
     assert.ok(code != null || signal != null)
     await reading
     assert.deepEqual(events.at(-1), { t: 'done', text: '' })
@@ -162,7 +162,7 @@ test('official completion ends the stream while exec is alive and ignores a seco
   } finally { await session.close(); fake.cleanup() }
 })
 
-test('relay kill acknowledgement without exit times out and keeps the previous process guarded', async () => {
+test('relay kill acknowledgement keeps the previous process guarded until exit', async () => {
   let kills = 0
   const proc = new RelayChild(1, msg => {
     if (msg.type === 'write' || msg.type === 'end') queueMicrotask(() => proc.receive({ id: 1, type: 'ack', seq: msg.seq }))
@@ -170,11 +170,49 @@ test('relay kill acknowledgement without exit times out and keeps the previous p
   })
   const session = await new CodexAdapter(() => proc.asChild()).open(options())
   const reading = collect(session.send('cancel'))
-  const closing = session.cancel()
-  assert.deepEqual(await reading, [{ t: 'done', text: '' }])
-  await assert.rejects(closing, /exit was not confirmed/)
+  let confirmed = false
+  const closing = session.cancel().then(() => { confirmed = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(confirmed, false)
   assert.equal(kills, 1)
   await assert.rejects(collect(session.send('too early')), /아직 종료되지/)
+  proc.receive({ id: 1, type: 'exit', code: 0 })
+  await closing
+  assert.deepEqual(await reading, [{ t: 'done', text: '' }])
+  assert.equal(codexExecControl(session)!.processPending(), false)
+  proc.receive({ id: 1, type: 'close', code: 0 })
+})
+
+test('relay disconnect rejects cancellation and app shutdown releases the reader without claiming an exit', async () => {
+  const proc = new RelayChild(1, msg => {
+    if (msg.type === 'write' || msg.type === 'end') proc.receive({ id: 1, type: 'ack', seq: msg.seq })
+  })
+  const session = await new CodexAdapter(() => proc.asChild()).open(options())
+  const reading = collect(session.send('cancel'))
+  const closing = session.cancel()
+  proc.fail(new Error('relay disconnected'))
+  await assert.rejects(closing, /relay disconnected/)
+  await assert.rejects(session.cancel(), /relay disconnected/)
+  assert.equal(codexExecControl(session)!.processPending(), true)
+  codexExecControl(session)!.shutdown()
+  await reading
+  assert.equal(proc.exitCode, null)
+})
+
+test('closing a completed Codex session does not wait for a missing exit or issue another kill', async () => {
+  let kills = 0
+  const proc = new RelayChild(1, msg => {
+    if (msg.type === 'write' || msg.type === 'end') proc.receive({ id: 1, type: 'ack', seq: msg.seq })
+    if (msg.type === 'kill') kills++
+  })
+  const session = await new CodexAdapter(() => proc.asChild()).open(options())
+  const reading = collect(session.send('done'))
+  proc.receive({ id: 1, type: 'data', stream: 'stdout', data: Buffer.from('{"type":"turn.completed"}\n').toString('base64') })
+  assert.deepEqual(await reading, [{ t: 'done', text: '' }])
+  await session.close()
+  assert.equal(codexExecControl(session)!.processPending(), true)
+  codexExecControl(session)!.shutdown()
+  assert.equal(kills, 1)
   proc.receive({ id: 1, type: 'exit', code: 0 })
   assert.equal(codexExecControl(session)!.processPending(), false)
   proc.receive({ id: 1, type: 'close', code: 0 })
@@ -187,15 +225,32 @@ test('orchestra stores the exec thread id as the worker session and resumes it o
     for (const adapter of Object.values(f.adapters)) adapter.readUsage = async () => ({ windows: [{ label: 'primary', percent: 30 }], checkedAt: Date.now() })
     const real = new CodexAdapter(fake.spawnFn)
     f.adapters.codex.open = (opts: OpenOptions) => real.open(opts)
+    const claude = f.adapters.claude
+    const open = claude.open.bind(claude)
+    const leadSent = new Promise<void>(resolve => {
+      claude.open = async opts => {
+        const session = await open(opts)
+        const send = session.send.bind(session)
+        session.send = async function* (...args) {
+          for await (const event of send(...args)) {
+            if (event.t === 'user') resolve()
+            yield event
+          }
+        }
+        return session
+      }
+    })
     const service = f.createService()
     const id = service.create(f.project.id, '총괄', 'claude').id
     const image = path.join(f.cwd, 'photo,1.png')
     writeFileSync(image, 'fixture image')
     await service.send(id, 'See the image.', [{ path: image, name: 'photo,1.png', kind: 'image', size: 13 }])
-    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    await leadSent
+    assert.ok(f.adapters.claude.sessions[0].sent.length)
     const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '기록', prompt: `Inspect ${image}`, files: ['note.txt'], worker: 'codex' }])
-    await waitFor(() => service.orchestra.status(id, taskId)[0]?.status === 'done')
+    assert.equal((await service.orchestra.wait(id, taskId)).status, 'done')
     const task = service.orchestra.status(id, taskId)[0]
+    assert.equal(task.status, 'done')
     const row = f.db.prepare('SELECT provider_session_id, role FROM sessions WHERE id=?').get(task.session_id) as { provider_session_id: string; role: string }
     assert.deepEqual(row, { provider_session_id: '01fake00-0000-7000-8000-000000000001', role: 'worker' })
     const first = fake.calls()[0]
@@ -203,9 +258,12 @@ test('orchestra stores the exec thread id as the worker session and resumes it o
     assert.ok(delivered && !delivered.includes(','))
     assert.equal(readFileSync(delivered, 'utf8'), 'fixture image')
     assert.ok(first.input.includes(`[HANUL:attachments]${JSON.stringify([delivered])}`))
-    await waitFor(() => fake.spawned[0].proc.exitCode !== null)
+    await fake.spawned[0].exited
+    assert.notEqual(fake.spawned[0].proc.exitCode, null)
     service.orchestra.continue(id, taskId, 'follow-up')
-    await waitFor(() => fake.calls().length === 2 && service.orchestra.status(id, taskId)[0]?.status === 'done')
+    assert.equal((await service.orchestra.wait(id, taskId)).status, 'done')
+    assert.equal(service.orchestra.status(id, taskId)[0].status, 'done')
+    assert.equal(fake.calls().length, 2)
     assert.deepEqual(fake.calls()[1].args.slice(0, 3), ['exec', 'resume', '01fake00-0000-7000-8000-000000000001'])
     assert.ok(!fake.calls()[1].args.some(arg => arg.startsWith('--image=')))
   } finally { await f.cleanup(); fake.cleanup() }

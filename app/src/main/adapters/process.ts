@@ -47,7 +47,13 @@ export const spawnCli: SpawnCli = (bin, args, acc, cwd, extraEnv) => {
 }
 
 export async function killChild(child: ChildProcessWithoutNullStreams): Promise<void> {
-  if (child instanceof RelayChild) { child.kill(); await child.terminated; return }
+  if (child instanceof RelayChild) {
+    // Exec already sent its tree-kill request. App cleanup must not join its pending acknowledgement.
+    if (child.confirmingKill) return
+    child.kill()
+    await child.terminated
+    return
+  }
   if (child.exitCode !== null || child.signalCode !== null) return
   if (process.platform === 'win32' && child.pid) {
     await new Promise<void>(resolve => {

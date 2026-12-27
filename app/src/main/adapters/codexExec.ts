@@ -7,7 +7,8 @@ import { codexMcpArgs } from './mcpArgs'
 import { fileChangeList } from './types'
 import { log } from '../log'
 import { RelayChild } from '../spawnThreads/relay'
-import { aiError, EventQueue, killChild, lines, type SpawnCli } from './process'
+import { requestTreeKill } from '../spawnThreads/server'
+import { aiError, EventQueue, lines, onChildShutdown, type SpawnCli } from './process'
 import type { AiEvent, OpenOptions, Session } from './types'
 import { codexSubagentEvents, type CodexSubagents } from './subagent'
 
@@ -72,12 +73,11 @@ export function codexExecEvents(m: any, turn: ExecTurn): AiEvent[] {
 }
 
 const cleanupGraceMs = 250
-const cleanupTimeoutMs = 2000
-const controls = new WeakMap<Session, { processPending: () => boolean; terminal: () => boolean; waitingForChildren: () => boolean }>()
+const controls = new WeakMap<Session, { processPending: () => boolean; terminal: () => boolean; waitingForChildren: () => boolean; shutdown: () => void }>()
 export function codexExecControl(session?: Session) { return session && controls.get(session) }
 
 export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Session {
-  let active: { stop: () => Promise<void> } | undefined
+  let active: { stop: (explicit?: boolean) => Promise<void>; shutdown: () => void } | undefined
   let terminal = false
   let waitingForChildren = false
   let model = opts.model, effort = opts.effort
@@ -113,6 +113,9 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
       let settled = false, exited = false
       let grace: ReturnType<typeof setTimeout> | undefined
       let cleanup: Promise<void> | undefined
+      let stopFailed = false
+      let rejectStop: ((error: Error) => void) | undefined
+      let disconnected: Error | undefined
       let confirmExit!: () => void
       const exit = new Promise<void>(resolve => { confirmExit = resolve })
       const release = () => {
@@ -140,27 +143,41 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
           grace.unref()
         }
       }
+      const finishCancellation = () => {
+        if (settled) return
+        queue.push({ t: 'done', text: turn.text })
+        settle('cancelled')
+      }
       const processRun = active = {
-        stop() {
-          if (!settled) {
-            queue.push({ t: 'done', text: turn.text })
-            settle('cancelled')
+        stop(explicit = false) {
+          if (exited) {
+            finishCancellation()
+            return Promise.resolve()
           }
-          if (exited) return Promise.resolve()
-          if (cleanup) return cleanup
+          if (cleanup && !(explicit && stopFailed)) return cleanup
+          if (disconnected) return Promise.reject(disconnected)
+          stopFailed = false
           clearTimeout(grace)
           log.info('codex-exec', `terminate thread=${session.sessionId} run=${turn.run}`)
-          let timeout: ReturnType<typeof setTimeout>
-          const deadline = new Promise<never>((_, reject) => {
-            timeout = setTimeout(() => reject(new Error(`Codex exec process exit was not confirmed (run=${turn.run})`)), cleanupTimeoutMs)
+          const failure = new Promise<never>((_, reject) => {
+            rejectStop = error => { stopFailed = true; reject(error) }
           })
-          // The relay's kill acknowledgement does not confirm process exit.
-          cleanup = Promise.race([exit, deadline]).finally(() => clearTimeout(timeout))
-          const kill = async () => { if (proc instanceof RelayChild) proc.kill(); else await killChild(proc) }
-          void kill().catch(e => log.warn('codex-exec', `kill run=${turn.run}: ${String(e)}`))
+          cleanup = Promise.race([exit, failure])
+          if (proc instanceof RelayChild) {
+            if (!proc.kill('SIGTERM', true)) rejectStop!(new Error(t('ai:codexPending')))
+          } else void requestTreeKill(proc).catch(rejectStop!)
           return cleanup
+        },
+        shutdown() {
+          // App shutdown owns the remaining children. Never report an unconfirmed stop as successful.
+          if (!cleanup) void processRun.stop().catch(e => log.warn('codex-exec', String(e)))
+          rejectStop?.(new Error(t('ai:shuttingDown')))
+          finishCancellation()
         }
       }
+      onChildShutdown(proc, async () => processRun.shutdown())
+      proc.on('killFailed', error => rejectStop?.(error))
+      proc.on('disconnected', error => { disconnected = error; rejectStop?.(error) })
       let stderr = ''
       proc.stderr.on('data', d => { stderr = (stderr + String(d)).slice(-2000) })
       let heldDone: Extract<AiEvent, { t: 'done' }> | undefined
@@ -169,7 +186,7 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
         settle('done')
       }
       lines(proc, m => {
-        if (settled) return
+        if (settled || cleanup) return
         if (['item.started', 'item.updated', 'item.completed'].includes(m.type) &&
           m.item?.type === 'collab_tool_call' && m.item.agents_states && typeof m.item.agents_states === 'object') {
           // 공식 대조(2026-12-15): Codex exec 0.172.0 exec_events.rs:257 — collab_tool_call.agents_states의 자식 스레드별 상태를 쓴다.
@@ -205,7 +222,7 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
         }
       })
       const fail = (message: string) => {
-        if (settled) return
+        if (settled || cleanup) return
         log.error('codex-exec', message)
         queue.push(aiError(message))
         settle('error')
@@ -217,27 +234,44 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
           complete(heldDone)
         } else fail(stderr.trim().split(/\r?\n/).slice(-3).join('\n') || `Codex exec exited (${code})`)
       }
-      proc.on('error', e => fail(e.message))
+      proc.on('error', e => {
+        if (cleanup && !exited) rejectStop?.(e)
+        else fail(e.message)
+      })
       proc.once('exit', (code, signal) => {
         // A relay transport failure synthesizes exit/close with both values null.
-        exited = code != null || signal != null
-        if (exited && settled) release()
-        else if (exited) {
+        if (code == null && signal == null) {
+          disconnected ??= new Error(t('ai:codexPending'))
+          rejectStop?.(disconnected)
+          return
+        }
+        exited = true
+        if (cleanup && !settled) finishCancellation()
+        else if (settled) release()
+        else {
           // Allow buffered lines to arrive, even if the relay never closes its streams.
           grace = setTimeout(() => failOnExit(code), cleanupGraceMs)
         }
       })
       proc.once('close', (code, signal) => {
-        exited ||= code != null || signal != null || !proc.pid
-        failOnExit(code)
-        if (exited) release()
+        exited ||= code != null || signal != null || (!proc.pid && !disconnected)
+        if (exited && cleanup && !settled) finishCancellation()
+        else if (!cleanup) failOnExit(code)
+        if (exited && active === processRun) release()
+        if (!exited && cleanup) rejectStop?.(disconnected ?? new Error(t('ai:codexPending')))
       })
       proc.stdin.end(prompt)
       yield* queue.read()
     },
-    async cancel() { await active?.stop() },
-    async close() { await active?.stop() }
+    async cancel() { await active?.stop(true) },
+    async close() {
+      if (terminal && active) {
+        void active.stop().catch(e => log.warn('codex-exec', String(e)))
+        return
+      }
+      await active?.stop()
+    }
   }
-  controls.set(session, { processPending: () => !!active, terminal: () => terminal, waitingForChildren: () => waitingForChildren })
+  controls.set(session, { processPending: () => !!active, terminal: () => terminal, waitingForChildren: () => waitingForChildren, shutdown: () => active?.shutdown() })
   return session
 }

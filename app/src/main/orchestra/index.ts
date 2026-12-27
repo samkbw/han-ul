@@ -35,7 +35,7 @@ export type Task = { id: string; conversation_id: string; worker_account_id: str
 export type TaskInput = { title: string; prompt: string; files: string[]; readOnly?: boolean; worker?: string; model?: string; effort?: string }
 type ConfirmedTeamUsage = { accountId: string; usage: Usage | null; keepVersion?: number }
 type AnnouncedMode = { solo: boolean; keep: boolean; unknown?: boolean }
-type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
+type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; stopping?: Promise<void>; stopError?: string; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
 export type TaskMessage = { task: Task; accountId: string | null; kind: 'task_result' | 'task_question'; text: string; files?: ResultFile[]; undeclaredFiles?: string[] }
 
 export const normalizePrompt = (prompt: string): string => prompt.normalize('NFC').trim().replace(/\s+/g, ' ')
@@ -343,7 +343,11 @@ export class Orchestra {
   private assignable(id: string, candidates: Candidate[], leadId: string, teammateStopPercent: number): Candidate[] {
     const keep = this.keepsTeam(id)
     const excluded = this.accounts.teamExcludedIds()
-    return candidates.filter(c => c.account.id === leadId || (!excluded.has(c.account.id) && (keep || !atTeammateStop(c.usage, teammateStopPercent))))
+    return candidates.filter(c => !this.stoppingAccount(c.account.id) &&
+      (c.account.id === leadId || (!excluded.has(c.account.id) && (keep || !atTeammateStop(c.usage, teammateStopPercent)))))
+  }
+  private stoppingAccount(accountId: string): boolean {
+    return [...this.workers.values()].some(w => w.task.status === 'running' && (w.stopping || w.stopError) && w.account?.id === accountId)
   }
   async candidates(leadId?: string, fresh = false): Promise<Candidate[]> {
     return this.candidatesWithUsage(await this.teamAccounts(leadId, { fresh }))
@@ -444,14 +448,21 @@ export class Orchestra {
     if (name === 'continue_task') return this.continue(id, args.taskId, args.prompt)
     if (name === 'task_status') {
       const taskId = args?.taskId
-      const tasks = this.status(id, taskId)
+      const tasks = this.status(id, taskId).map(task => {
+        const worker = this.workers.get(task.id)
+        if (task.status !== 'running' || !(worker?.stopping || worker?.stopError)) return task
+        return { ...task, stopping: !worker.stopError, stopError: worker.stopError }
+      })
       const [task] = tasks
       if (!taskId || !task || task.status === 'running') return tasks
       const { text, undeclaredFiles } = await this.fetchResult(id, task)
       return [{ ...task, result: text, ...(undeclaredFiles && { undeclaredFiles }) }]
     }
     if (name === 'wait_task') return this.wait(id, args.taskId, args.timeoutSeconds)
-    if (name === 'cancel_task') { await this.cancel(id, args.taskId); return { cancelled: true } }
+    if (name === 'cancel_task') {
+      await this.cancel(id, args.taskId)
+      return { cancelled: this.status(id, args.taskId)[0]?.status === 'cancelled' }
+    }
     if (name === 'set_team_excluded') return this.setTeamExcluded(id, args.accountIds, args.excluded)
     if (name === 'get_usage') {
       const { autoExcluded } = await this.teamMode(id, undefined, undefined, true)
@@ -585,7 +596,11 @@ export class Orchestra {
     const started = Date.now()
     const current = () => { const t = this.status(id, taskId)[0]; if (!t) throw new Error('Task not found.'); return t }
     let task = current()
-    const settled = (t: Task) => t.status !== 'running' && !this.workers.get(t.id)?.busy
+    const settled = (t: Task) => {
+      const worker = this.workers.get(t.id)
+      if (worker?.stopError && worker.execTurn?.processPending()) return true
+      return t.status !== 'running' && !worker?.busy
+    }
     if (!settled(task)) {
       await new Promise<void>(resolve => {
         const set = this.waiters.get(taskId) ?? new Set<() => void>()
@@ -598,6 +613,8 @@ export class Orchestra {
       task = current()
     }
     log.info('orchestra', `wait_task ${taskId} ${task.status} ${Date.now() - started}ms`)
+    const stopError = this.workers.get(taskId)?.stopError
+    if (task.status === 'running' && stopError) throw new Error(stopError)
     if (task.status === 'running') return { taskId, title: task.title, status: task.status, timedOut: true }
     const { text, undeclaredFiles } = await this.fetchResult(id, task)
     return { taskId, title: task.title, status: task.status, ...(task.status === 'question' ? { question: text } : { result: text }), ...(undeclaredFiles && { undeclaredFiles }) }
@@ -665,6 +682,7 @@ export class Orchestra {
     let worker = this.workers.get(taskId)
     if (worker?.busy || task.status === 'running') throw new Error('Task already running.')
     if (codexExecControl(worker?.session)?.processPending()) throw new Error('The previous Codex task is still running.')
+    if (task.worker_account_id && this.stoppingAccount(task.worker_account_id)) throw new Error(t('ai:codexPending'))
     // Reacquire file ownership before a follow-up, including tasks resumed after an app restart.
     const { cwd } = this.context(id)
     const files: string[] = JSON.parse(task.files)
@@ -678,7 +696,7 @@ export class Orchestra {
     }
     clearTimeout(worker.timer); worker.timer = undefined
     worker.prompt = normalizePrompt(prompt)
-    worker.cancelled = false; worker.execTurn = undefined; worker.question = undefined; worker.busy = true
+    worker.cancelled = false; worker.execTurn = undefined; worker.stopping = undefined; worker.stopError = undefined; worker.question = undefined; worker.busy = true
     this.results.delete(taskId)
     this.setStatus(worker, 'running')
     this.progress(worker, { t: 'task', status: 'running' })
@@ -836,7 +854,8 @@ export class Orchestra {
     } catch (e) { status = 'error'; text = String(e); this.progress(worker, { t: 'error', code: 'other', message: text }) }
     finally {
       const exec = worker.execTurn ?? codexExecControl(worker.session)
-      if ((worker.cancelled || this.stopped) && !worker.execTurn?.terminal()) status = this.stopped ? 'stopped' : 'cancelled'
+      if (worker.stopError && !this.stopped) { status = 'error'; text = worker.stopError }
+      else if ((worker.cancelled || this.stopped) && !worker.execTurn?.terminal()) status = this.stopped ? 'stopped' : 'cancelled'
       const finish = async (step: string, fn: () => unknown) => {
         try { await fn() } catch (e) { log.error('orchestra', `finish ${worker.task.id} ${step}: ${String(e)}`) }
       }
@@ -889,28 +908,41 @@ export class Orchestra {
     if (!exec) worker.session = undefined
     if (session) {
       this.permissions.denySession(session.sessionId)
-      worker.closing = logOp('orchestra', `close ${reason} ${worker.task.id}`, () => session.close(`worker ${reason}`))
+      // Explicit removal must join the process even after a terminal result was published.
+      const confirmExit = exec && ['cancel', 'close account', 'replace worker'].includes(reason)
+      worker.closing = logOp('orchestra', `close ${reason} ${worker.task.id}`, () =>
+        confirmExit ? session.cancel() : session.close(`worker ${reason}`))
       try {
         await worker.closing
         if (exec && !exec.processPending()) worker.session = undefined
+        else if (exec && reason === 'cleanup') throw new Error(t('ai:codexPending'))
       } finally { worker.closing = undefined }
     }
   }
   async cancel(id: string, taskId: string): Promise<void> {
     const task = this.status(id, taskId)[0]
     if (!task) throw new Error('Task not found.')
-    if (!['running', 'question'].includes(task.status)) return
     const worker = this.workers.get(taskId)
+    if (!['running', 'question'].includes(task.status)) return
     if (worker) {
       const exec = codexExecControl(worker.session)
       if (worker.busy && worker.execTurn?.terminal()) { await worker.work; return }
-      if (worker.cancelled && worker.busy && exec) { await worker.work; return }
+      if (worker.stopping) return worker.stopping
       worker.cancelled = true; clearTimeout(worker.timer)
       if (worker.session) this.permissions.denySession(worker.session.sessionId)
       if (exec && worker.busy) {
-        void this.closeProcess(worker, 'cancel').catch(e => log.error('orchestra', `cancel close ${taskId}: ${String(e)}`))
-        await worker.work
-        return
+        worker.stopError = undefined
+        worker.stopping = this.closeProcess(worker, 'cancel').then(() => worker.work).catch(error => {
+          if (this.stopped) throw error
+          worker.stopping = undefined
+          worker.stopError = t('ai:codexStopFailed', { message: String(error) })
+          log.error('orchestra', `cancel close ${taskId}: ${worker.stopError}`)
+          this.progress(worker, { t: 'workActivity', activity: this.taskWork(taskId) })
+          for (const wake of [...this.waiters.get(taskId) ?? []]) wake()
+          throw new Error(worker.stopError)
+        })
+        this.progress(worker, { t: 'workActivity', activity: this.taskWork(taskId) })
+        return worker.stopping
       }
       await worker.session?.cancel().catch(e => log.error('orchestra', `cancel ${taskId}: ${String(e)}`))
       await this.closeProcess(worker, 'cancel').catch(e => log.error('orchestra', `cancel close ${taskId}: ${String(e)}`))
@@ -929,6 +961,8 @@ export class Orchestra {
   taskWork(taskId: string): WorkActivity {
     const worker = this.workers.get(taskId)
     if (worker?.task.status !== 'running') return {}
+    if (worker.stopError) return { stopFailed: true }
+    if (worker.stopping) return { stopping: true }
     const tasks = claudeTaskActivity(worker.session)
     const subagents = tasks?.subagents ?? [...worker.session?.subagents?.().values() ?? []].filter(status => status === 'started').length
     const background = tasks?.background
@@ -941,14 +975,19 @@ export class Orchestra {
   /** 이 계정의 워커 작업을 멈추고 프로세스를 닫는다(계정 연결 끊기·지우기 전) */
   async closeAccount(accountId: string): Promise<void> {
     for (const worker of [...this.workers.values()].filter(w => w.account?.id === accountId || w.task.worker_account_id === accountId)) {
-      if (worker.busy) await this.cancel(worker.task.conversation_id, worker.task.id).catch(e => log.warn('orchestra', `close account cancel ${worker.task.id}: ${String(e)}`))
+      if (worker.busy && codexExecControl(worker.session)) await this.cancel(worker.task.conversation_id, worker.task.id)
+      else if (worker.busy) await this.cancel(worker.task.conversation_id, worker.task.id).catch(e => log.warn('orchestra', `close account cancel ${worker.task.id}: ${String(e)}`))
       else { clearTimeout(worker.timer); await this.closeProcess(worker, 'close account') }
       if (codexExecControl(worker.session)) await this.closeProcess(worker, 'close account')
       this.workers.delete(worker.task.id)
     }
   }
-  async close(): Promise<void> {
+  beginShutdown(): void {
     this.stopped = true
+    for (const worker of this.workers.values()) codexExecControl(worker.session)?.shutdown()
+  }
+  async close(): Promise<void> {
+    this.beginShutdown()
     for (const worker of this.workers.values()) {
       worker.cancelled = true; clearTimeout(worker.timer)
       await this.closeProcess(worker, 'app quit').catch(e => log.error('orchestra', `shutdown close ${worker.task.id}: ${String(e)}`))

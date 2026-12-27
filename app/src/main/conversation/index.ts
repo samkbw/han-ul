@@ -2620,6 +2620,7 @@ export class Conversations {
   async close(): Promise<void> {
     this.stopping = true
     this.permissions.denyAll('app quit')
+    this.orchestra.beginShutdown()
     await endChildren()
     await this.stopPrestart()
     for (const state of this.running.values()) { state.cancelled = true; await state.opening; await state.session?.close('app quit') }

@@ -14,6 +14,7 @@ import { PermissionQueue } from '../src/main/permission'
 import { migrate } from '../src/main/store/db'
 import { migrations } from '../src/main/store/migrations'
 import { fixture, postMcp, tick, waitFor } from './fakes'
+import { workActivityLabel } from '../src/shared/ipc-types'
 
 function setup() {
   const f = fixture()
@@ -284,17 +285,85 @@ for (const failure of ['error', 'cancelled'] as const) {
   })
 }
 
-for (const first of ['done', 'cancelled', 'error'] as const) {
-  test(`Codex exec publishes ${first} once while the process remains open, then resumes after exit`, async () => {
+for (const action of ['delete', 'closeAccount'] as const) {
+  for (const state of ['running', 'done', 'killFailed', 'doneKillFailed'] as const) {
+    test(`Codex exec ${action} joins the ${state} worker's termination in one call`, async () => {
+      const f = setup()
+      const runtime = f.service.orchestra
+      const completed = state === 'done' || state === 'doneKillFailed'
+      const failed = state === 'killFailed' || state === 'doneKillFailed'
+      let kills = 0
+      let launched!: () => void
+      const started = new Promise<void>(resolve => { launched = resolve })
+      let requested!: () => void
+      const requestedKill = new Promise<void>(resolve => { requested = resolve })
+      const proc = new RelayChild(1, msg => {
+        if (msg.type === 'write' || msg.type === 'end') proc.receive({ id: 1, type: 'ack', seq: msg.seq })
+        if (msg.type === 'kill') {
+          kills++
+          proc.receive({ id: 1, type: 'killed', error: failed ? 'taskkill failed (1)' : undefined })
+          requested()
+        }
+      })
+      const adapter = new CodexAdapter(() => { launched(); return proc.asChild() })
+      f.adapters.codex.open = adapter.open.bind(adapter) as typeof f.adapters.codex.open
+      try {
+        const task = runtime.dispatch(f.id, [input]).taskIds[0]
+        await started
+        const account = runtime.taskAccountId(task)!
+        if (completed) {
+          proc.receive({ id: 1, type: 'data', stream: 'stdout', data: Buffer.from('{"type":"turn.completed"}\n').toString('base64') })
+          assert.equal((await runtime.wait(f.id, task)).status, 'done')
+        }
+        let finished = false
+        const closing = (action === 'delete' ? f.service.delete(f.id) : f.service.closeAccount(account))
+          .then(result => { finished = true; return result })
+        await requestedKill
+        assert.equal(kills, 1)
+        assert.equal(runtime.taskAccountId(task), account)
+        if (failed) {
+          await assert.rejects(closing, /taskkill failed/)
+          if (!completed) assert.equal(runtime.taskWork(task).stopFailed, true)
+          assert.equal(runtime.taskAccountId(task), account)
+          assert.equal(runtime.status(f.id, task)[0].status, completed ? 'done' : 'running')
+        } else {
+          assert.equal(finished, false)
+          proc.receive({ id: 1, type: 'exit', code: 0 })
+          const result = await closing
+          assert.equal(finished, true)
+          assert.equal(runtime.taskAccountId(task), undefined)
+          if (action === 'delete') assert.equal(result, true)
+          assert.equal(runtime.status(f.id, task)[0].status, state === 'done' ? 'done' : 'cancelled')
+        }
+        assert.equal(kills, 1)
+      } finally {
+        proc.receive({ id: 1, type: 'close', code: 0 })
+        await f.cleanup()
+      }
+    })
+  }
+}
+
+for (const first of ['done', 'cancelled', 'error', 'killFailed', 'retry', 'shutdown'] as const) {
+  test(`Codex exec ${first} respects process exit and publishes a single result`, async () => {
     const f = setup(), messages: TaskMessage[] = []
     const procs: RelayChild[] = []
     const launches: string[][] = []
+    let kills = 0
+    let launched!: () => void
+    const started = new Promise<void>(resolve => { launched = resolve })
     const adapter = new CodexAdapter((_bin, args) => {
       launches.push(args)
       const proc = new RelayChild(procs.length + 1, msg => {
+        if (msg.type === 'kill') {
+          kills++
+          const failed = kills === 1 && (first === 'killFailed' || first === 'retry')
+          proc.receive({ id: proc.id, type: 'killed', error: failed ? 'taskkill failed (1)' : undefined })
+        }
         if (msg.type === 'write' || msg.type === 'end') queueMicrotask(() => proc.receive({ id: proc.id, type: 'ack', seq: msg.seq }))
       })
       procs.push(proc)
+      launched()
       return proc.asChild()
     })
     const emit = (proc: RelayChild, ...events: object[]) => proc.receive({
@@ -307,28 +376,90 @@ for (const first of ['done', 'cancelled', 'error'] as const) {
     runtime.lookup = () => ({ cwd: f.cwd, projectId: f.project.id, leadId: f.service.snapshot(f.id).account!.id })
     try {
       const { taskIds: [id] } = runtime.dispatch(f.id, [input])
-      await waitFor(() => procs.length === 1)
+      await started
       const [proc] = procs
-      emit(proc, { type: 'thread.started', thread_id: 'test-thread' })
+      const labels: string[] = []
+      const ready = new Promise<void>(resolve => {
+        runtime.onProgress = ({ event }) => {
+          if (event.t === 'text') resolve()
+          if (event.t === 'workActivity') labels.push(workActivityLabel(event.activity)!)
+        }
+      })
+      emit(proc, { type: 'thread.started', thread_id: 'test-thread' },
+        { type: 'item.completed', item: { type: 'agent_message', text: 'ready' } })
+      await ready
       const done = { type: 'turn.completed' }
       const fail = { type: 'turn.failed', error: { message: 'test failure' } }
-      const pending = runtime.wait(f.id, id, 2)
-      if (first !== 'cancelled') emit(proc, first === 'done' ? done : fail)
-      const cancelling = runtime.cancel(f.id, id)
+      const pending = first === 'shutdown' || first === 'killFailed' || first === 'retry' ? undefined : runtime.wait(f.id, id)
+      if (first === 'done' || first === 'error') emit(proc, first === 'done' ? done : fail)
+      const cancelling = runtime.call(f.id, 'cancel_task', { taskId: id })
       emit(proc, done)
-      await cancelling
-      assert.equal((await pending).status, first)
-      assert.deepEqual(messages.map(m => m.task.status), [first])
-      assert.throws(() => runtime.continue(f.id, id, 'too early'), /still running/)
-      assert.equal(launches.length, 1)
+      if (first === 'done' || first === 'error') {
+        assert.deepEqual(await cancelling, { cancelled: false })
+        assert.equal((await pending)?.status, first)
+        assert.throws(() => runtime.continue(f.id, id, 'too early'), /still running/)
+      } else {
+        const duplicate = runtime.call(f.id, 'cancel_task', { taskId: id })
+        const account = runtime.taskAccountId(id)!
+        assert.deepEqual(runtime.taskWork(id), { stopping: true })
+        assert.deepEqual(runtime.accountWork(account), { stopping: true })
+        assert.equal(workActivityLabel(runtime.accountWork(account)), '중지하는 중')
+        assert.equal(labels.at(-1), '중지하는 중')
+        assert.equal(runtime.workerView(f.id).tasks[0].workActivity?.stopping, true)
+        assert.equal(runtime.status(f.id, id)[0].status, 'running')
+        assert.throws(() => runtime.continue(f.id, id, 'too early'), /already running/)
+        assert.throws(() => runtime.dispatch(f.id, [{ ...input, prompt: 'other' }]), /File already assigned/)
+        assert.equal(runtime.taskAccountId(id), account)
+        assert.equal(kills, 1)
+        assert.equal(messages.length, 0)
+        if (first === 'shutdown') {
+          const rejected = Promise.all([assert.rejects(cancelling), assert.rejects(duplicate)])
+          await runtime.close()
+          await rejected
+          assert.equal(runtime.status(f.id, id)[0].status, 'stopped')
+          assert.equal(proc.exitCode, null)
+          return
+        }
+        if (first === 'killFailed' || first === 'retry') {
+          await Promise.all([assert.rejects(cancelling, /taskkill failed/), assert.rejects(duplicate, /taskkill failed/)])
+          assert.deepEqual(runtime.taskWork(id), { stopFailed: true })
+          assert.equal(labels.at(-1), '중지 실패 · 종료 미확인')
+          assert.equal(runtime.status(f.id, id)[0].status, 'running')
+          await assert.rejects(runtime.wait(f.id, id), /taskkill failed/)
+          assert.equal(kills, 1)
+        }
+        const other = runtime.dispatch(f.id, [{ ...input, prompt: 'other', files: ['other.txt'], worker: account }]).taskIds[0]
+        assert.equal((await runtime.wait(f.id, other)).status, 'error')
+        assert.equal(launches.length, 1)
+        if (first === 'retry') {
+          const retry = runtime.call(f.id, 'cancel_task', { taskId: id })
+          const joined = runtime.call(f.id, 'cancel_task', { taskId: id })
+          assert.equal(kills, 2)
+          assert.deepEqual(runtime.taskWork(id), { stopping: true })
+          assert.equal(runtime.status(f.id, id)[0].status, 'running')
+          proc.receive({ id: proc.id, type: 'exit', code: 1 })
+          assert.deepEqual(await retry, { cancelled: true })
+          assert.deepEqual(await joined, { cancelled: true })
+        } else proc.receive({ id: proc.id, type: 'exit', code: 1 })
+        if (first === 'cancelled') {
+          assert.deepEqual(await cancelling, { cancelled: true })
+          assert.deepEqual(await duplicate, { cancelled: true })
+        }
+        if (first === 'killFailed') {
+          assert.equal((await runtime.wait(f.id, id)).status, 'error')
+        } else assert.equal((await (pending ?? runtime.wait(f.id, id))).status, 'cancelled')
+        assert.deepEqual(runtime.accountWork(account), {})
+        assert.equal(runtime.workerView(f.id).tasks[0].status, first === 'killFailed' ? 'error' : 'cancelled')
+      }
+      assert.equal(messages.filter(m => m.task.id === id).length, 1)
       close(proc)
       runtime.continue(f.id, id, 'follow-up')
       await waitFor(() => procs.length === 2)
       assert.deepEqual(launches[1].slice(0, 3), ['exec', 'resume', 'test-thread'])
       emit(procs[1], done)
       close(procs[1])
-      assert.equal((await runtime.wait(f.id, id, 2)).status, 'done')
-      assert.equal(messages.length, 2)
+      assert.equal((await runtime.wait(f.id, id)).status, 'done')
+      assert.equal(messages.filter(m => m.task.id === id).length, 2)
     } finally { procs.forEach(close); await runtime.close(); await f.cleanup() }
   })
 }

@@ -12,6 +12,7 @@ export class RelayChild extends EventEmitter {
   exitCode: number | null = null
   signalCode: NodeJS.Signals | null = null
   killed = false
+  confirmingKill = false
   readonly stdin: Writable
   readonly stdout: Readable
   readonly stderr: Readable
@@ -37,10 +38,11 @@ export class RelayChild extends EventEmitter {
     this.transmit({ id: this.id, type, seq, data })
   }
   asChild(): ChildProcessWithoutNullStreams { return this as unknown as ChildProcessWithoutNullStreams }
-  kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
+  kill(signal: NodeJS.Signals = 'SIGTERM', confirm = false): boolean {
     if (this.closed) return false
     this.killed = true
-    this.transmit({ id: this.id, type: 'kill', signal })
+    this.confirmingKill = confirm
+    this.transmit({ id: this.id, type: 'kill', signal, confirm })
     return true
   }
   receive(message: Reply): void {
@@ -64,7 +66,10 @@ export class RelayChild extends EventEmitter {
       case 'stdinError': this.stdin.destroy(Object.assign(new Error(message.error), { code: message.code })); break
       case 'error': this.emit('error', Object.assign(new Error(message.error), { code: message.code })); break
       case 'exit': this.exitCode = message.code; this.signalCode = message.signal; this.emit('exit', message.code, message.signal); break
-      case 'killed': this.resolveKilled(); break
+      case 'killed':
+        this.resolveKilled()
+        if (message.error) this.emit('killFailed', new Error(message.error))
+        break
       case 'close':
         if (this.closed) break
         this.closed = true
@@ -81,6 +86,7 @@ export class RelayChild extends EventEmitter {
   }
   fail(error: Error): void {
     if (this.closed) return
+    this.emit('disconnected', error)
     this.receive({ id: this.id, type: 'error', error: error.message })
     this.receive({ id: this.id, type: 'exit', code: null, signal: null })
     this.receive({ id: this.id, type: 'close', code: null, signal: null })

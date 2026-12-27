@@ -200,6 +200,7 @@
   "daemonUnresponsive": "Codex 공용 서버가 시작 명령 이후에도 응답하지 않습니다.",
   "codexCode": "Codex 오류 코드 {{code}}",
   "codexPending": "이전 Codex 작업이 아직 종료되지 않았습니다.",
+  "codexStopFailed": "Codex 팀원 중지에 실패했습니다. {{message}}",
   "restoreImage": "이 사진은 입력창에 복원할 수 없습니다.",
   "pastedImage": "붙여넣은 사진.png",
   "restoreAttachment": "이 첨부는 입력창에 복원할 수 없습니다.",
