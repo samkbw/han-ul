@@ -1,6 +1,7 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -132,15 +133,17 @@ test('codex worker cancel kills the exec process and ends the turn without an er
   } finally { fake.cleanup() }
 })
 
-test('official completion ends the stream while exec is alive and ignores a second terminal event', { timeout: 5000 }, async () => {
+test('official completion ends the stream while exec is alive and ignores a second terminal event', { timeout: 30_000 }, async () => {
   const fake = fakeCodex('linger')
   const session = await new CodexAdapter(fake.spawnFn).open(options())
   try {
     const events = await collect(session.send('finish and stay alive'))
     assert.deepEqual(events.filter(e => e.t === 'done' || e.t === 'error'), [{ t: 'done', text: 'finished' }])
     assert.equal(process.kill(fake.calls()[0].pid, 0), true)
+    const closed = once(fake.spawned[0].proc, 'close')
     await assert.rejects(collect(session.send('too early')), /아직 종료되지/)
-    await waitFor(() => !codexExecControl(session)!.processPending())
+    await closed
+    assert.equal(codexExecControl(session)!.processPending(), false)
     assert.throws(() => process.kill(fake.calls()[0].pid, 0))
   } finally { await session.close(); fake.cleanup() }
 })

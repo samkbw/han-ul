@@ -3,7 +3,7 @@
   "team": "AI team",
   "taskDone": "{{worker}} finished: {{task}}",
   "taskFailed": "{{worker}} failed: {{task}}",
-  "question": "Question from team member: {{question}}",
+  "question": "Question from teammate: {{question}}",
   "permission": "Permission request · {{requester}} · {{tool}}",
   "solo": "Han-ul team · Switched to solo mode",
   "limit": "Team usage reached the assignment limit. To continue, enable “Keep assigning tasks above {{percent}}% usage” in the team panel.",
@@ -16,6 +16,6 @@
   "failedIcon": "⚠️ Task failed",
   "doneIcon": "✅ All done",
   "leadAccount": "Lead ({{account}})",
-  "workerAccount": "Team member ({{account}}) · {{task}}",
+  "workerAccount": "Teammate ({{account}}) · {{task}}",
   "windowTitle": "Han-ul Notifications"
 }

@@ -24,6 +24,7 @@ export async function startRenderer(render: () => void): Promise<void> {
     await initI18n(code, packs)
     document.documentElement.lang = i18n.language
     const page = location.pathname.split('/').pop()
+    if (page === 'index.html') document.title = t('common:appName')
     if (page === 'schedule-detail.html') document.title = t('schedule:detail')
     if (page === 'update.html') document.title = t('update:windowTitle')
     if (page === 'notice.html') document.title = t('notify:windowTitle')

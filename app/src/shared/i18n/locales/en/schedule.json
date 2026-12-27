@@ -103,7 +103,7 @@
   "calendar": "Calendar",
   "todayMarker": " · Today",
   "addDay": "Add on this date",
-  "addDayText": " Add on this date",
+  "addDayText": " Add",
   "showAll": "Show all",
   "searchLabel": "Title, details, date or status",
   "noResults": "No results.",
@@ -196,7 +196,7 @@
   "remaining_other": "Show {{count}} more",
   "recent_one": "Last {{count}} day",
   "recent_other": "Last {{count}} days",
-  "count_one": "{{count}} event",
-  "count_other": "{{count}} events",
+  "count_one": "{{count}}",
+  "count_other": "{{count}}",
   "anyTime": "Any time"
 }
