@@ -75,10 +75,10 @@ export function WorkerRules({ refreshVersion, onDirtyChange }: { refreshVersion:
   }
 
   return <div className="rules-pair">
-    <h4>{t('rules:teamRules')}</h4>
+    <h4>{t('rules:teammateRules')}</h4>
     <p className="muted rule-scope">{t('rules:teamScope')}</p>
     {!file && !error && <p className="muted">{t('rules:reading')}</p>}
-    {file && <form className="rules-details" onSubmit={e => {
+    {file && <form className="rules-details worker-rules-form" onSubmit={e => {
       e.preventDefault()
       if (busy || !dirty || !loaded) return
       const nextBody = body === editorText(loaded.body) ? loaded.body : body

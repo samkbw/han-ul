@@ -17,6 +17,8 @@
 .schedule-add { margin-top: 6px; }
 .schedule-form { margin-top: var(--space-4); --schedule-label-width: 86px; --schedule-input-height: 34px; }
 .schedule-form fieldset, .schedule-settings { border: 0; margin: 0; padding: 0; min-width: 0; }
+.schedule-settings > .switch { display: flex; }
+.schedule-settings > .switch + .switch { margin-top: var(--space-2); }
 .schedule-form fieldset, .schedule-when { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .schedule-form fieldset { gap: var(--space-4); }
 .schedule-when, .schedule-form .schedule-reminders, .schedule-form .schedule-content-field { border-top: 1px solid var(--border); padding-top: var(--space-4); }

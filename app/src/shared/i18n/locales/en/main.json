@@ -195,7 +195,7 @@
   "scheduleInactive": "Check that this schedule item is still active.",
   "chooseChatAccount": "Choose an AI account to start the conversation.",
   "schedulePrompt": "Help me with this schedule item, starting with the next step: {{title}}",
-  "invalidRoom": "Check the messenger room.",
+  "invalidRoom": "Check the Han-ul Mini chat.",
   "windowMissing": "Window not found.",
   "invalidProject": "Check the project.",
   "revertTitle": "Discard changes",

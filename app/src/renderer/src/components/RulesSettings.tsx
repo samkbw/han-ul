@@ -158,7 +158,7 @@ export function RulesSettings({ project, leadProvider, ref }: { project: Project
     setProjectRules(previous => ({ ...previous, [project.id]: pair }))
   }
   const selectedScope = project ? scope : 'global'
-  // 사용량 규칙을 적용하면 팀 규칙도 함께 고쳐질 수 있어 다시 읽는다
+  // 사용량 규칙을 적용하면 팀원 규칙도 함께 고쳐질 수 있어 다시 읽는다
   const [teamRulesVersion, setTeamRulesVersion] = useState(0)
   const [teamRulesRefresh, setTeamRulesRefresh] = useState(0)
   const [usageRulesVersion, setUsageRulesVersion] = useState(0)

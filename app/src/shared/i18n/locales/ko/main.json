@@ -189,7 +189,7 @@
   "scheduleInactive": "현재 진행할 수 있는 일정인지 확인해 주세요.",
   "chooseChatAccount": "대화를 시작할 AI 계정을 선택해 주세요.",
   "schedulePrompt": "이 일정을 진행하는 데 필요한 다음 단계부터 도와줘: {{title}}",
-  "invalidRoom": "메신저 방을 확인해 주세요.",
+  "invalidRoom": "한울 미니 대화를 확인해 주세요.",
   "windowMissing": "창을 찾을 수 없습니다.",
   "invalidProject": "프로젝트를 확인해 주세요.",
   "revertTitle": "변경 사항 되돌리기",

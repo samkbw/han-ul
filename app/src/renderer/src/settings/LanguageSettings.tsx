@@ -1,4 +1,4 @@
-// 설정 → 일반 → 화면: 표시 언어 고르기, 언어 팩 만들기·추가·삭제. 바꾼 언어는 다시 시작해야 적용된다.
+// 설정 → 일반 → 언어·언어팩 만들기: 표시 언어 고르기, 언어 팩 만들기·추가·삭제. 바꾼 언어는 다시 시작해야 적용된다.
 import { useEffect, useState } from 'react'
 import { t } from '../../../shared/i18n'
 import type { AddPackResult, BuiltinLanguage, LanguageView } from '../../../shared/i18n/packTypes'
@@ -7,9 +7,10 @@ import { confirmDialog } from '../confirm'
 
 const GUIDE_URL = 'https://github.com/samkbw/han-ul/blob/main/TRANSLATING.md'
 
-export function LanguageSettings({ onError }: { onError: (message: string) => void }) {
+export function LanguageSettings({ hidden, onError }: { hidden: boolean; onError: (message: string) => void }) {
   const [view, setView] = useState<LanguageView>()
-  const [sample, setSample] = useState<BuiltinLanguage>('en')
+  const [sample, setSample] = useState<BuiltinLanguage>()
+  const fileLanguage = sample ?? (view?.activeCode === 'ko' ? 'ko' : 'en')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [invalid, setInvalid] = useState<Extract<AddPackResult, { status: 'invalid' }>>()
@@ -31,7 +32,7 @@ export function LanguageSettings({ onError }: { onError: (message: string) => vo
     })) await api.invoke('app.restart')
   }
   const choose = (setting: string) => run(async () => apply(await api.invoke('settings.setLanguage', setting)))
-  const create = () => run(async () => { if (await api.invoke('settings.createLanguagePack', sample)) setNote(t('settings:packSampleSaved')) })
+  const create = () => run(async () => { if (await api.invoke('settings.createLanguagePack', fileLanguage)) setNote(t('settings:packFileSaved')) })
   const add = () => run(async () => {
     const result = await api.invoke('settings.addLanguagePack')
     if (result?.status === 'invalid') setInvalid(result)
@@ -50,28 +51,51 @@ export function LanguageSettings({ onError }: { onError: (message: string) => vo
 
   if (!view) return null
   const packs = view.languages.filter(language => language.hasPack)
-  return <div className="field"><span>{t('settings:displayLanguage')}</span>
-    <select aria-label={t('settings:displayLanguage')} value={view.setting} disabled={busy} onChange={e => void choose(e.target.value)}>
-      <option value="system">{t('settings:systemLanguage')}</option>
-      {view.languages.map(({ code, name, builtin }) => <option key={code} value={code}>{builtin ? name : `${name} (${code})`}</option>)}
-    </select>
-    <p className="muted">{t('settings:displayLanguageHint')}</p>
-    <p className="card-row">
-      <span>{t('settings:packSampleLanguage')}</span>
-      <select aria-label={t('settings:packSampleLanguage')} value={sample} disabled={busy} onChange={e => setSample(e.target.value as BuiltinLanguage)}>
-        {view.languages.filter(language => language.builtin).map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-      </select>
-      <button className="small" disabled={busy} onClick={() => void create()}>{t('settings:createPack')}</button>
-      <button className="small" disabled={busy} onClick={() => void add()}>{t('settings:addPack')}</button>
-      <button className="small" onClick={() => void api.invoke('links.openWeb', GUIDE_URL).catch(e => onError(errText(e)))}>{t('settings:packGuide')}</button>
-    </p>
-    {packs.map(({ code, name, builtin }) => <p key={code} className="card-row">
-      <span>{builtin ? t('settings:customPack', { name }) : `${name} (${code})`}</span>
-      {code === view.activeCode && <span className="muted">{t('settings:packInUse')}</span>}
-      <button className="small" disabled={busy} aria-label={t('settings:removePackLabel', { name })} onClick={() => void remove(code, name, builtin)}>{t('common:delete')}</button></p>)}
-    {note && <p role="status" className="note-text">{note}</p>}
-    {invalid && <div role="alert" className="error-text"><p>{t('settings:packRejected')}</p>
-      <ul>{invalid.problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
-      {invalid.more > 0 && <p>{t('settings:packMoreProblems', { count: invalid.more })}</p>}</div>}
-  </div>
+  return <>
+    <section hidden={hidden} className="settings-section">
+      <h3>{t('settings:language')}</h3>
+      <div className="field"><span>{t('settings:displayLanguage')}</span>
+        <select aria-label={t('settings:displayLanguage')} value={view.setting} disabled={busy} onChange={e => void choose(e.target.value)}>
+          <option value="system">{t('settings:systemLanguage')}</option>
+          {view.languages.map(({ code, name, builtin }) => <option key={code} value={code}>{builtin ? name : `${name} (${code})`}</option>)}
+        </select>
+        <p className="muted">{t('settings:displayLanguageHint')}</p>
+      </div>
+    </section>
+    <section hidden={hidden} className="settings-section">
+      <h3>{t('settings:createPack')}</h3>
+      <p className="muted">{t('settings:packIntro')}</p>
+      <div className="field">
+        <span>{t('settings:packSaveStep')}</span>
+        <div className="card-row">
+          <select aria-label={t('settings:packFileLanguage')} value={fileLanguage} disabled={busy} onChange={e => setSample(e.target.value as BuiltinLanguage)}>
+            {view.languages.filter(language => language.builtin).map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+          </select>
+          <button className="small" disabled={busy} onClick={() => void create()}>{t('common:save')}</button>
+        </div>
+      </div>
+      <div className="field">
+        <span>{t('settings:packEditStep')}</span>
+        <p className="muted">{t('settings:packExample')}</p>
+        <p className="muted">{t('settings:packNewLanguage')}</p>
+        <div className="card-row">
+          <button className="small" onClick={() => void api.invoke('links.openWeb', GUIDE_URL).catch(e => onError(errText(e)))}>{t('settings:packGuide')}</button>
+        </div>
+      </div>
+      <div className="field">
+        <span>{t('settings:packAddStep')}</span>
+        <div className="card-row">
+          <button className="small" disabled={busy} onClick={() => void add()}>{t('settings:addPack')}</button>
+        </div>
+      </div>
+      {packs.map(({ code, name, builtin }) => <p key={code} className="card-row">
+        <span>{builtin ? t('settings:customPack', { name }) : `${name} (${code})`}</span>
+        {code === view.activeCode && <span className="muted">{t('settings:packInUse')}</span>}
+        <button className="small" disabled={busy} aria-label={t('settings:removePackLabel', { name })} onClick={() => void remove(code, name, builtin)}>{t('common:delete')}</button></p>)}
+      {note && <p role="status" className="note-text">{note}</p>}
+      {invalid && <div role="alert" className="error-text"><p>{t('settings:packRejected')}</p>
+        <ul>{invalid.problems.map((problem, index) => <li key={index}>{problem}</li>)}</ul>
+        {invalid.more > 0 && <p>{t('settings:packMoreProblems', { count: invalid.more })}</p>}</div>}
+    </section>
+  </>
 }

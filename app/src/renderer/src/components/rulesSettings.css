@@ -14,6 +14,10 @@
 .rule-draft-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2, 8px); }
 .rules-file-preview { white-space: pre-wrap; overflow-wrap: anywhere; }
 .worker-rules-path { overflow-wrap: anywhere; }
+.worker-rules-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.worker-rules-form > * { margin: 0; }
+.worker-rules-form > label:not(.switch) { display: flex; align-items: center; gap: var(--space-2); }
+.worker-rules-form input[type="number"] { width: 72px; flex: none; order: -1; }
 .usage-rule-list { display: grid; gap: 8px; padding-inline-start: 24px; }
 .usage-rule-list textarea { display: block; width: 100%; resize: vertical; }
 /* 규칙 칸마다 적용 범위 한 줄, 사용량은 전역 규칙 안의 묶음이라 들여쓴다 */

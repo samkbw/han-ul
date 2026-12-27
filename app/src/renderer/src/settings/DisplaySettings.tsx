@@ -45,17 +45,17 @@ export function DisplaySettings({ onError }: { onError: (message: string) => voi
         <button className="small" aria-label={t('settings:zoomIn')} onClick={() => zoomBy('in')}>+</button>
         <button className="small" disabled={zoom === 0} onClick={() => zoomBy('reset')}>{t('settings:actualSize')}</button>
       </p><p className="muted">{t('settings:zoomHint')}</p></div>
-    {config && <label className="field"><span>{t('settings:followSystem')}</span>
-      <input type="checkbox" aria-label={t('settings:followSystem')} checked={config.followSystem} onChange={e => saveConfig({ ...config, followSystem: e.target.checked })} />
-      <p className="muted">{t('settings:followSystemHint')}</p></label>}
+    {config && <div className="field">
+      <label className="switch"><input type="checkbox" role="switch" checked={config.followSystem} onChange={e => saveConfig({ ...config, followSystem: e.target.checked })} /><span className="switch-track" />{t('settings:followSystem')}</label>
+      <p className="muted">{t('settings:followSystemHint')}</p></div>}
     {config?.followSystem ? <>{themeSelect(t('settings:lightTheme'), 'lightTheme', false)}{themeSelect(t('settings:darkTheme'), 'darkTheme', true)}</>
       : <div className="field"><span>{t('settings:theme')}</span>
         <div className="segmented wide" role="radiogroup" aria-label={t('settings:theme')}>
           {THEME_OPTIONS.map(o => <button key={o.value} role="radio" aria-checked={config?.theme === o.value} className={config?.theme === o.value ? 'on' : ''} onClick={() => void changeTheme(o.value).catch(err => onError(errText(err)))}>{o.label}</button>)}
         </div>{config && theme !== config.theme && <p className="muted">{t('settings:contrastActive', { theme: THEME_OPTIONS.find(o => o.value === theme)?.label ?? '' })}</p>}</div>}
-    {config && <label className="field"><span>{t('settings:followContrast')}</span>
-      <input type="checkbox" aria-label={t('settings:followContrast')} checked={config.followHighContrast} onChange={e => saveConfig({ ...config, followHighContrast: e.target.checked })} />
-      <p className="muted">{t('settings:followContrastHint')}</p></label>}
+    {config && <div className="field">
+      <label className="switch"><input type="checkbox" role="switch" checked={config.followHighContrast} onChange={e => saveConfig({ ...config, followHighContrast: e.target.checked })} /><span className="switch-track" />{t('settings:followContrast')}</label>
+      <p className="muted">{t('settings:followContrastHint')}</p></div>}
     {display && <div className="field"><span>{t('settings:density')}</span>
       <div className="segmented wide" role="radiogroup" aria-label={t('settings:density')}>
         {DENSITY_OPTIONS.map(o => <button key={o.value} role="radio" aria-checked={display.density === o.value} className={display.density === o.value ? 'on' : ''} onClick={() => saveDisplay({ ...display, density: o.value })}>{o.label}</button>)}

@@ -274,21 +274,21 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
         {page === 'general' && <VersionSettings />}
         {page === 'general' && followUp && followUp.modes.length > 0 && <section className="settings-section">
           <h3>{t('settings:codexChat')}</h3>
-          <label className="field"><span>Follow-up behavior</span>
-            <select aria-label="Follow-up behavior" value={followUp.modes.includes(followUp.mode) ? followUp.mode : followUp.modes.includes('steer') ? 'steer' : followUp.modes[0]}
+          <label className="field"><span>{t('settings:followUp')}</span>
+            <select aria-label={t('settings:followUp')} value={followUp.modes.includes(followUp.mode) ? followUp.mode : followUp.modes.includes('steer') ? 'steer' : followUp.modes[0]}
               onChange={e => void api.invoke('settings.codexFollowUp', e.target.value as FollowUpMode).then(setFollowUp).catch(err => setError(errText(err)))}>
-              {followUp.modes.map(mode => <option key={mode} value={mode}>{mode === 'queue' ? 'Queue' : mode === 'steer' ? 'Steer' : 'Interrupt'}</option>)}
+              {followUp.modes.map(mode => <option key={mode} value={mode}>{t(`settings:followUp_${mode}`)}</option>)}
             </select><p className="muted">{t('settings:followUpHint')}</p>
           </label>
         </section>}
-        <section hidden={page !== 'general'} id="set-display" className="settings-section">
-          <h3>{t('settings:display')}</h3>
-          <label className="field"><span>{t('settings:launchAtLogin')}</span>
-            <input type="checkbox" aria-label={t('settings:launchAtLogin')} checked={win.launchAtLogin} onChange={e => win.setLaunchAtLogin(e.target.checked)} />
-            <p className="muted">{t('settings:launchHint')}</p></label>
-          {win.launchAtLogin && <label className="field"><span>{t('settings:launchMini')}</span>
-            <input type="checkbox" aria-label={t('settings:launchMini')} checked={win.loginShowMini} onChange={e => win.setLoginShowMini(e.target.checked)} />
-            <p className="muted">{t('settings:launchMiniHint')}</p></label>}
+        <section hidden={page !== 'general'} className="settings-section">
+          <h3>{t('settings:startupAndExit')}</h3>
+          <div className="field">
+            <label className="switch"><input type="checkbox" role="switch" checked={win.launchAtLogin} onChange={e => win.setLaunchAtLogin(e.target.checked)} /><span className="switch-track" />{t('settings:launchAtLogin')}</label>
+            <p className="muted">{t('settings:launchHint')}</p></div>
+          {win.launchAtLogin && <div className="field">
+            <label className="switch"><input type="checkbox" role="switch" checked={win.loginShowMini} onChange={e => win.setLoginShowMini(e.target.checked)} /><span className="switch-track" />{t('settings:launchMini')}</label>
+            <p className="muted">{t('settings:launchMiniHint')}</p></div>}
           <div className="field"><span>{t('settings:openOnLaunch')}</span>
             <div className="segmented wide" role="radiogroup" aria-label={t('settings:openOnLaunch')}>
               {OPEN_ON_LAUNCH_OPTIONS.map(o => <button key={o.value} role="radio" aria-checked={win.openOnLaunch === o.value} className={win.openOnLaunch === o.value ? 'on' : ''} onClick={() => win.setOpenOnLaunch(o.value)}>{o.label}</button>)}
@@ -297,8 +297,15 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
             <select aria-label={t('settings:closeAction')} value={win.closeAction} onChange={e => win.setCloseAction(e.target.value as CloseAction)}>
               <option value="tray">{t('settings:keepInTray')}</option><option value="quit">{t('settings:quit')}</option>
             </select><p className="muted">{t('settings:closeHint')}</p></label>
-          <LanguageSettings onError={setError} />
+        </section>
+        <LanguageSettings hidden={page !== 'general'} onError={setError} />
+        <section hidden={page !== 'general'} id="set-display" className="settings-section">
+          <h3>{t('settings:display')}</h3>
           <DisplaySettings onError={setError} />
+        </section>
+        <section hidden={page !== 'general'} id="set-messenger" className="settings-section">
+          <h3>{t('messenger:title')}</h3>
+          {page === 'general' && <MessengerSettingsFields onError={setError} />}
           <div className="field"><span>{t('settings:miniFolder')}</span>
             <p className="card-row"><span className="mono small-text" title={workspace ?? ''}>{workspace ?? t('settings:reading')}</span>
               <button className="small" onClick={() => void work(async () => { const w = await api.invoke('basic.changeWorkspace'); if (w) { setWorkspace(w.path); onWorkspace?.(w) } })}>{t('settings:change')}</button></p>
@@ -306,9 +313,6 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
         </section>
         {page === 'general' && <section id="set-fonts" className="settings-section"><h3>{t('settings:fonts')}</h3><FontSettings onError={setError} /></section>}
         {page === 'general' && <section className="settings-section"><ScheduleSettingsFields onError={setError} /></section>}
-        <section hidden={page !== 'general'} id="set-messenger" className="settings-section">
-          {page === 'general' && <MessengerSettingsFields onError={setError} />}
-        </section>
         {page === 'shortcuts' && <section id="set-shortcuts" className="settings-section"><h3>{t('settings:shortcutsPage')}</h3><ShortcutsSettings onError={setError} /></section>}
         <section hidden={page !== 'plugins'} id="set-plugins" className="settings-section"><h3>{t('settings:pluginsPage')}</h3>{page === 'plugins' && <PluginsPanel projectId={project?.id} />}</section>
         {page === 'connections' && <section id="set-connections" className="settings-section">

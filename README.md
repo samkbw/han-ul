@@ -22,11 +22,11 @@ One lead keeps the conversation and the decisions, and hands work that can be sp
 - **One workspace**: Browse files, edit code, use a terminal and browser, and review Git changes next to the conversation.
 - **Queued messages**: Send the next message while the AI is still answering, then edit it, cancel it or send it right away.
 - **Multiple accounts**: Add several Claude and Codex accounts and check their usage.
-  - Work normally goes to teammate accounts. The lead's account is used only when it has more usage left than the teammates by at least the "Lead margin" in the team rules (default 10 percentage points). Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. That way the teammate and lead accounts take turns at a sensible pace, without work piling up on one account or switching too often.
-  - Accounts without 5-hour or weekly limits, such as API keys, are shown as unlimited. Their usage is not compared, and by default they get work after subscription accounts. You can change this order in the team rules.
+  - Work normally goes to teammate accounts. Under Teammate rules, you can set how much more usage the lead must have left than teammates to take a task (default 10 percentage points). Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. That way the teammate and lead accounts take turns at a sensible pace, without work piling up on one account or switching too often.
+  - Accounts without 5-hour or weekly limits, such as API keys, are shown as unlimited. Their usage is not compared, and by default they get work after subscription accounts. You can change this order in the teammate rules.
   - Enterprise accounts have not been verified with a real account yet. For now, they are treated like subscription accounts if 5-hour or weekly limits are reported, and as unlimited if those limits are empty.
 - **Schedule**: Manage tasks and events on a calendar with reminders, or ask the AI to add them for you.
-- **Han-ul Mini**: Check conversations and your schedule in a small messenger-style window.
+- **Han-ul Mini**: Check conversations and your schedule in a small chat window.
 
 ![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.png)
 
@@ -60,7 +60,7 @@ Follow the terms for each tool you use. Policy changes may prevent you from usin
 
 Han-ul is independent of Anthropic and OpenAI. Trademarks belong to their respective owners.
 
-[MIT License](app/LICENSE) · Copyright © 2026 samkbw
+[MIT License](LICENSE) · Copyright © 2026 samkbw
 
 ## Code signing policy
 

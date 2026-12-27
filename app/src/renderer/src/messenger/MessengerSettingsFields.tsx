@@ -1,4 +1,4 @@
-// 설정 › 메신저: 완료한 방·자동 정리·긴 방 안내(권장값 표시, 권장값으로 되돌리기)
+// 설정 › 한울 미니: 완료한 방·자동 정리·긴 방 안내(권장값 표시, 권장값으로 되돌리기)
 import { t } from '../../../shared/i18n'
 import { formatNumber } from '../../../shared/i18n/format'
 import { useState } from 'react'
@@ -25,7 +25,6 @@ export function MessengerSettingsFields({ onError }: { onError: (m: string) => v
     </div>
   const custom = settings.autoTidyDays !== 0 && settings.autoTidyDays !== R.autoTidyDays
   return <>
-    <h3>{t('messenger:title')}</h3>
     <div className="field"><span>{t('messenger:completedChats')}</span>
       {seg(t('messenger:completedChats'), settings.readOnly, [[true, t('messenger:readOnly', { hint: mark(R.readOnly) })], [false, t('messenger:keepWriting', { hint: mark(!R.readOnly) })]], v => save({ readOnly: v }))}
       <p className="muted">{t('messenger:readOnlyHint')}</p></div>

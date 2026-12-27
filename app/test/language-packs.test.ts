@@ -159,6 +159,11 @@ test('both samples install unchanged and built-in packs keep their language name
     const name = code === 'ko' ? '한국어' : 'English'
     assert.equal(await packs.createTemplate(code), true)
     const data = JSON.parse(readFileSync(sample, 'utf8'))
+    const settings = resources[code].settings
+const instructions = data.instructions.join(' ')
+    for (const label of [settings.createPack, settings.addPack, settings.language]) {
+      assert.ok(instructions.includes(label), label)
+    }
     assert.equal(data.code, code)
     assert.equal(data.name, name)
     assert.deepEqual(data.messages, resources[code])
