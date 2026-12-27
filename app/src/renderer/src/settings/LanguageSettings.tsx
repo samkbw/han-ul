@@ -65,29 +65,28 @@ export function LanguageSettings({ hidden, onError }: { hidden: boolean; onError
     <section hidden={hidden} className="settings-section">
       <h3>{t('settings:createPack')}</h3>
       <p className="muted">{t('settings:packIntro')}</p>
-      <div className="field">
-        <span>{t('settings:packSaveStep')}</span>
-        <div className="card-row">
-          <select aria-label={t('settings:packFileLanguage')} value={fileLanguage} disabled={busy} onChange={e => setSample(e.target.value as BuiltinLanguage)}>
-            {view.languages.filter(language => language.builtin).map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-          </select>
-          <button className="small" disabled={busy} onClick={() => void create()}>{t('common:save')}</button>
-        </div>
-      </div>
-      <div className="field">
-        <span>{t('settings:packEditStep')}</span>
-        <p className="muted">{t('settings:packExample')}</p>
-        <p className="muted">{t('settings:packNewLanguage')}</p>
-        <div className="card-row">
+      <ol className="language-pack-steps">
+        <li><strong>{t('settings:packStepSave')}</strong>
+          <p className="muted">{t('settings:packSaveHint')}</p>
+          <div className="card-row">
+            <select aria-label={t('settings:packFileLanguage')} value={fileLanguage} disabled={busy} onChange={e => setSample(e.target.value as BuiltinLanguage)}>
+              {view.languages.filter(language => language.builtin).map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
+            </select>
+            <button className="small" disabled={busy} onClick={() => void create()}>{t('settings:savePack')}</button>
+          </div>
+        </li>
+        <li><strong>{t('settings:packStepEdit')}</strong>
+          <p className="muted">{t('settings:packEditHint')}</p>
+          <p className="muted">{t('settings:packEditExample')}</p>
+          <p className="muted">{t('settings:packNewLanguage')}</p>
           <button className="small" onClick={() => void api.invoke('links.openWeb', GUIDE_URL).catch(e => onError(errText(e)))}>{t('settings:packGuide')}</button>
-        </div>
-      </div>
-      <div className="field">
-        <span>{t('settings:packAddStep')}</span>
-        <div className="card-row">
+        </li>
+        <li><strong>{t('settings:packStepAdd')}</strong>
+          <p className="muted">{t('settings:packAddHint')}</p>
           <button className="small" disabled={busy} onClick={() => void add()}>{t('settings:addPack')}</button>
-        </div>
-      </div>
+        </li>
+      </ol>
+      {packs.length > 0 && <div className="field"><span>{t('settings:installedPacks')}</span></div>}
       {packs.map(({ code, name, builtin }) => <p key={code} className="card-row">
         <span>{builtin ? t('settings:customPack', { name }) : `${name} (${code})`}</span>
         {code === view.activeCode && <span className="muted">{t('settings:packInUse')}</span>}

@@ -1020,6 +1020,8 @@ body.row-resizing iframe, body.row-resizing .xterm-host { pointer-events: none; 
 .settings-menu button { cursor: default; text-align: left; }
 .settings-menu button.on { background: var(--bg-soft); font-weight: 600; }
 .settings-layout > .panel-body { min-width: 0; }
+.language-pack-steps { display: grid; gap: var(--space-4); margin: var(--space-3) 0; padding-inline-start: 20px; }
+.language-pack-steps p { margin: var(--space-1) 0; }
 .settings-section[hidden] { display: none; }
 .progress-diffs { margin: 6px 0; font-size: 12px; }
 details.progress-diff { cursor: default; }
