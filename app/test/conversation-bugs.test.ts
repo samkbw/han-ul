@@ -47,7 +47,7 @@ test('after handoff a Claude background turn accepts input and can be stopped, w
     assert.equal(service.snapshot(id).requestId, undefined)
     assert.equal(service.snapshot(id).awaitingFirstUserEcho, false)
 
-    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], worker: 'codex' }])
+    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     f.adapters.codex.sessions[0].emit({ t: 'done', text: '워커 결과 본문' })
     await waitFor(() => service.orchestra.status(id, taskId)[0].status === 'done')
@@ -188,7 +188,7 @@ test('a worker result fetched when status becomes terminal skips automatic deliv
     if (event.conversationId === id) fetched = service.orchestra.call(id, 'task_status', { taskId: event.taskId })
   })
   try {
-    service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], worker: 'codex' }])
+    service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     f.adapters.codex.sessions[0].emit({ t: 'done', text: '조회 결과' })
     await waitFor(() => !!fetched)
@@ -202,7 +202,7 @@ test('a worker result fetched when status becomes terminal skips automatic deliv
 async function finishWorker(f: ReturnType<typeof fixture>, service: ReturnType<ReturnType<typeof fixture>['createService']>, id: string, text = '워커 결과 본문') {
   f.adapters.codex.readUsage = async () => ({ windows: [{ label: 'primary', percent: 20 }], checkedAt: Date.now() })
   const before = f.adapters.codex.sessions.length
-  const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], worker: 'codex' }])
+  const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
   await waitFor(() => !!f.adapters.codex.sessions[before]?.sent.length)
   f.adapters.codex.sessions[before].emit({ t: 'done', text })
   await waitFor(() => service.orchestra.status(id, taskId)[0].status === 'done')

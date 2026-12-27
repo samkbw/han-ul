@@ -8,7 +8,7 @@ const HEAD = `You run inside the Han-ul (한울) desktop app.`
 /** 팀 안내와 일 맡기기 안내(오케스트라일 때만 준다) */
 export const TEAM_INSTRUCTIONS = `Your role is LEAD. Work in the open project folder.
 Follow the teammate rules when delegating. Native subagents are unrestricted.
-Delegate to teammates only with Han-ul tools: dispatch_tasks returns task ids immediately; continue_task follows up in the same teammate session. Include the files the teammate may change; an empty files list means read-only and must be stated in the task. Results and questions arrive as new inputs; answer teammate questions with continue_task. Do not poll or wait for teammates; finish the current turn so the user can keep talking.
+Delegate to teammates only with Han-ul tools: dispatch_tasks returns task ids immediately; continue_task follows up in the same teammate session. Include the files the teammate may change; for a read-only task leave files empty and set readOnly to true. Results and questions arrive as new inputs; answer teammate questions with continue_task. Do not poll or wait for teammates; finish the current turn so the user can keep talking.
 If the user's rules name other orchestration commands, follow their intent with Han-ul tools (get_usage, dispatch_tasks, continue_task, task_status) instead.`
 /** 단독: 맡을 팀원이 없어 혼자 일한다. 사용자가 팀을 계속 쓰자고 할 때만 keep_team */
 export const SOLO_INSTRUCTIONS = `Work in the open project folder by yourself. Do not assign new tasks to teammates. Use continue_task to follow up on a task already assigned to a teammate. Native subagents are unrestricted.

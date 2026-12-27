@@ -156,7 +156,7 @@ test('실제 대화 서비스는 여러 대화의 리드와 워커를 합산한�
     conversations.send(first.id, '첫 질문')
     conversations.send(second.id, '둘째 질문')
     await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length && !!f.adapters.codex.sessions[0]?.sent.length)
-    const { taskIds: [taskId] } = conversations.orchestra.dispatch(first.id, [{ title: '확인', prompt: '읽기 전용으로 확인해 주세요.', files: [], worker: 'codex' }])
+    const { taskIds: [taskId] } = conversations.orchestra.dispatch(first.id, [{ title: '확인', prompt: '읽기 전용으로 확인해 주세요.', files: [], readOnly: true, worker: 'codex' }])
     assert.equal(conversations.notificationActivity().leads, 2)
     assert.equal(conversations.notificationActivity().workers, 1)
     await conversations.orchestra.cancel(first.id, taskId)

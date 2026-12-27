@@ -189,6 +189,7 @@ export const claudeTextId = (messageId: string, textIndex: number): string => te
 export const claudeRecordTextId = (uuid: string, index: number): string => index === 0 ? uuid : `${uuid}:${index}`
 
 export type SubagentState = Extract<AiEvent, { t: 'subagent' }>['state']
+export type AiErrorCode = 'not_logged_in' | 'limit' | 'model' | 'process' | 'other'
 export type AiEvent =
   | { t: 'user'; id: string; clientId?: string; text: string; images?: string[]; display?: import('../../shared/ipc-types').Message[]; beforeId?: string; pendingSends?: string[]; requestId?: string; acknowledged?: boolean }
   | { t: 'inputSettled'; ids: string[]; pendingSends?: string[] }
@@ -210,7 +211,7 @@ export type AiEvent =
   | { t: 'done'; text: string; elapsedMs?: number }
   /** 진행 알림(압축·재시도·모델 변경·경고). kind = 공식 메시지 이름, label = 한울의 짧은 한국어 이름, text·detail = 공식 값 그대로 */
   | { t: 'notice'; kind: string; label: string; text: string; detail?: string }
-  | { t: 'error'; code: 'not_logged_in' | 'limit' | 'model' | 'process' | 'other'; message: string; blocked?: UsageBlock }
+  | { t: 'error'; code: AiErrorCode; message: string; blocked?: UsageBlock }
 export interface OpenOptions {
   acc: Account; cwd: string; conversationId?: string; role: 'lead' | 'worker'; model?: string; effort?: string; resumeId?: string
   title?: string; reviewOnly?: boolean

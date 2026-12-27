@@ -32,14 +32,14 @@ import type { Attachment } from '../../shared/ipc-types'
 import { rekeyWorkerTabs, workerTabs } from '../store/workerTabs'
 
 export type Task = { id: string; conversation_id: string; worker_account_id: string | null; session_id: string | null; title: string; files: string; status: 'running' | 'question' | 'done' | 'error' | 'cancelled' | 'stopped'; started_at: number; ended_at: number | null }
-export type TaskInput = { title: string; prompt: string; files: string[]; worker?: string; model?: string; effort?: string }
+export type TaskInput = { title: string; prompt: string; files: string[]; readOnly?: boolean; worker?: string; model?: string; effort?: string }
 type ConfirmedTeamUsage = { accountId: string; usage: Usage | null; keepVersion?: number }
 type AnnouncedMode = { solo: boolean; keep: boolean; unknown?: boolean }
 type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
 export type TaskMessage = { task: Task; accountId: string | null; kind: 'task_result' | 'task_question'; text: string; files?: ResultFile[]; undeclaredFiles?: string[] }
 
 export const normalizePrompt = (prompt: string): string => prompt.normalize('NFC').trim().replace(/\s+/g, ' ')
-const DISPATCH_KEYS = new Set<string>(['title', 'prompt', 'files', 'worker', 'model', 'effort'])
+const DISPATCH_KEYS = new Set<string>(['title', 'prompt', 'files', 'readOnly', 'worker', 'model', 'effort'])
 
 export class Orchestra {
   readonly bridge = new Bridge()
@@ -621,7 +621,9 @@ export class Orchestra {
         log.warn('orchestra', `dispatch rejected unknown keys: ${unknown.join(',')}`)
         throw new Error(`Unknown fields: ${unknown.join(', ')}. Use worker to specify Claude, Codex or an account ID.`)
       }
-      if (!task.files.length && !/\bread[- ]only\b/i.test(task.prompt) && !/읽기.?전용|조회만/.test(task.prompt)) throw new Error('If files is empty, specify read-only in prompt.')
+      if (task.readOnly !== undefined && typeof task.readOnly !== 'boolean') throw new Error('readOnly must be true or false.')
+      if (!task.files.length && !task.readOnly) throw new Error('If files is empty, set readOnly to true.')
+      if (task.files.length && task.readOnly) throw new Error('A readOnly task cannot list files to edit.')
       const selected = task.worker?.trim()
       if (task.worker !== undefined && (!selected || (!['codex', 'claude'].includes(selected.toLowerCase()) &&
         !this.db.prepare('SELECT 1 FROM accounts WHERE id=?').get(selected)))) {

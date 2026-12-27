@@ -67,7 +67,7 @@ for (const failure of ['close', 'persist', 'audit'] as const) test(`worker deliv
   const finished: string[] = []
   const off = events.on('task.finished', event => { finished.push(event.taskId) })
   try {
-    const { taskIds: [id] } = runtime.dispatch(c.id, [{ title: 'read', prompt: 'read-only', files: [], worker: 'codex' }])
+    const { taskIds: [id] } = runtime.dispatch(c.id, [{ title: 'read', prompt: 'read-only', files: [], readOnly: true, worker: 'codex' }])
     {
       await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
       const session = f.adapters.codex.sessions[0]

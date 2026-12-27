@@ -236,30 +236,22 @@ test('load and action responses can update state only for the latest live reques
   assert.ok(panel.includes('[accountId, projectId]'))
 })
 
-test('experimental initialization fallback stays cached after the rejected connection closes', async () => {
-  const servers: PluginServer[] = []
-  const adapter = new CodexAdapter(() => {
-    const server = new PluginServer()
-    if (!servers.length) {
-      server.stdin.removeAllListeners('data')
-      server.stdin.on('data', d => {
-        for (const line of String(d).split('\n').filter(Boolean)) {
-          const m = JSON.parse(line)
-          if (m.id !== undefined) server.stdout.write(JSON.stringify({ id: m.id, error: { message: 'experimental capability unsupported' } }) + '\n')
-        }
-      })
-    }
-    servers.push(server); return server as any
-  })
-  const service = new CodexPlugins(adapter, undefined, async () => JSON.stringify(methods))
-  try {
-    await service.list(account, cwd)
-    assert.equal(servers.length, 2)
-    assert.equal(servers[0].exitCode, 0)
-    await service.list(account, cwd)
-    assert.equal(servers.length, 2)
-    assert.equal((service as any).entries.size, 1)
-  } finally { await service.close(); for (const server of servers) server.kill() }
+test('experimental capability is requested only when the installed schema has it, on one connection', async () => {
+  for (const supported of [true, false]) {
+    const servers: PluginServer[] = [], initialized: any[] = []
+    const adapter = new CodexAdapter(() => {
+      const server = new PluginServer()
+      server.stdin.on('data', d => { for (const line of String(d).split('\n').filter(Boolean)) { const m = JSON.parse(line); if (m.method === 'initialize') initialized.push(m.params.capabilities) } })
+      servers.push(server); return server as any
+    })
+    const service = new CodexPlugins(adapter, undefined, async () => JSON.stringify([...methods, ...(supported ? ['experimentalApi'] : [])]))
+    try {
+      await service.list(account, cwd)
+      await service.list(account, cwd)
+      assert.equal(servers.length, 1)
+      assert.deepEqual(initialized, [supported ? { experimentalApi: true } : undefined])
+    } finally { await service.close(); for (const server of servers) server.kill() }
+  }
 })
 
 test('exit immediately after initialize cannot return a dead connection', async () => {

@@ -123,7 +123,8 @@ test('worker question reaches lead; popup includes account and title; read-only 
   const runtime = new Orchestra(f.db, f.dir, f.adapters, new Accounts(f.db, f.dir, f.adapters), permissions, m => messages.push(m), () => {}, async () => {})
   runtime.lookup = () => ({ cwd: f.cwd, projectId: f.project.id, leadId: f.service.snapshot(f.id).account!.id })
   try {
-    assert.throws(() => runtime.dispatch(f.id, [{ ...input, files: [] }]), /read-only/)
+    assert.throws(() => runtime.dispatch(f.id, [{ ...input, files: [], prompt: 'read-only' }]), /readOnly/)
+    assert.throws(() => runtime.dispatch(f.id, [{ ...input, readOnly: true }]), /readOnly/)
     const { taskIds: [id] } = runtime.dispatch(f.id, [input])
     assert.throws(() => runtime.dispatch(f.id, [input]), /File already assigned/)
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)

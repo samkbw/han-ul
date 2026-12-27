@@ -4,6 +4,7 @@ import { fileAttachment, type ImageInput } from '../attachments'
 import { attachmentsFrom } from '../transcript'
 import type { RestoredInput } from '../../shared/ipc-types'
 import type { FollowupSnapshot } from '../conversation/followups'
+import { codexMethodMissing } from './codexFeatures'
 import { log, logOp } from '../log'
 
 // QueuedSubmission from codex-cli 0.172.0 generate-json-schema --experimental.
@@ -66,7 +67,7 @@ export class CodexQueue {
       }
     }) }
     catch (e) {
-      if ((e as { code?: number }).code === -32601 || /unknown variant|method not found|unsupported|experimental/i.test(String(e))) {
+      if (codexMethodMissing(e)) {
         this.opts.disable(e); this.update([]); return
       }
       throw e

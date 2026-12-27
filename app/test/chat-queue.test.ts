@@ -27,7 +27,7 @@ test('Claude keeps a message outside the transcript until echo, including when h
   const { id } = service.create(f.project.id, '', 'claude')
   let sending: void | Promise<void> = undefined
   try {
-    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], worker: 'codex' }])
+    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     f.adapters.codex.sessions[0].emit({ t: 'done', text: '결과' })
     await waitFor(() => sent.length === 1)

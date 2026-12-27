@@ -6,7 +6,7 @@ import { CodexQueue } from './codexQueue'
 import { followUpModes } from '../../shared/codexFollowups'
 import path from 'node:path'
 import { cancelPermissionRequest } from '../permission'
-import { detectCodexFeatures, noCodexFeatures, persistCodexFeatures, codexFeatureNames, experimentalFeatures, type CodexFeatures, type FeatureName } from './codexFeatures'
+import { codexMethodMissing, detectCodexFeatures, noCodexFeatures, persistCodexFeatures, codexFeatureNames, experimentalFeatures, type CodexFeatures, type FeatureName } from './codexFeatures'
 import { codexInput } from '../attachments'
 import { codexMcpArgs } from './mcpArgs'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSetti
 import { codexModelInfo, unionEfforts } from './modelInfo'
 import { codexAssistantText, codexTurnElapsed, contextUsage, elicitationCard, fileChangeList, officialFields } from './types'
 import { codexActivityWithDiffs } from '../progress/activityDiffs'
-import type { Account, Adapter, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
+import type { Account, Adapter, AiErrorCode, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
 
 export function codexSettings(value: any): ProgramSettings {
   return { model: value.config?.model ?? 'default', effort: value.config?.model_reasoning_effort ?? 'default' }
@@ -67,6 +67,15 @@ export class CodexFollowupTurnEnded extends Error {
 
 export function windowsSandboxFailure(message: string): boolean {
   return /CreateProcess(?:WithLogonW|AsUserW).*?(?:1385|(?:failed|error|오류)[: ]+5\b)|Windows sandbox.*?(?:1385|(?:failed|error|os error)[: ]+5\b)/is.test(message)
+}
+
+/** 공식 CodexErrorInfo 값. 연결 오류는 함께 오는 HTTP 상태 코드로 본다 */
+export function codexErrorCode(info: unknown): AiErrorCode {
+  if (info === 'unauthorized') return 'not_logged_in'
+  if (info === 'modelNotFound') return 'model'
+  if (info === 'rateLimitExceeded') return 'limit'
+  if (info && typeof info === 'object' && Object.values(info).some(detail => detail?.httpStatusCode === 401)) return 'not_logged_in'
+  return 'process'
 }
 
 /** 공식 CodexErrorInfo 중 사용·지출 한도에 막힌 코드. 잠깐 몰림(rateLimitExceeded·serverOverloaded)은 막힘이 아니다 */
@@ -439,8 +448,8 @@ export class CodexAdapter implements Adapter {
       rpc = new Rpc(this.spawnFn, acc)
       await rpc.init()
       const account = await rpc.call('account/read', { refreshToken: false })
-      return parseCodexStatus(account.account ? 'Logged in' : 'Not logged in', account)
-    } catch (e) { return parseCodexStatus(e instanceof Error ? e.message : String(e)) }
+      return parseCodexStatus(account)
+    } catch (e) { return parseCodexStatus(null, e instanceof Error ? e.message : String(e)) }
     finally { await rpc?.close() }
   }
   async logout(acc: Account): Promise<void> {
@@ -601,13 +610,12 @@ export class CodexAdapter implements Adapter {
         .catch(e => {
           if (predicting?.turnId === sourceTurnId) predicting = undefined
           log.warn('codex', `thread/prediction/request error turn=${sourceTurnId} duration=${Date.now() - started}ms: ${String(e)}`)
-          // Only a missing/unsupported method turns the feature off; other failures just skip this prediction.
-          if (e?.code === -32601 || /unknown variant|method not found|unsupported|experimental/i.test(String(e?.message ?? e))) off('thread/prediction/request', String(e))
+          // Only a missing method turns the feature off; other failures just skip this prediction.
+          if (codexMethodMissing(e)) off('thread/prediction/request', String(e))
         })
     }
     let unsolicited: ((stream: AsyncIterable<import('./types').AiEvent>) => void) | undefined
     let followupChanged: () => void = () => undefined
-    const missing = (e: any) => e?.code === -32601 || /unknown variant|method not found|unsupported|experimental/i.test(String(e))
     const officialQueue = new CodexQueue({ call: (method, params) => rpc.call(method, params), threadId: () => session.sessionId,
       enabled: () => !!features.enabled['thread/queue'], disable: e => off('thread/queue', String(e)), idle: () => !dead && !queue && !turnId })
     officialQueue.onChange(() => followupChanged())
@@ -644,7 +652,7 @@ export class CodexAdapter implements Adapter {
     const steer = async (current: EventQueue | undefined, target: string, clientUserMessageId: string, input: unknown[]) => {
       try { await logOp('codex', 'turn/steer', () => rpc.call('turn/steer', { threadId: session.sessionId, expectedTurnId: target, clientUserMessageId, input })) }
       catch (e) {
-        if (missing(e)) { off('turn/steer', String(e)); followupChanged() }
+        if (codexMethodMissing(e)) { off('turn/steer', String(e)); followupChanged() }
         // codex-cli 0.172.0 turn_steer_inner returns this invalid request for input it did not submit.
         // An expected-turn mismatch reports another active turn, so it cannot authorize a new turn.
         if (e instanceof Error && (e as Error & { code?: number }).code === -32600 && e.message === 'no active turn to steer'
@@ -700,7 +708,7 @@ export class CodexAdapter implements Adapter {
         await turnStarted
         const target = followupTurn(current)
         try { await interrupt(target); return true }
-        catch (e) { if (!missing(e)) throw e; off('turn/interrupt', String(e)); followupChanged(); return false }
+        catch (e) { if (!codexMethodMissing(e)) throw e; off('turn/interrupt', String(e)); followupChanged(); return false }
       },
       async enqueue(prompt, options) {
         const current = queue
@@ -739,7 +747,7 @@ export class CodexAdapter implements Adapter {
           const startedAt = Date.now()
           log.info('codex', `/${slash.name} ${slash.method} start`)
           try {
-            if (!adapter.commandAvailable(slash.name)) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
+            if (!adapter.commandAvailable(slash.name) || slash.name !== 'mcp' && features.shapes.methods?.includes(slash.method) === false) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
             else if (slash.args && slash.name !== 'review') { resolveStart(); current.push(aiError(t('ai:commandArgs', { name: slash.name }))); current.end() }
             else if (slash.name === 'mcp') { resolveStart(); current.push({ t: 'notice', kind: 'mcp/open', label: 'MCP', text: '' }); current.push({ t: 'done', text: '' }); current.end() }
             else {
@@ -756,7 +764,7 @@ export class CodexAdapter implements Adapter {
             }
             log.info('codex', `/${slash.name} ${slash.method} done duration=${Date.now() - startedAt}ms`)
           } catch (e) {
-            if ((e as { code?: number }).code === -32601 || /(?:method[^\n]*(?:not found|unsupported|not supported)|(?:unsupported|unknown) method)/i.test(String(e))) {
+            if (codexMethodMissing(e)) {
               adapter.unavailableCommands.add(slash.name)
               log.warn('codex', `/${slash.name} hidden duration=${Date.now() - startedAt}ms: ${String(e)}`)
               resolveStart()
@@ -1054,7 +1062,7 @@ export class CodexAdapter implements Adapter {
             void rpc.call('turn/start', { threadId: session.sessionId, sandboxPolicy: { type: 'dangerFullAccess' }, ...(effort && effort !== 'default' ? { effort } : {}), input: [{ type: 'text', text: '[HANUL:internal]\nWindows sandbox startup failed. Standard execution is now active. Retry only commands blocked by the sandbox error and finish the original request. Do not repeat successful actions.' }] }).catch(e => { queue?.push(aiError(String(e))); queue?.end(); queue = undefined })
             break
           }
-          if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexBlock(p.turn.error.codexErrorInfo)))
+          if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexErrorCode(p.turn.error.codexErrorInfo), codexBlock(p.turn.error.codexErrorInfo)))
           else {
             const elapsedMs = codexTurnElapsed(p.turn)
             queue?.push({ t: 'done', text, ...(elapsedMs !== undefined ? { elapsedMs } : {}) })
@@ -1086,7 +1094,7 @@ export class CodexAdapter implements Adapter {
         case 'model/rerouted': if (typeof p.fromModel === 'string' && typeof p.toModel === 'string') queue?.push({ t: 'notice', kind: m.method, label: t('ai:modelChanged'), text: `${p.fromModel} → ${p.toModel}`, ...(typeof p.reason === 'string' ? { detail: p.reason } : {}) }); break
         case 'error':
           if (p.willRetry === true && typeof p.error?.message === 'string') queue?.push({ t: 'notice', kind: 'error', label: t('ai:retry'), text: p.error.message, ...(typeof p.error.additionalDetails === 'string' && p.error.additionalDetails ? { detail: p.error.additionalDetails } : {}) })
-          if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
+          if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexErrorCode(p.error?.codexErrorInfo), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
           break
         default: log.debug('codex', `skip ${m.method}`)
       }

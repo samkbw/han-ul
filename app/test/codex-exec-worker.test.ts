@@ -105,7 +105,7 @@ test('codex exec JSONL events map to Han-ul events in one function', () => {
   ])
   const failed = codexExecEvents({ type: 'turn.failed', error: { message: 'unexpected status 401 Unauthorized' } }, { text: '', run: 1, finished: false })
   assert.equal(failed[0].t, 'error')
-  assert.equal((failed[0] as any).code, 'not_logged_in')
+  assert.equal((failed[0] as any).code, 'process')
 })
 
 test('codex exec failure ends the turn with an error', async () => {
@@ -120,17 +120,19 @@ test('codex exec failure ends the turn with an error', async () => {
 
 test('codex worker cancel kills the exec process and ends the turn without an error', async () => {
   const fake = fakeCodex('hang')
+  const session = await new CodexAdapter(fake.spawnFn).open(options())
   try {
-    const session = await new CodexAdapter(fake.spawnFn).open(options())
     const events: AiEvent[] = []
-    const reading = (async () => { for await (const e of session.send('long')) events.push(e) })()
-    await waitFor(() => events.some(e => e.t === 'tool'))
+    let toolStarted!: () => void
+    const running = new Promise<void>(resolve => { toolStarted = resolve })
+    const reading = (async () => { for await (const e of session.send('long')) { events.push(e); if (e.t === 'tool') toolStarted() } })()
+    await Promise.race([running, reading])
     const { pid } = fake.calls()[0]
     await session.cancel()
     await reading
     assert.deepEqual(events.at(-1), { t: 'done', text: '' })
     assert.throws(() => process.kill(pid, 0))
-  } finally { fake.cleanup() }
+  } finally { await session.close(); fake.cleanup() }
 })
 
 test('official completion ends the stream while exec is alive and ignores a second terminal event', { timeout: 30_000 }, async () => {

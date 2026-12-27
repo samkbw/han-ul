@@ -5,6 +5,7 @@ import { Worker } from 'node:worker_threads'
 import type { Account } from '../adapters/types'
 import type { Message, OfficialSession } from '../../shared/ipc-types'
 import { CodexAdapter } from '../adapters/codex'
+import { codexMethodMissing } from '../adapters/codexFeatures'
 import { mapClaudeMessages, parseCodexTurns } from '../transcript'
 import { log } from '../log'
 import { HANUL_TAG, codexSourceKind, isCodexLeadThread } from './list'
@@ -172,7 +173,7 @@ export class OfficialSessions implements SessionService {
       return data
     } catch (error) {
       log.warn('sessions', `${name} ${account.provider} failed ${Date.now() - start}ms; preserving history: ${String(error)}`)
-      if (name === 'list' && ((error as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || /\bmethod not found\b|\bunknown method\b/i.test(String(error)))) throw new Error(t('ai:listUnsupported'))
+      if (name === 'list' && ((error as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || codexMethodMissing(error))) throw new Error(t('ai:listUnsupported'))
       return null
     }
   }

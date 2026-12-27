@@ -210,7 +210,7 @@ test('팀원 제외를 저장하면 사용량을 기다리던 배정 판단에�
       if (id === 'other') { reading(); await pending }
       return usage(10)
     }
-    const dispatch = orchestra.call('conv', 'dispatch_tasks', { tasks: [{ title: '시험', prompt: '시험', files: [] }] })
+    const dispatch = orchestra.call('conv', 'dispatch_tasks', { tasks: [{ title: '시험', prompt: '시험', files: [], readOnly: true }] })
     await started
     accounts.setTeamExcluded('other', true)
     release()

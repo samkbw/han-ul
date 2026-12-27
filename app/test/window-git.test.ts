@@ -194,7 +194,7 @@ test('dispatched worker uses account effort unless lead specifies it', async () 
     await accounts.workerEffort(codex.id, 'high')
     runtime = new Orchestra(f.db, f.dir, f.adapters, accounts, f.permissions, () => {}, () => {}, async () => {})
     runtime.lookup = () => ({ cwd: f.cwd, projectId: f.project.id, leadId: conversation.leadAccountId! })
-    const input = { title: '조회', prompt: '읽기 전용 조회만', files: [], worker: 'codex' }
+    const input = { title: '조회', prompt: '읽기 전용 조회만', files: [], readOnly: true, worker: 'codex' }
     runtime.dispatch(conversation.id, [input])
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     assert.equal(f.adapters.codex.opens[0].effort, 'high')

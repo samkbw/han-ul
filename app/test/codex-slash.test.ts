@@ -24,7 +24,7 @@ class Child extends EventEmitter {
 }
 const acc = { id: 'slash-test', provider: 'codex' as const, name: 'Codex', home: process.env.TEMP! }
 const collect = async (stream: AsyncIterable<any>) => { const out = []; for await (const e of stream) out.push(e); return out }
-function harness(override?: (m: any, c: Child) => boolean) {
+function harness(override?: (m: any, c: Child) => boolean, features = noCodexFeatures()) {
   const children: Child[] = []
   const adapter = new CodexAdapter(() => {
     const c = new Child((m, c) => {
@@ -45,7 +45,7 @@ function harness(override?: (m: any, c: Child) => boolean) {
     })
     children.push(c)
     return c as unknown as ChildProcessWithoutNullStreams
-  }, undefined, undefined, undefined, async () => noCodexFeatures())
+  }, undefined, undefined, undefined, async () => features)
   return { adapter, children, open: (role: 'lead' | 'worker' = 'lead') => adapter.open({ acc, cwd: process.env.TEMP!, role, instructions: '' }) }
 }
 
@@ -105,6 +105,14 @@ test('인수를 지원하지 않는 명령은 모델에 보내지 않고 일반 
   try {
     for (const name of ['compact', 'mcp', 'fork']) assert.equal((await collect(session.send(`/${name} extra`))).at(-1).t, 'error')
     assert.equal(h.children[0].sent.some(m => ['turn/start', 'thread/fork', 'thread/compact/start', 'mcpServerStatus/list'].includes(m.method)), false)
+  } finally { await session.close() }
+})
+
+test('설치된 Codex의 공식 목록에 없는 명령은 요청하지 않고 쓸 수 없다고 알린다', async () => {
+  const h = harness(undefined, { ...noCodexFeatures(), shapes: { methods: ['thread/fork'] } }), session = await h.open()
+  try {
+    assert.equal((await collect(session.send('/review'))).some(e => e.t === 'notice' && e.kind === 'command/unavailable'), true)
+    assert.equal(h.children[0].sent.some(m => m.method === 'review/start'), false)
   } finally { await session.close() }
 })
 

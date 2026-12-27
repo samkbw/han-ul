@@ -15,6 +15,8 @@ export interface CodexFeatures {
   enabled: Record<'item/tool/requestUserInput' | 'collaborationMode' | 'thread/prediction/request', boolean> & Partial<Record<FeatureName, boolean>>
   shapes: Record<string, any>
 }
+/** 공식 JSON-RPC 코드(없는 메서드). 설치된 Codex에 있는지는 공식 스키마로 먼저 정한다 */
+export const codexMethodMissing = (e: unknown): boolean => (e as { code?: number } | undefined)?.code === -32601
 export const noCodexFeatures = (): CodexFeatures => ({ version: '', enabled: { 'item/tool/requestUserInput': false, collaborationMode: false, additionalContext: false, 'thread/prediction/request': false, 'thread/queue': false, 'turn/steer': false, 'turn/interrupt': false }, shapes: {} })
 
 export function inspectCodexSchema(server: any, turn: any, request: any, response: any, completed?: any, prediction?: { client?: any; notification?: any }): CodexFeatures {
@@ -69,7 +71,8 @@ export function inspectCodexSchema(server: any, turn: any, request: any, respons
     && params('RemoteControlEnableParams', { ephemeral: 'boolean' }) && params('RemoteControlDisableParams', { ephemeral: 'boolean' })
     && params('RemoteControlPairingStartParams', { manualCode: 'boolean' }) && params('RemoteControlPairingStatusParams', { pairingCode: 'string', manualPairingCode: 'string' })
     && !!note?.oneOf?.find((b: any) => b.properties?.method?.enum?.includes('remoteControl/status/changed'))
-  result.shapes = { threadUnsubscribe: has('thread/unsubscribe'), remoteControl, request: request ?? null, response: response ?? null, collaborationMode: defs?.CollaborationMode ?? null, settings: defs?.Settings ?? null, modes: defs?.ModeKind?.enum ?? [], completedPlan: completed?.definitions?.ThreadItem?.oneOf?.find((b: any) => b.properties?.type?.enum?.includes('plan')) ?? null }
+  const methods: string[] = (client?.oneOf ?? []).flatMap((b: any) => b.properties?.method?.enum ?? [])
+  result.shapes = { ...(methods.length ? { methods } : {}), threadUnsubscribe: has('thread/unsubscribe'), remoteControl, request: request ?? null, response: response ?? null, collaborationMode: defs?.CollaborationMode ?? null, settings: defs?.Settings ?? null, modes: defs?.ModeKind?.enum ?? [], completedPlan: completed?.definitions?.ThreadItem?.oneOf?.find((b: any) => b.properties?.type?.enum?.includes('plan')) ?? null }
   return result
 }
 
@@ -97,7 +100,7 @@ export async function detectCodexFeatures(spawn: SpawnCli, acc: Account, cacheFi
       if (cacheFile) {
         try {
           const saved = JSON.parse(readFileSync(cacheFile, 'utf8'))
-          if (saved.version === version && codexFeatureNames.every(n => typeof saved.enabled?.[n] === 'boolean') && typeof saved.shapes?.remoteControl === 'boolean') return saved as CodexFeatures
+          if (saved.version === version && codexFeatureNames.every(n => typeof saved.enabled?.[n] === 'boolean') && typeof saved.shapes?.remoteControl === 'boolean' && Array.isArray(saved.shapes.methods)) return saved as CodexFeatures
         } catch { /* First run or unreadable cache: probe the installed CLI. */ }
       }
       const dir = mkdtempSync(path.join(tmpdir(), 'hanul-codex-schema-'))

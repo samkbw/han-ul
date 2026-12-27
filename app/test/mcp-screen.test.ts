@@ -26,7 +26,7 @@ class Child extends EventEmitter {
           const result = handle(m)
           this.stdout.write(JSON.stringify(m.type === 'control_request' ? { type: 'control_response', response: { request_id: m.request_id, subtype: 'success', response: result } } : { id: m.id, result }) + '\n')
         } catch (e) {
-          this.stdout.write(JSON.stringify(m.type === 'control_request' ? { type: 'control_response', response: { request_id: m.request_id, subtype: 'error', error: String(e) } } : { id: m.id, error: { message: String(e) } }) + '\n')
+          this.stdout.write(JSON.stringify(m.type === 'control_request' ? { type: 'control_response', response: { request_id: m.request_id, subtype: 'error', error: String(e) } } : { id: m.id, error: { code: (e as { code?: number }).code, message: String(e) } }) + '\n')
         }
       }); done()
     } })
@@ -47,7 +47,7 @@ function harness(provider: 'claude' | 'codex', schemaMethods = methods, idleMs?:
     assert.equal(account?.home, 'C:/isolated-mcp'); assert.equal(cwd, 'C:/isolated-project')
     const child = new Child(m => {
       const r = m.request ?? {}, method = m.method ?? r.subtype
-      if (method === unavailable) throw new Error(failure)
+      if (method === unavailable) throw Object.assign(new Error(failure), failure === 'unknown method' ? { code: -32601 } : {})
       if (method === 'mcp_status') return { mcpServers: [{ name: 'echo', status: enabled ? 'connected' : 'disabled', scope: 'local', tools: [{ name: 'ping' }] }] }
       if (method === 'mcpServerStatus/list') return m.params.cursor ? { data: [{ name: 'other', tools: {}, authStatus: 'notLoggedIn', toolsError: 'failure' }] } : { data: [{ name: 'echo', tools: { ping: {} }, authStatus }], nextCursor: 'next' }
       if (method === 'config/read') return { config: { mcp_servers: { echo: { enabled } } } }

@@ -9,14 +9,14 @@ const source = readFileSync(new URL('../src/renderer/src/components/AccountsSett
 
 test('계정 추가 안내는 공식 로그인 정보의 구독 방식만 대상으로 한다', () => {
   const claude = parseClaudeStatus('{"loggedIn":true,"authMethod":"claude.ai"}')
-  const codex = parseCodexStatus('Logged in using ChatGPT', { account: { type: 'chatgpt' } })
+  const codex = parseCodexStatus({ account: { type: 'chatgpt' } })
   assert.deepEqual([claude.subscription, codex.subscription], [true, true])
   assert.equal(claude.method, t('main:loginSubscription'))
   assert.equal(codex.method, t('main:loginChatgpt'))
   assert.deepEqual([claude.method, codex.method], ['구독 로그인(claude.ai)', 'ChatGPT 구독 로그인'])
   assert.notEqual(parseClaudeStatus('{"loggedIn":true,"authMethod":"api_key"}').subscription, true)
   assert.notEqual(parseClaudeStatus('{"loggedIn":true,"authMethod":"console"}').subscription, true)
-  assert.notEqual(parseCodexStatus('Logged in using an API key', { account: { type: 'apiKey' } }).subscription, true)
+  assert.notEqual(parseCodexStatus({ account: { type: 'apiKey' } }).subscription, true)
   assert.match(source, /row\.account\.provider === provider && row\.installed/)
   assert.match(source, /api\.invoke\('accounts\.loginInfo', row\.account\.id, true\)/)
   assert.match(source, /if \(!info\.loggedIn \|\| !info\.subscription\) continue/)

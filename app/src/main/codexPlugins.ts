@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Account } from './adapters/types'
 import type { CodexAdapter } from './adapters/codex'
+import { codexMethodMissing } from './adapters/codexFeatures'
 import { command, spawnCli } from './adapters/process'
 import { log, logOp } from './log'
 import type { CodexPlugin, CodexPluginAction, CodexPluginsScreen } from '../shared/codexPlugins'
@@ -12,7 +13,6 @@ import type { CodexPlugin, CodexPluginAction, CodexPluginsScreen } from '../shar
 type Connection = Awaited<ReturnType<CodexAdapter['connectMcp']>>
 interface Entry { connection: Connection; methods: Set<string> }
 const methods = ['plugin/list', 'plugin/installed', 'plugin/read', 'plugin/install', 'plugin/uninstall', 'marketplace/add', 'marketplace/remove', 'marketplace/upgrade', 'skills/list', 'skills/config/write', 'hooks/list']
-const missing = (e: unknown) => (e as { code?: number })?.code === -32601 || /method not found|unknown (?:method|request)/i.test(String(e))
 export class CodexPlugins {
   private entries = new Map<string, Promise<Entry>>()
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -42,13 +42,7 @@ export class CodexPlugins {
           this.entries.delete(key); clearTimeout(this.timers.get(key)); this.timers.delete(key)
           log.warn('codex-plugins', `connection failed: ${message}`)
         }
-        let connection: Connection
-        try { connection = await this.adapter.connectMcp(acc, cwd, { experimental: true, notification, failed }) }
-        catch (e) {
-          if (!/experimental|capabilit/i.test(String(e))) throw e
-          log.warn('codex-plugins', `experimental initialize unavailable: ${String(e)}`)
-          connection = await this.adapter.connectMcp(acc, cwd, { notification, failed })
-        }
+        const connection = await this.adapter.connectMcp(acc, cwd, { experimental: schema.includes('"experimentalApi"'), notification, failed })
         return { connection, methods: supported }
       }).catch(e => { if (this.entries.get(key) === entry) { this.entries.delete(key); clearTimeout(this.timers.get(key)); this.timers.delete(key) }; throw e })
       this.entries.set(key, entry)
@@ -59,7 +53,7 @@ export class CodexPlugins {
     if (!entry.methods.has(method)) return undefined
     try { return await logOp('codex-plugins', method, () => entry.connection.call(method, params)) }
     catch (e) {
-      if (!missing(e)) throw e
+      if (!codexMethodMissing(e)) throw e
       entry.methods.delete(method); log.warn('codex-plugins', `${method} hidden: ${String(e)}`)
       return undefined
     }

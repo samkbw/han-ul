@@ -27,7 +27,7 @@ function setup() {
   const conversation = service.create(f.project.id, '총괄', 'claude')
   return { ...f, service, id: conversation.id }
 }
-const input = { title: '조회', prompt: 'read-only: say ok.', files: [] as string[], worker: 'codex' }
+const input = { title: '조회', prompt: 'read-only: say ok.', files: [] as string[], readOnly: true, worker: 'codex' }
 
 test('wait_task blocks until the result, then the result is not delivered again on leaving the CLI', async () => {
   const f = setup()

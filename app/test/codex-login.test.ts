@@ -5,6 +5,8 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import { CodexAdapter } from '../src/main/adapters/codex'
+import { codexErrorCode } from '../src/main/adapters/codex'
+import { claudeErrorCode } from '../src/main/adapters/claude'
 import { aiError } from '../src/main/adapters/process'
 import type { Account } from '../src/main/adapters/types'
 
@@ -73,7 +75,13 @@ test('codex login: ignores other loginId, cancel uses account/login/cancel', asy
   assert.equal(await adapter.cancelLogin(acc), false)
 })
 
-test('official token_revoked error is treated as login needed', () => {
-  assert.equal(aiError('unexpected status 401: {"error":{"code":"token_revoked"}}').code, 'not_logged_in')
-  assert.equal(aiError('Your access token could not be refreshed because it has been invalidated').code, 'not_logged_in')
+test('login needed comes only from official error values, never from the message text', () => {
+  assert.equal(codexErrorCode('unauthorized'), 'not_logged_in')
+  assert.equal(codexErrorCode({ httpConnectionFailed: { httpStatusCode: 401 } }), 'not_logged_in')
+  assert.equal(codexErrorCode({ httpConnectionFailed: { httpStatusCode: 503 } }), 'process')
+  assert.equal(codexErrorCode('modelNotFound'), 'model')
+  assert.equal(codexErrorCode(null), 'process')
+  assert.equal(claudeErrorCode('authentication_failed'), 'not_logged_in')
+  assert.equal(claudeErrorCode(undefined), 'process')
+  for (const message of ['ENOENT: no such file src/login.ts', 'MCP server github: authentication required', 'The image model returned bad data']) assert.equal(aiError(message).code, 'process')
 })

@@ -1,5 +1,6 @@
 import { t } from '../../shared/i18n'
 import type { RemoteControlState } from '../../shared/remoteControl'
+import { codexMethodMissing } from './codexFeatures'
 import { log, logOp } from '../log'
 
 
@@ -36,7 +37,7 @@ export class CodexRemoteControl {
     try { return await logOp('codex', method, () => this.call(method, params)) }
     catch (error: any) {
       if (/Remote app server already online/i.test(String(error))) throw new Error(t('ai:remoteRetry'), { cause: error })
-      if (error?.code === -32601 || error?.code === -32602 || /unknown variant|method not found|unsupported|experimental/i.test(String(error))) { this.available = false; this.unsupported(); this.close(); this.changed(); return }
+      if (codexMethodMissing(error) || error?.code === -32602) { this.available = false; this.unsupported(); this.close(); this.changed(); return }
       throw error
     }
   }

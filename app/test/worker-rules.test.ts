@@ -190,7 +190,7 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
     const usage = (percent: number) => async () => candidate('fixture', percent).usage
     lead.readUsage = usage(10)
     teammate.readUsage = usage(19)
-    const dispatch = (title: string) => service.orchestra.dispatch(conversation.id, [{ title, prompt: `${title}. 읽기 전용 작업.`, files: [] }]).taskIds[0]
+    const dispatch = (title: string) => service.orchestra.dispatch(conversation.id, [{ title, prompt: `${title}. 읽기 전용 작업.`, files: [], readOnly: true }]).taskIds[0]
     const status = (id: string) => service.orchestra.status(conversation.id, id)[0]?.status
     const first = dispatch('팀원 배정')
     await waitFor(() => !!teammate.sessions[0]?.sent.length)
@@ -206,7 +206,7 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
 
     saveWorkerRules(f.dir, { leadMarginPercent: 9, teammateStopPercent: 19, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '팀원 기준 변경' })
     const { taskIds: [blocked] } = service.orchestra.dispatch(conversation.id, [
-      { title: '팀원 기준 적용', prompt: '읽기 전용 작업입니다.', files: [], worker: 'codex' }
+      { title: '팀원 기준 적용', prompt: '읽기 전용 작업입니다.', files: [], readOnly: true, worker: 'codex' }
     ])
     const blockedResult = await service.orchestra.wait(conversation.id, blocked, 2)
     assert.equal(blockedResult.status, 'error')

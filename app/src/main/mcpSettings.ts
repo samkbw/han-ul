@@ -6,6 +6,7 @@ import path from 'node:path'
 import type { Account, Session } from './adapters/types'
 import type { ClaudeAdapter } from './adapters/claude'
 import type { CodexAdapter } from './adapters/codex'
+import { codexMethodMissing } from './adapters/codexFeatures'
 import { command, spawnCli, type SpawnCli } from './adapters/process'
 import { log } from './log'
 import { webUrl } from './browser/url'
@@ -46,7 +47,8 @@ interface Entry {
 }
 const oauthCompleted = 'mcpServer/oauthLogin/completed'
 const requests = { toggle: 'config/value/write', save: 'config/batchWrite', status: 'mcpServerStatus/list', reconnect: 'config/mcpServer/reload', login: 'mcpServer/oauth/login' }
-const missing = (e: unknown) => /unknown (?:method|request|command|subtype)|unsupported|unrecognized|invalid.*subtype|method not found|-32601/i.test(String(e))
+/** Codex는 공식 스키마와 JSON-RPC 코드로, 코드가 없는 Claude 제어 요청은 답 문구로 본다 */
+const missing = (provider: Account['provider'], e: unknown) => provider === 'codex' ? codexMethodMissing(e) : /unknown (?:method|request|command|subtype)|unsupported|unrecognized|invalid.*subtype|method not found|-32601/i.test(String(e))
 
 export class McpSettings {
   private entries = new Map<string, Promise<Entry>>()
@@ -154,7 +156,7 @@ export class McpSettings {
     try {
       await this.timed('codex MCP OAuth', async () => {
         const response = await entry.connection.call(requests.login, { name }).catch(error => {
-          if (/method not found|unknown (?:method|request)|-32601/i.test(String(error))) throw new Error('MCP OAuth method not found')
+          if (codexMethodMissing(error)) throw error
           throw new Error(t('main:mcpAuthStart'))
         })
         loginId = typeof response?.loginId === 'string' ? response.loginId : undefined
@@ -190,7 +192,7 @@ export class McpSettings {
         }
       }
     } catch (e) {
-      if (!missing(e)) throw e
+      if (!missing(acc.provider, e)) throw e
       log.warn('mcp', `${acc.provider} status unavailable`)
       entry.unavailable.add('status'); entry.screen.actions = []; entry.screen.servers = []
     }
@@ -228,7 +230,7 @@ export class McpSettings {
         this.forget(`${acc.id}:${cwd}`); await entry.connection.close()
       } else if (acc.provider === 'codex' && action === 'logout') await this.call(acc, entry, requests.reconnect, null)
       else if (acc.provider === 'claude' && (action === 'login' || action === 'logout')) await this.call(acc, entry, 'mcp_reconnect', { serverName: name })
-    } catch (e) { if (missing(e)) { log.warn('mcp', `${acc.provider} ${action} hidden: ${String(e)}`); entry.unavailable.add(action); if (action === 'save' || action === 'uninstall') { entry.unavailable.add('save'); entry.unavailable.add('uninstall') } } else throw e }
+    } catch (e) { if (missing(acc.provider, e)) { log.warn('mcp', `${acc.provider} ${action} hidden: ${String(e)}`); entry.unavailable.add(action); if (action === 'save' || action === 'uninstall') { entry.unavailable.add('save'); entry.unavailable.add('uninstall') } } else throw e }
     return this.status(acc, cwd)
   }
   async closeAccount(accountId: string): Promise<void> {

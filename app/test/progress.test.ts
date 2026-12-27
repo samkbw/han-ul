@@ -264,7 +264,7 @@ test('Codex exec collab states keep the team account and progress card working a
     type: 'collab_tool_call', id: 'collab', agents_states: Object.fromEntries(Object.entries(states).map(([id, status]) => [id, { status }]))
   } })
   try {
-    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '확인', prompt: '읽기 전용 조회', files: [], worker: 'codex' }])
+    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '확인', prompt: '읽기 전용 조회', files: [], readOnly: true, worker: 'codex' }])
     await waitFor(() => child.stdin.writableEnded)
     child.emitMessage({ type: 'thread.started', thread_id: 'exec-worker' })
     child.emitMessage({ type: 'item.started', item: { id: 'cmd', type: 'command_execution', status: 'in_progress' } })
@@ -398,8 +398,8 @@ test('worker events carry task identity and build separate cards without changin
     f.adapters.claude.sessions[0].emit({ t: 'text', id: 'lead-reply', delta: leadText })
     await waitFor(() => service.snapshot(id).messages.some(m => m.id === 'lead-reply' && m.text === leadText))
     const { taskIds } = service.orchestra.dispatch(id, [
-      { title: '첫 작업', prompt: '읽기 전용 조회만', files: [], worker: 'codex' },
-      { title: '둘째 작업', prompt: '읽기 전용 검토만', files: [], worker: 'codex' }
+      { title: '첫 작업', prompt: '읽기 전용 조회만', files: [], readOnly: true, worker: 'codex' },
+      { title: '둘째 작업', prompt: '읽기 전용 검토만', files: [], readOnly: true, worker: 'codex' }
     ])
     assert.deepEqual(service.snapshot(id).messages.slice(-3).map(m => [m.kind, m.text]), [
       [null, '총괄 답변'], ['task_dispatch', '팀에 맡김 · 첫 작업'], ['task_dispatch', '팀에 맡김 · 둘째 작업']

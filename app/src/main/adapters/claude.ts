@@ -24,7 +24,7 @@ import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, Login
 import { claudeModelInfo, unionEfforts } from './modelInfo'
 import { cancelPermissionRequest } from '../permission'
 import { claudeActivity, claudeActivityResult, claudeQuestionResult, claudeQuestions, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
-import type { Account, Adapter, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage, UsageBlock } from './types'
+import type { Account, Adapter, AiErrorCode, TranscriptActivity, OpenOptions, PermissionHandler, PermissionRequest, ProviderCheck, Session, SyntheticInput, Usage, UsageBlock } from './types'
 
 /** initialize `account`: logged out (empty CLAUDE_CONFIG_DIR, observed) gives { tokenSource: 'none', apiProvider } and no email. */
 export function initializeLogin(account: any): 'ok' | 'logged_out' {
@@ -36,6 +36,11 @@ export function claudeWithoutPlan(account: any): boolean {
   return claudeApiKey(account) || (typeof account?.apiProvider === 'string' && account.apiProvider !== 'firstParty')
 }
 /** 오류로 끝난 턴이 한도에 막힌 것인지. 공식 SDKAssistantMessageError와 SDKRateLimitInfo만 보고, 잠깐 몰린 경우(rejected 없음)는 막힘이 아니다 */
+/** 공식 SDKAssistantMessageError 값 */
+export function claudeErrorCode(error: unknown): AiErrorCode {
+  return error === 'authentication_failed' ? 'not_logged_in' : error === 'rate_limit' ? 'limit' : error === 'model_not_found' ? 'model' : 'process'
+}
+
 export function claudeBlock(error: unknown, limit: any): UsageBlock | undefined {
   if (error === 'billing_error') return { reason: t('ai:billing') }
   if (error === 'account_on_hold') return { reason: t('ai:suspended') }
@@ -1085,7 +1090,7 @@ export class ClaudeAdapter implements Adapter {
           if (m.is_error && !interrupted) {
             const error = (m.errors ?? [m.result ?? m.subtype]).join('\n')
             if (failure) log.warn('claude', `turn error code=${failure} limit=${rateLimit?.status} overage=${rateLimit?.overageDisabledReason} errorCode=${rateLimit?.errorCode}`)
-            queue?.push(aiError(error, claudeBlock(failure, rateLimit))); finishTurn('result', error)
+            queue?.push(aiError(error, claudeErrorCode(failure), claudeBlock(failure, rateLimit))); finishTurn('result', error)
           } else if (holdForBackground() && queue) {
             const wasWaiting = heldText !== undefined
             heldText = text || m.result || ''

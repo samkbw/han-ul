@@ -15,6 +15,7 @@ import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, ChatS
 import type { ConversationTitleEvent } from '../../shared/ipc-types'
 import { ClaudeAdapter, ClaudeFollowupTurnEnded, claudeTaskActivity, onClaudeBackgroundChanged, onClaudeInputSettled } from '../adapters/claude'
 import { CodexAdapter, CodexFollowupTurnEnded } from '../adapters/codex'
+import { codexMethodMissing } from '../adapters/codexFeatures'
 import { aiError, endChildren } from '../adapters/process'
 import type { Account, Adapter, AiEvent, ContextUsage, Provider, Session, SubagentState } from '../adapters/types'
 import { events } from '../events'
@@ -1940,8 +1941,7 @@ export class Conversations {
       if (!liveClaude()) state.pendingSends = []
       status = 'error'; errorMessage = e instanceof Error ? e.message : String(e)
       const event = aiError(errorMessage)
-      if (event.code === 'not_logged_in') errorMessage = t('ai:loginExpired')
-      else if (checkedLate) {
+      if (checkedLate) {
         const problem = await this.providerProblem(info.account.provider).catch(() => undefined)
         if (problem) { log.info('conversation', `turn ${id} failed before startup check finished; check says: ${problem}`); errorMessage = problem }
       }
@@ -2572,7 +2572,7 @@ export class Conversations {
       else {
         try { await service.archive(ref.account, ref.sessionId, ref.cwd); archived = true }
         catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || /not supported|unsupported|method not found|unknown method|not a function/i.test(errMsg(e))) unsupported = true
+          if ((e as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || codexMethodMissing(e)) unsupported = true
           else throw new Error(t('ai:archiveFailed', { error: errMsg(e) }))
         }
       }

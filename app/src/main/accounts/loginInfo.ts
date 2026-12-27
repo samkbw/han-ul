@@ -52,15 +52,13 @@ export function parseClaudeStatus(output: string, checkedAt = Date.now()): Login
 }
 
 const CODEX_PLAN: Record<string, string> = { free: 'Free', plus: 'Plus', pro: 'Pro', team: 'Team', business: 'Business', enterprise: 'Enterprise', edu: 'Edu' }
-/** `codex login status` 글자 + (있으면) 공식 app-server `account/read` 결과 */
-export function parseCodexStatus(output: string, account?: { account?: any } | null, checkedAt = Date.now()): LoginInfo {
-  const text = output.trim()
-  const loggedIn = /logged in/i.test(text) && !/not logged in/i.test(text)
+/** 공식 app-server `account/read` 결과. 읽지 못했으면 error에 이유를 넣는다 */
+export function parseCodexStatus(account?: { account?: any } | null, error = 'Not logged in', checkedAt = Date.now()): LoginInfo {
   const a = account?.account
-  const subscription = a?.type === 'chatgpt' || (!['apiKey', 'amazonBedrock', 'gcp'].includes(a?.type) && /chatgpt/i.test(text))
+  const loggedIn = !!a
+  const subscription = a?.type === 'chatgpt'
   const method = subscription ? t('main:loginChatgpt') : a?.type === 'apiKey' ? t('main:loginApiKey')
-    : a?.type === 'amazonBedrock' ? 'Amazon Bedrock' : a?.type === 'gcp' ? 'Google Cloud'
-    : /api key/i.test(text) ? t('main:loginApiKey') : undefined
+    : a?.type === 'amazonBedrock' ? 'Amazon Bedrock' : a?.type === 'gcp' ? 'Google Cloud' : undefined
   const plan = typeof a?.planType === 'string' ? CODEX_PLAN[a.planType] ?? a.planType : undefined
-  return { loggedIn, email: clean(a?.email), plan, method, subscription, org: clean(a?.workspaceName), note: loggedIn ? undefined : clean(text.split('\n')[0]), checkedAt }
+  return { loggedIn, email: clean(a?.email), plan, method, subscription, org: clean(a?.workspaceName), note: loggedIn ? undefined : clean(error.trim().split('\n')[0]), checkedAt }
 }

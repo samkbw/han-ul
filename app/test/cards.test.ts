@@ -308,7 +308,7 @@ test('Codex sends default after repeated permission changes between turns', asyn
 test('Codex merges concurrent version probes with a valid feature cache per account home', async () => {
   const { writeFileSync } = await import('node:fs')
   const cache = path.join(logDir, 'valid-features.json')
-  writeFileSync(cache, JSON.stringify({ ...enabled(), shapes: { remoteControl: false }, version: 'codex-cli cached' }))
+  writeFileSync(cache, JSON.stringify({ ...enabled(), shapes: { remoteControl: false, methods: [] }, version: 'codex-cli cached' }))
   let calls = 0
   const spawn = () => {
     calls++

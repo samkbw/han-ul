@@ -334,7 +334,7 @@ for (const questioned of [false, true]) test(`worker ${questioned ? 'question' :
     const old = service.currentId(chat.id)
     const rooms = new MessengerRooms(f.db)
     const room = rooms.createChat(f.project.id, old)
-    const [taskId] = service.orchestra.dispatch(old, [{ title: 'worker', files: [], prompt: 'read-only', worker: 'codex' }]).taskIds
+    const [taskId] = service.orchestra.dispatch(old, [{ title: 'worker', files: [], readOnly: true, prompt: 'read-only', worker: 'codex' }]).taskIds
     await waitFor(() => !!codex.sessions[0]?.sent.length)
     const next = (await service.switchLead(old, 'codex', 'default', undefined, true))!
     const worker = codex.sessions[0]

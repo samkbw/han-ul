@@ -47,11 +47,11 @@ test('Claude login info shows email, plan and method and never secrets', () => {
 })
 
 test('Codex login info combines login status with account/read and masks keys', () => {
-  const info = parseCodexStatus('Logged in using ChatGPT', { account: { type: 'chatgpt', email: 'a@b.c', planType: 'plus', workspaceName: null } }, 1)
+  const info = parseCodexStatus({ account: { type: 'chatgpt', email: 'a@b.c', planType: 'plus', workspaceName: null } }, undefined, 1)
   assert.deepEqual(info, { loggedIn: true, email: 'a@b.c', plan: 'Plus', method: 'ChatGPT 구독 로그인', subscription: true, org: undefined, note: undefined, checkedAt: 1 })
-  const key = parseCodexStatus('Logged in using an API key - sk-proj-abcdef123456', { account: { type: 'apiKey' } })
+  const key = parseCodexStatus({ account: { type: 'apiKey' } })
   assert.equal(key.method, 'API 키'); assert.ok(!JSON.stringify(key).includes('abcdef123456'))
-  const out = parseCodexStatus('Not logged in')
+  const out = parseCodexStatus({ account: null })
   assert.equal(out.loggedIn, false); assert.equal(out.note, 'Not logged in')
   assert.equal(maskSecret('key sk-ant-api03-AAAA and eyJhbGciOi.eyJzdWIiOjF9.sig and 0123456789abcdef0123456789abcdefXYZ'), 'key sk-•••• and •••• and ••••')
   assert.equal(maskSecret('me@example.com'), 'me@example.com')

@@ -301,7 +301,7 @@ test('picker fresh list waits beyond restore cap, and unavailable features diffe
   const failed = new OfficialSessions(new CodexAdapter(), async () => { throw new Error('network failure') })
   assert.equal(await failed.listSessions(account, 'cwd', { fresh: true }), null)
   const codex = new CodexAdapter()
-  codex.listSessions = async () => { throw new Error('Method not found') }
+  codex.listSessions = async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) }
   const missingCodex = new OfficialSessions(codex)
   await assert.rejects(missingCodex.listSessions({ ...account, provider: 'codex' }, 'cwd', { fresh: true }), /공식 세션 목록을 지원하지 않습니다/)
 })

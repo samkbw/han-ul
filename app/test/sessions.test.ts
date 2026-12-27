@@ -106,7 +106,7 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider} official 
     saveLastConversation(f.db, f.project.id, { id, accountId: c.leadAccountId, provider })
     const other = provider === 'claude' ? 'codex' : 'claude'
     for (const a of Object.values(f.adapters)) a.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 1 }] })
-    const taskId = service.orchestra.dispatch(id, [{ title: 'read', prompt: 'read-only task', files: [], worker: other }]).taskIds[0]
+    const taskId = service.orchestra.dispatch(id, [{ title: 'read', prompt: 'read-only task', files: [], readOnly: true, worker: other }]).taskIds[0]
     await waitFor(() => !!f.adapters[other].sessions[0]?.sent.length)
     const worker = f.adapters[other].sessions[0]
     worker.emit({ t: 'done', text: 'worker result' })
@@ -153,7 +153,7 @@ test('handoff lists the previous session independently and reads the full chain 
     for (const a of Object.values(f.adapters)) a.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 1 }] })
     const endpoint = f.adapters.codex.opens[0].mcpServers![0]
     assert.ok('command' in endpoint)
-    const response = await postMcp(endpoint, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dispatch_tasks', arguments: { tasks: [{ title: 'read', prompt: 'read-only', files: [], worker: 'claude' }] } } })
+    const response = await postMcp(endpoint, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dispatch_tasks', arguments: { tasks: [{ title: 'read', prompt: 'read-only', files: [], readOnly: true, worker: 'claude' }] } } })
     assert.equal(response.status, 200)
     assert.equal((f.db.prepare('SELECT conversation_id FROM tasks').get() as { conversation_id: string }).conversation_id, next.sessionId)
     await waitFor(() => !!f.adapters.claude.sessions[1]?.sent.length)
