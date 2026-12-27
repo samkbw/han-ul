@@ -42,7 +42,7 @@ To uninstall, open Windows Settings → Apps → Installed apps → Han-ul → U
 
 ## Build from source
 
-On Windows x64 with Node.js 24.13.0, run these commands from the repository root.
+On Windows x64 with Node.js 24.22.3, run these commands from the repository root.
 
 ```sh
 cd app
