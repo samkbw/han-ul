@@ -7,6 +7,7 @@ import { workActivityLabel, type ChatEvent, type Provider, type TeamMember, type
 import { comparisonWindow, usageGroup, usageWindowKind, windowPeriod } from '@shared/usageWindows'
 import { api, errText } from '../api'
 import { ACTIVITY_LABEL, providerLabel, teamStrip, usageWindows } from '../team'
+import { TeamLimitPrompt } from './TeamLimitPrompt'
 import { TEAM_LABELS } from '../teamLabels'
 import { useMenuDismiss } from '../useMenuDismiss'
 
@@ -72,12 +73,13 @@ export function teamExclusionDisplay(direct: boolean | undefined, autoExcluded?:
   }
 }
 
-export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refreshKey, onError, combined = false }: {
+export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refreshKey, onError, onMode, combined = false }: {
   lead: { provider: Provider; model: string; accountId?: string | null } | null
   /** 단독/오케스트라 판단에 쓰는 대화(대화마다 팀 계속 쓰기가 저장된다). 새 대화면 없음 */
   conversationId?: string
   /** 대화가 있으면 바꾸기 창, 새 대화면 바로 적용한다. */
   onChangeLead: (provider: Provider, account?: Pick<TeamMember, 'accountId' | 'name'>) => void
+  onMode?: (mode: TeamModeInfo | null) => void
   combined?: boolean; disabled?: boolean; refreshKey?: unknown; onError: (message: string) => void
 }) {
   const statuses = useProviderStatuses()
@@ -127,6 +129,7 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
   const [modeState, setMode] = useState<{ target: string; value: TeamModeInfo } | null>(null)
   const modeTarget = conversationId ?? `draft:${lead?.accountId ?? lead?.provider ?? ''}`
   const mode = modeState?.target === modeTarget ? modeState.value : null
+  useLayoutEffect(() => { onMode?.(mode) }, [mode, onMode])
   const [savingKeep, setSavingKeep] = useState<string[]>([])
   const modeRequest = useRef(0)
   const loadMode = () => {
@@ -186,18 +189,19 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
     } catch (error) { onError(errText(error)) }
     finally { setSavingKeep(ids => ids.filter(id => id !== conversationId)) }
   }
+  const modeLabel = mode?.phase === 'waiting' ? t('ai:teamLimitWaiting') : mode?.solo ? TEAM_LABELS.solo : null
   const usage = (member?: TeamMember, warn = false) => <AccountUsage member={member} now={now} loading={!!member && pending.includes(member.accountId)} warnPercent={warn ? warnPercent : undefined} freeFirst={warn ? freeFirst : undefined} unlimitedFirst={warn ? unlimitedFirst : undefined} />
-  return <div className="team-strip" onMouseLeave={() => { if (!combined && !pinned && open === 'team') setOpen(null) }}>
+  return <><div className="team-strip" onMouseLeave={() => { if (!combined && !pinned && open === 'team') setOpen(null) }}>
     {combined ? <button ref={setTeamBtn} type="button" className="team-lead team-combined ghost small provider-mark"
       data-provider={lead?.provider} aria-haspopup="dialog" aria-expanded={showTeam} title={t('ai:teamStatus')}
       onClick={() => setOpen(showTeam ? null : 'team')}>
-      <span className="team-combined-count">{mode?.solo ? TEAM_LABELS.solo : t('ai:teammates', { total: members ? strip.count : '…' })}</span>
+      <span className="team-combined-count">{modeLabel ?? t('ai:teammates', { total: members ? strip.count : '…' })}</span>
       <span className="team-combined-lead" title={leadName ?? undefined}>({checking ? TEAM_LABELS.checking : leadName ? t('ai:leadName', { name: leadName }) : strip.lead})</span>
       <span className="team-combined-caret" aria-hidden="true">▾</span>
     </button> : <>
     <button ref={setTeamBtn} type="button" className="team-name ghost small" aria-haspopup="dialog" aria-expanded={open === 'team'} title={TEAM_LABELS.showTeam}
       onMouseEnter={() => { if (!open) setOpen('team') }} onClick={() => { setPinned(p => open === 'team' ? !p : true); setOpen('team') }}>
-      {mode?.solo ? TEAM_LABELS.solo : TEAM_LABELS.connected(members ? strip.count : null)}
+      {modeLabel ?? TEAM_LABELS.connected(members ? strip.count : null)}
     </button>
     <button type="button" className="team-lead ghost small provider-mark" data-provider={lead?.provider} aria-haspopup="dialog" aria-expanded={showTeam}
       title={TEAM_LABELS.changeLead} onClick={() => { setPinned(!pinned); setOpen(pinned ? null : 'team') }}>
@@ -236,4 +240,7 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
       })}
     </div>}
   </div>
+  {!onMode && conversationId && mode?.limit && <TeamLimitPrompt key={conversationId}
+    conversationId={conversationId} limit={mode.limit} percent={mode.teammateStopPercent} />}
+  </>
 }

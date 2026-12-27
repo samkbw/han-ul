@@ -1,3 +1,4 @@
+import type { TeamLimitChoice, TeamLimitPhase, TeamLimitPromptInfo } from '../../shared/leadUsage'
 import { t } from '../../shared/i18n'
 import type { Account, Usage } from '../adapters/types'
 import { comparisonWindow, usageGroup, usageKnown, usageWindowKind, windowPeriod, type UsageGroup } from '../../shared/usageWindows'
@@ -24,13 +25,17 @@ export function groupOrder(freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST, unli
   return unlimitedAccountsFirst ? ['unlimited', ...subscription] : [...subscription, 'unlimited']
 }
 /** 앞 묶음에 맡을 팀원이 있으면 그 묶음 안에서만 남은 %를 비교한다(기간이 다른 창끼리 비교하지 않음). 리드는 같은 묶음의 가장 여유 있는 팀원과 비교한다 */
-export function chooseWorker(candidates: Candidate[], leadId: string, worker?: string, leadMarginPercent = DEFAULT_LEAD_MARGIN_PERCENT, freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST, unlimitedAccountsFirst = DEFAULT_UNLIMITED_ACCOUNTS_FIRST): Candidate | undefined {
+export function chooseWorker(candidates: Candidate[], leadId: string, worker?: string, leadMarginPercent = DEFAULT_LEAD_MARGIN_PERCENT, freeAccountsFirst = DEFAULT_FREE_ACCOUNTS_FIRST, unlimitedAccountsFirst = DEFAULT_UNLIMITED_ACCOUNTS_FIRST, comparePeak = false): Candidate | undefined {
   const selected = worker?.trim()
   const eligible = candidates
     .filter(c => !selected || c.account.id === selected || c.account.provider === selected.toLowerCase())
     .map(candidate => ({ candidate, room: headroom(candidate.usage), group: candidate.usage.unlimited ? 'unlimited' as const : usageGroup(candidate.usage.windows) }))
     .filter(c => c.room >= 0)
     .sort((a, b) => b.room - a.room)
+  if (comparePeak) {
+    return eligible.sort((a, b) => peakUsage(a.candidate.usage) - peakUsage(b.candidate.usage)
+      || Number(a.candidate.account.id === leadId) - Number(b.candidate.account.id === leadId))[0]?.candidate
+  }
   const lead = eligible.find(c => c.candidate.account.id === leadId)
   const group = groupOrder(freeAccountsFirst, unlimitedAccountsFirst).find(g => eligible.some(c => c.group === g && c.candidate.account.id !== leadId))
   const teammate = eligible.find(c => c.group === group && c.candidate.account.id !== leadId)
@@ -47,15 +52,70 @@ export function delegationNote(candidates: Candidate[], weeklyWarnPercent = DEFA
 
 /** 팀원 후보 한 명의 상태(로그인·제외·사용량). usage가 없으면 사용량을 못 읽은 것 */
 export type TeamAccount = { account: Account & { workerModel: string; teamExcluded?: boolean }; login: 'ok' | 'logged_out'; usage: Usage | null }
-/** autoExcluded: 단독으로 바뀐 동안 자동으로 빠진 계정(직접 제외 제외)별 이유(reasons의 같은 글) */
-export type TeamMode = { solo: boolean; reasons: string[]; keep: boolean; teammateStopPercent: number; stoppedByUsage: boolean; autoExcluded: Record<string, string> }
+export type TeamMode = {
+  solo: boolean
+  reasons: string[]
+  keep: boolean
+  teammateStopPercent: number
+  stoppedByUsage: boolean
+  autoExcluded: Record<string, string>
+  phase?: TeamLimitPhase
+  teammateId?: string
+  limit?: TeamLimitPromptInfo
+}
+export type TeamSelection = (TeamLimitChoice | { kind: 'waiting' }) & { stopped: string[] }
+
+function peakUsage(usage: Usage): number {
+  return Math.max(0, ...usage.windows.map(w => w.percent))
+}
 export function atTeammateStop(usage: Usage, teammateStopPercent: number): boolean {
   return usage.windows.some(w => w.percent >= teammateStopPercent)
 }
-/** 팀 계속 쓰기를 요청한 대화에서는 배정 중단 기준을 넘은 팀원도 맡을 수 있다. */
-export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean, teammateStopPercent = DEFAULT_TEAMMATE_STOP_PERCENT, audience: 'screen' | 'ai' | 'summary' = 'summary'): TeamMode {
+/** 새 조회로 확인한 계정만 초과 목록에서 뺀다. 미리 켠 스위치는 첫 발동 전까지 빈 목록이다. */
+export function decideTeam(accounts: TeamAccount[], leadId: string, previous: TeamSelection | undefined, threshold: number, fresh: boolean) {
+  const known = accounts.filter(row => row.login === 'ok' && !row.account.teamExcluded && usageKnown(row.usage))
+  const teammates = known.filter(row => row.account.id !== leadId)
+  const over = teammates.filter(row => atTeammateStop(row.usage!, threshold))
+  const available = teammates.some(row => headroom(row.usage!) >= 0 && !atTeammateStop(row.usage!, threshold))
+  const stopped = new Set(previous?.stopped)
+  const returned = fresh ? known.filter(row => stopped.has(row.account.id) && !atTeammateStop(row.usage!, threshold)) : []
+  for (const row of returned) stopped.delete(row.account.id)
+  if (previous?.kind === 'leadOnly' || previous?.kind === 'teammateOnly') {
+    if (!returned.length) {
+      if (previous.kind === 'leadOnly') return { selection: previous, phase: previous.kind, returned }
+      const { accountId } = previous
+      const target = accounts.find(row => row.account.id === accountId)
+      if (target && target.account.id !== leadId && !target.account.teamExcluded && target.login === 'ok' &&
+        (!target.usage || headroom(target.usage) >= 0)) {
+        return { selection: previous, phase: previous.kind, returned }
+      }
+    }
+    previous = undefined
+    stopped.clear()
+  }
+  if (previous?.stopped.length || !available) {
+    for (const row of over) stopped.add(row.account.id)
+  }
+  const ids = [...stopped]
+  if (available || !ids.length) {
+    const armed = previous?.kind === 'continue' && !previous.stopped.length
+    const selection: TeamSelection | undefined = previous?.kind === 'continue' && (armed || ids.length)
+      ? { kind: 'continue', stopped: ids } : undefined
+    return { selection, phase: ids.length && selection ? 'partial' as const : undefined, returned }
+  }
+  if (!over.length) {
+    const selection = previous?.kind === 'continue' ? { ...previous, stopped: ids } : previous
+    return { selection, phase: undefined, returned }
+  }
+  const selection: TeamSelection = { kind: previous?.kind === 'continue' ? 'continue' : 'waiting', stopped: ids }
+  const phase: TeamLimitPhase = selection.kind === 'continue' && over.some(row => headroom(row.usage!) >= 0)
+    ? 'continue' : 'waiting'
+  return { selection, phase, returned }
+}
+
+export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean, teammateStopPercent = DEFAULT_TEAMMATE_STOP_PERCENT, audience: 'screen' | 'ai' | 'summary' = 'summary', phase = decideTeam(accounts, leadId, keep ? { kind: 'continue', stopped: [] } : undefined, teammateStopPercent, true).phase): TeamMode {
   const reasons: string[] = [], auto: Record<string, string> = {}
-  let available = false, stopped = false
+  let available = false
   for (const { account, login, usage } of accounts) {
     if (account.id === leadId) continue
     const reason = account.teamExcluded ? (audience === 'ai' ? 'excluded' : t('ai:excluded')) : login !== 'ok' ? (audience === 'ai' ? 'signed out' : t('ai:loggedOut')) : !usageKnown(usage) ? (audience === 'ai' ? 'usage unknown' : audience === 'screen' ? t('ai:unknown') : t('ai:unknownUsage'))
@@ -65,13 +125,31 @@ export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean,
       reasons.push(`${account.name} ${reason}`)
       if (!account.teamExcluded) auto[account.id] = reasons[reasons.length - 1]
     }
-    else if (usage && !keep && atTeammateStop(usage, teammateStopPercent)) {
-      stopped = true
+    else if (usage && phase !== 'continue' && phase !== 'teammateOnly' && atTeammateStop(usage, teammateStopPercent)) {
       reasons.push(audience === 'ai' ? `${account.name} usage at or above ${teammateStopPercent}%` : t('ai:overThreshold', { name: account.name, percent: teammateStopPercent }))
       auto[account.id] = reasons[reasons.length - 1]
     }
     else available = true
   }
   if (!available && !reasons.length) reasons.push(audience === 'ai' ? 'no other accounts' : t('ai:noOther'))
-  return { solo: !available, reasons: available ? [] : reasons, keep, teammateStopPercent, stoppedByUsage: !available && stopped, autoExcluded: available ? {} : auto }
+  const solo = phase === 'leadOnly' || (!available && phase !== 'waiting' && phase !== 'teammateOnly')
+  const mode: TeamMode = { solo, reasons: available ? [] : reasons, keep, teammateStopPercent, stoppedByUsage: phase === 'waiting', autoExcluded: available ? {} : auto }
+  if (phase) mode.phase = phase
+  if (phase === 'waiting') {
+    const options = accounts.flatMap(({ account, login, usage }) => {
+      const lead = account.id === leadId
+      if (login !== 'ok' || (!lead && account.teamExcluded) || !usageKnown(usage) || headroom(usage) < 0) return []
+      return [{ id: account.id, name: account.name, provider: account.provider, lead, percent: peakUsage(usage) }]
+    })
+    mode.limit = { canContinue: options.some(row => !row.lead), accounts: options }
+    // 선택할 수 없는 계정은 설명용으로만 전달한다.
+    mode.limit.unavailable = accounts.flatMap(({ account, login, usage }) => {
+      if (options.some(row => row.id === account.id)) return []
+      const reason = login !== 'ok' ? t('ai:loggedOut') : account.teamExcluded ? t('ai:excluded')
+        : usage?.blocked ? t('ai:blocked', { reason: usage.blocked.reason }) : usageKnown(usage) ? t('ai:limit') : t('ai:unknown')
+      return [{ id: account.id, name: account.name, provider: account.provider, lead: account.id === leadId,
+        percent: usage?.windows.length ? peakUsage(usage) : undefined, reason }]
+    })
+  }
+  return mode
 }

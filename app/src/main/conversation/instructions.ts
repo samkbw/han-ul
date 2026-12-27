@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync, unlinkSync } from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import type { TeamLimitPhase } from '../../shared/leadUsage'
 import type { Account } from '../adapters/types'
 import { readWorkerRules } from '../orchestra/workerRules'
 
@@ -30,7 +31,7 @@ ${OPEN_RESULT_INSTRUCTIONS}
 ${TAIL}`
 
 export function keepTeamInstruction(teammateStopPercent: number): string {
-  return `The user authorized continued team use in this conversation. Ignore the teammate assignment threshold teammateStopPercent(${teammateStopPercent}%) for new assignments here, including rule 3. Accounts at their limit (99% or higher), excluded or logged out remain unavailable.`
+  return `The user authorized continued team use in this conversation. Apply teammateStopPercent(${teammateStopPercent}%) whenever a teammate is below it. Only when all available teammates reach it, compare the highest usage window per account, including the lead. Assign to the lowest, favoring a teammate on ties, regardless of lead margin or account group. Accounts at their limit (99% or higher), blocked, excluded or logged out remain unavailable.`
 }
 
 /** 팀원 규칙 부분(오케스트라일 때만) */
@@ -45,15 +46,27 @@ freeAccountsFirst: ${freeAccountsFirst}
 unlimitedAccountsFirst: ${unlimitedAccountsFirst}${exception}
 ${body}`
 }
-export function leadInstructions(userData: string, solo = false, keep = false): string {
+function assignmentNotice(phase?: TeamLimitPhase, teammateId?: string): string {
+  if (phase === 'waiting') return 'Waiting for the user to choose how to use the team. Do not assign new tasks. Continue existing tasks with continue_task.'
+  if (phase === 'teammateOnly') return `The user chose teammate ${teammateId} only. Delegate all new work to this teammate using dispatch_tasks. Do not perform new tasks yourself. Continue talking with the user, making decisions and reviewing results.`
+  if (phase === 'partial') return 'Some teammates are below the threshold again. Use normal assignment rules including the lead margin. Teammates still at or above the threshold rest.'
+  if (phase === 'continue') return 'All available teammates reached the threshold. Compare the highest usage window per account, including the lead. Assign to the lowest, favoring a teammate on ties. Ignore lead margin and account groups.'
+  return ''
+}
+export function leadInstructions(userData: string, solo = false, keep = false, phase?: TeamLimitPhase, teammateId?: string): string {
+  if (phase && phase !== 'leadOnly') return [solo ? SOLO_BASE_INSTRUCTIONS : BASE_INSTRUCTIONS, solo ? '' : workerRulesSection(userData, keep), assignmentNotice(phase, teammateId)].filter(Boolean).join('\n\n')
   if (solo) return keep ? `${SOLO_BASE_INSTRUCTIONS}\n\n${keepTeamInstruction(readWorkerRules(userData).teammateStopPercent)}` : SOLO_BASE_INSTRUCTIONS
   return `${BASE_INSTRUCTIONS}
 
 ${workerRulesSection(userData, keep)}`
 }
 /** 실행 중 세션의 전환 안내(다음 사용자 메시지에 붙는 한울 알림). 세션을 다시 열지 않는다 */
-export function modeSwitchNote(userData: string, solo: boolean, keep = false, changedMode = true): string {
+export function modeSwitchNote(userData: string, solo: boolean, keep = false, changedMode = true, phase?: TeamLimitPhase, teammateId?: string): string {
   const replacement = 'This latest notice replaces only previous team and solo mode instructions, leaving all other instructions unchanged.'
+  if (phase && phase !== 'leadOnly') {
+    const rules = solo ? SOLO_INSTRUCTIONS : `${TEAM_INSTRUCTIONS}\n${workerRulesSection(userData, keep)}`
+    return `[Han-ul] ${replacement} ${rules}\n${assignmentNotice(phase, teammateId)}`
+  }
   if (solo) {
     const exception = keep ? `\n${keepTeamInstruction(readWorkerRules(userData).teammateStopPercent)}` : '\nThe teammate assignment threshold applies to this conversation.'
     return `[Han-ul] ${changedMode ? 'Switched to solo use.' : 'Still in solo use.'} ${SOLO_INSTRUCTIONS} ${replacement}${exception}`

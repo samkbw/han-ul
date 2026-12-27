@@ -55,7 +55,9 @@ import { providerLabel } from '../team'
 import { useProviderStatuses } from '../useProviderStatus'
 import { RewindMenu } from './RewindMenu'
 import { canRewind, takePrefill } from '../rewind'
-import type { LeadUsageChoice, LeadUsageNotice } from '@shared/leadUsage'
+import { usagePrompt, type LeadUsageChoice, type LeadUsageNotice } from '@shared/leadUsage'
+import type { TeamModeInfo } from '@shared/ipc-types'
+import { TeamLimitPrompt } from './TeamLimitPrompt'
 import { useComposerField, type ChatComposerBuffer } from '../chatComposerBuffer'
 import { LeadUsageBanner, LeadUsagePrompt } from './LeadUsagePrompt'
 import { useBackdropDismiss } from '../useBackdropDismiss'
@@ -186,6 +188,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   const appliedPrefill = useRef<{ target: string | null; text: string } | null>(null)
   const [attachments, setAttachments] = useComposerField(composerBuffer, 'attachments')
   const [leadUsagePrompt, setLeadUsagePrompt] = useComposerField(composerBuffer, 'leadUsagePrompt')
+  const [teamMode, setTeamMode] = useState<TeamModeInfo | null>(null)
+  const prompt = usagePrompt(teamMode?.phase)
   const [leadUsageBanner, setLeadUsageBanner] = useState<{ id: string; notice: LeadUsageNotice } | null>(null)
   const switchingSend = useRef(false)
   const [leadSwitching, setLeadSwitching] = useState(false)
@@ -368,7 +372,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       recalledPrompt.current = null
       if (!appliedPrefill.current || appliedPrefill.current.target !== target) appliedPrefill.current = { target, text: takePrefill(target) }
       setSendNowMessage(undefined); setSendingId(undefined)
-      setSnapshot(null); setError(''); setSwitchTo(null); setCodexRemoteOpen(false); setCommandMenuOpen(false)
+      setTeamMode(null); setSnapshot(null); setError(''); setSwitchTo(null); setCodexRemoteOpen(false); setCommandMenuOpen(false)
       if (!switchingSend.current) {
         if (!composerBuffer || appliedPrefill.current.text) setInput(appliedPrefill.current.text)
         setSending(false)
@@ -753,6 +757,12 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     setInput(current => restoreInputText(items ? splitScheduleReply(text).text : text, current))
     if (items?.length) setAttachments(current => restoreInputAttachments(items, current))
   }
+  useLayoutEffect(() => {
+    if (prompt === 'lead') return
+    if (leadUsagePrompt?.submitted) restoreSubmittedInput(leadUsagePrompt.submitted.text)
+    if (leadUsagePrompt) setLeadUsagePrompt(null)
+    if (leadUsageBanner) setLeadUsageBanner(null)
+  }, [prompt, leadUsagePrompt, leadUsageBanner])
   const [sendingId, setSendingId] = useState<string>()
   const [sendNowMessage, setSendNowMessage] = useState<string>()
   const inputSession = useRef({ conversationId, sessionId })
@@ -999,7 +1009,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   })
   const combinedTeam = workerView || !!mini?.room
   const leadStrip = <>
-      {snapshot?.account ? <TeamStrip combined={combinedTeam} conversationId={conversationId ?? undefined} lead={{ provider: snapshot.account.provider, model: snapshot.model, accountId: snapshot.account.id }} disabled={transitionLocked || active || snapshot.active || snapshot.switching || completed}
+      {snapshot?.account ? <TeamStrip onMode={setTeamMode} combined={combinedTeam} conversationId={conversationId ?? undefined} lead={{ provider: snapshot.account.provider, model: snapshot.model, accountId: snapshot.account.id }} disabled={transitionLocked || active || snapshot.active || snapshot.switching || completed}
         refreshKey={`${snapshot.account.id}-${snapshot.active}-${cards.length}`} onError={setError} onChangeLead={(provider, account) => {
           if (selectedWorker) void changeWorkerTab({ type: 'lead' })
           setSwitchTo({ provider, model: 'default', account })
@@ -1111,7 +1121,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       </aside></div>}
     {commandProvider === 'claude' && snapshot?.sessionId && <ClaudeMods sessionId={snapshot.sessionId} isWorking={snapshot.active} dock={wide ? dockEl : null} />}
     {pluginsOpen && <div className="modal-backdrop mcp-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setPluginsOpen(false) }}><aside className="mcp-dialog" role="dialog" aria-modal="true" aria-label={t('chat:plugins')} tabIndex={-1} onKeyDown={e => { if (e.key === 'Escape') setPluginsOpen(false) }}><div className="panel-head"><h2>{t('chat:plugins')}</h2><button className="icon-btn" aria-label={t('common:close')} onClick={() => setPluginsOpen(false)}>×</button></div><div className="panel-body"><PluginsPanel projectId={commandProject ?? undefined} accountId={snapshot?.account?.id} /></div></aside></div>}
-    {leadUsageBanner && <LeadUsageBanner notice={leadUsageBanner.notice} onClose={() => setLeadUsageBanner(null)} onMute={() => {
+    {prompt === 'lead' && leadUsageBanner && <LeadUsageBanner notice={leadUsageBanner.notice} onClose={() => setLeadUsageBanner(null)} onMute={() => {
       setLeadUsageBanner(null)
       void api.invoke('chat.muteLeadUsage', leadUsageBanner.id).catch(e => setError(errText(e)))
     }} />}
@@ -1123,6 +1133,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {mini?.room?.replaceComposer}
     {transitionLocked && <div id={transitionHintId} className="muted small" role="status">{t('chat:changingLead')}</div>}
     {completed && <p className="muted small" role="status">{t('chat:completed')}</p>}
+    {prompt === 'team' && conversationId && teamMode?.limit && <TeamLimitPrompt key={conversationId}
+      conversationId={conversationId} limit={teamMode.limit} percent={teamMode.teammateStopPercent} />}
     <form className="composer" hidden={!!mini?.room?.replaceComposer || completed} onSubmit={e => { e.preventDefault(); if (commandMenuOpen) closeComposerPalette(); if (!completed) void send() }}>
       <input ref={filePicker} type="file" multiple hidden onChange={e => {
         attachLocalFiles(Array.from(e.currentTarget.files ?? []))
@@ -1244,7 +1256,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {mini && !mini.noTools && <MiniSchedule panel={mini.toolPanel} onPanel={mini.onToolPanel} onSuggest={suggestInComposer}
       onFavoriteInput={favoriteInComposer} provider={commandProvider} projectId={mini.projectId} accountId={snapshot?.account?.id} />}
     </ComposerLayout>
-    {leadUsagePrompt && <LeadUsagePrompt notice={leadUsagePrompt.notice}
+    {prompt === 'lead' && leadUsagePrompt && <LeadUsagePrompt notice={leadUsagePrompt.notice}
       onChoice={action => void send(false, { action, notice: leadUsagePrompt.notice }, leadUsagePrompt.submitted?.text)}
       onClose={() => {
         if (leadUsagePrompt.submitted) restoreSubmittedInput(leadUsagePrompt.submitted.text)

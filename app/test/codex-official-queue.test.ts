@@ -185,19 +185,20 @@ for (const route of ['start', 'steer', 'queue', 'unsolicited', 'send now', 'reje
       } else await service.followup(id, 'next')
       const calls = child.messages.filter(m => ['thread/inject_items', 'turn/start', 'turn/steer', 'thread/queue/add'].includes(m.method)).slice(1)
       assert.equal(calls.at(-1).params.input[0].text, route === 'queue' || route === 'send now' ? 'added' : 'next')
+      const continued = /All available teammates reached the threshold.*highest usage window.*favoring a teammate on ties/
       if (route === 'queue') {
         // thread/queue/add와 start에는 입력별 추가 문맥이 없다. 다음 steer에서 전달한다.
-        assert.doesNotMatch(JSON.stringify(calls), /back on/)
+        assert.doesNotMatch(JSON.stringify(calls), continued)
         await service.followup(id, 'after queue')
-        assert.match(child.messages.find(m => m.method === 'turn/steer').params.additionalContext.hanul_mode.value, /back on/)
+        assert.match(child.messages.find(m => m.method === 'turn/steer').params.additionalContext.hanul_mode.value, continued)
       } else if (route === 'reverted') {
-        assert.doesNotMatch(JSON.stringify(calls), /back on/)
+        assert.doesNotMatch(JSON.stringify(calls), continued)
       } else if (route === 'start' || route === 'cancelled') {
         assert.deepEqual(calls.map(m => m.method), ['thread/inject_items', 'turn/start'])
-        assert.match(calls[0].params.items[0].content[0].text, /back on/)
+        assert.match(calls[0].params.items[0].content[0].text, continued)
       } else {
         assert.equal(calls.at(-1).params.additionalContext.hanul_mode.kind, 'application')
-        assert.match(calls.at(-1).params.additionalContext.hanul_mode.value, /back on/)
+        assert.match(calls.at(-1).params.additionalContext.hanul_mode.value, continued)
         const { ide_context } = calls.at(-1).params.additionalContext
         assert.match(ide_context.value, /app.ts/)
         await service.followup(id, 'again')

@@ -31,6 +31,22 @@ test('한도 없는 계정은 기본으로 구독 다음, 설정하면 먼저 �
   assert.equal(atTeammateStop(unlimited('u').usage, 0), false)
 })
 
+test('팀원 모드 계속은 가장 높은 사용률을 비교하고 동률이면 팀원을 고른다', () => {
+  const weekly = candidate('weekly', { windows: [
+    { label: '5시간', minutes: 300, percent: 10 }, { label: '7일', minutes: 10080, percent: 97 }
+  ] })
+  const lead = paid('lead', 92)
+  const pick = (all: Candidate[]) => chooseWorker(all, 'lead', undefined, 100, true, true, true)?.account.id
+  assert.equal(pick([weekly, lead, paid('teammate', 91)]), 'teammate')
+  assert.equal(pick([weekly, lead]), 'lead')
+  assert.equal(pick([lead, paid('teammate', 92)]), 'teammate')
+  const blocked = candidate('blocked', { windows: [{ label: '5시간', percent: 90 }], blocked: { reason: 'limit' } })
+  const unavailable = teamMode([row(paid('lead', 99)), row(paid('at-limit', 99)), row(blocked)], 'lead', false)
+  assert.equal(unavailable.limit?.canContinue, false)
+  assert.deepEqual(unavailable.limit?.accounts, [])
+  assert.deepEqual(unavailable.limit?.unavailable?.map(row => row.reason), ['한도', '한도', '한도에 막힘(limit)'])
+})
+
 test('한도 없는 팀원만 있어도 팀으로 일하고, 막히면 이유와 함께 빠진다', () => {
   assert.equal(teamMode([row(paid('lead', 0)), row(unlimited('u'))], 'lead', false).solo, false)
   const blocked = unlimited('u', { blocked: { reason: '지출 한도' } })

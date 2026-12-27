@@ -1174,6 +1174,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       if (!leadId) return { solo: false, reasons: [], keep: false, stoppedByUsage: false, teammateStopPercent: readWorkerRules(app.getPath('userData')).teammateStopPercent, autoExcluded: {} }
       return conversations.orchestra.teamMode(conversationId ?? `draft:${leadId}`, leadId)
     },
+    'team.chooseLimit': (id, choice) => conversations.orchestra.chooseLimit(id, choice),
     'team.setKeep': (id, keep) => conversations.orchestra.setKeepTeam(id, keep),
     'ai.models': provider => conversations.models(provider),
     'ai.status': () => conversations.status(),

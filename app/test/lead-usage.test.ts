@@ -36,3 +36,34 @@ test('held input is sent only to the chosen new lead; active work gets an adviso
     f.adapters.claude.sessions[0].emit({ t: 'done', text: 'done' })
   } finally { await f.cleanup() }
 })
+
+
+test('팀 사용 방식 선택 전후에는 리드 안내가 겹치지 않는다', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const chat = service.create(f.project.id, 'lead', 'claude')
+    const usage = (percent: number) => ({ checkedAt: Date.now(), windows: [{ label: '5시간', minutes: 300, percent }] })
+    f.adapters.claude.readUsage = async () => usage(82)
+    f.adapters.codex.readUsage = async () => usage(95)
+    const notice = () => service['leadUsageNotice'](chat.id)
+    assert.equal((await service.orchestra.teamMode(chat.id)).phase, 'waiting')
+    assert.equal(notice(), undefined)
+    await service.orchestra.chooseLimit(chat.id, { kind: 'continue' })
+    assert.equal(notice(), undefined)
+    await service.orchestra.setKeepTeam(chat.id, false)
+    await service.orchestra.chooseLimit(chat.id, { kind: 'leadOnly' })
+    assert.equal(notice(), undefined)
+    f.adapters.codex.readUsage = async () => usage(10)
+    await service.orchestra.teamMode(chat.id)
+    assert.ok(notice())
+  } finally { await f.cleanup() }
+})
+
+
+test('일부 팀원이 돌아오면 리드 80% 안내를 다시 표시한다', async () => {
+  const { usagePrompt } = await import('../src/shared/leadUsage')
+  assert.equal(usagePrompt('partial'), 'lead')
+  for (const phase of ['continue', 'leadOnly', 'teammateOnly'] as const) assert.equal(usagePrompt(phase), 'none')
+  assert.equal(usagePrompt('waiting'), 'team')
+})

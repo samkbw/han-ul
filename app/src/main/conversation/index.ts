@@ -38,7 +38,7 @@ import { HANDOFF_TIMEOUT_MS, handoffMessage, normalizeModels, providerName, with
 import { launchRules } from '../rules'
 import { codeRewindNotice, rewindUnsupported } from './rewind'
 import type { RewindMode, RewindOutcome, RewindPreview } from '../../shared/ipc-types'
-import { LEAD_USAGE_THRESHOLD, leadLimitWindows, liveUsageWindows, type ComposerSendResult, type LeadUsageChoice, type LeadUsageNotice } from '../../shared/leadUsage'
+import { usagePrompt, LEAD_USAGE_THRESHOLD, leadLimitWindows, liveUsageWindows, type ComposerSendResult, type LeadUsageChoice, type LeadUsageNotice } from '../../shared/leadUsage'
 
 export function defaultAccount(db: DB, provider: Provider): Account {
   if (provider !== 'claude' && provider !== 'codex') throw new Error(t('ai:chooseAI'))
@@ -738,6 +738,7 @@ export class Conversations {
     if (from === to) return
     const source = this.refs.get(from)!
     const ref = handoff?.ref ?? source
+    let applyTeamMode: (() => void) | undefined
     const other = this.refs.getExact(to)
     const existing = other && this.running.get(other)
     if (existing && (existing.session || existing.opening || existing.work || existing.cli))
@@ -748,7 +749,7 @@ export class Conversations {
       replaceLastConversation(this.db, from, { id: to, accountId: ref.account.id, provider: ref.account.provider })
       this.orchestra.rekey(from, to)
       new MessengerRooms(this.db).rekey(from, to)
-      if (handoff) this.orchestra.adoptLeadServer(handoff.route, to)
+      if (handoff) applyTeamMode = this.orchestra.adoptLeadServer(handoff.route, to)
     })()
     if (other) this.running.delete(other)
     if (!handoff) this.histories.move(from, to)
@@ -772,6 +773,7 @@ export class Conversations {
     }
     ref.id = to
     this.refs.set(to, ref)
+    applyTeamMode?.()
     log.info('conversation', `rekey ${from} -> ${to}`)
     try { this.notifyRaw(from, { t: 'rekeyed', from, to, accountId: ref.account.id, provider: ref.account.provider, ...(handoff && source.sessionId ? { handoff: true } : {}) }, ++this.state(to).version) }
     catch (error) { log.warn('conversation', `rekey notification ${from} -> ${to}: ${errMsg(error)}`) }
@@ -956,6 +958,7 @@ export class Conversations {
   private leadUsageMuted = new Map<string, number>()
 
   private leadUsageNotice(id: string): LeadUsageNotice | undefined {
+    if (usagePrompt(this.orchestra.phase(id)) !== 'lead') return
     const { account } = this.info(id)
     const now = Date.now()
     const muted = (this.leadUsageMuted.get(account.id) ?? 0) > now
@@ -1515,8 +1518,8 @@ export class Conversations {
         if (handoff) cli.fallback = { sessionId: lead.providerSessionId, instructions: handoff }
       }
       const global = launchRules(this.db, lead.account)
-      const solo = await this.orchestra.launchMode(id, lead.account.id, false, resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined)
-      const instructionsFile = writeInstructions(this.userData, this.currentId(id), [leadInstructions(this.userData, solo, this.orchestra.keepsTeam(id)), solo ? '' : CLI_INSTRUCTIONS, global, handoff].filter(Boolean).join('\n\n'))
+      const mode = await this.orchestra.launchTeam(id, lead.account.id, false, resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined)
+      const instructionsFile = writeInstructions(this.userData, this.currentId(id), [leadInstructions(this.userData, mode.solo, mode.keep, mode.phase, mode.teammateId), mode.solo ? '' : CLI_INSTRUCTIONS, global, handoff].filter(Boolean).join('\n\n'))
       return { account: lead.account, cwd: lead.cwd, route, resumeId, instructionsFile, handoff, server: await this.orchestra.leadServer(route, true) }
     } catch (e) { this.leaveCli(route); throw e }
   }
@@ -1641,9 +1644,9 @@ export class Conversations {
     const global = launchRules(this.db, lead.account)
     // 단독이면 팀 안내·일 맡기기 안내 없이 연다(대화 없는 미리 띄우기는 예전처럼)
     const resume = resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined
-    const solo = conversationId ? await this.orchestra.launchMode(conversationId, lead.account.id, separate, resume) : false
-    const workerImageInstruction = solo ? '' : 'When delegating work that needs a user-attached image to a Codex teammate, include its full path from [HANUL:attachments] in the task prompt.'
-    const instructions = [leadInstructions(this.userData, solo, conversationId ? this.orchestra.keepsTeam(conversationId) : false), workerImageInstruction, global, handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
+    const mode = conversationId ? await this.orchestra.launchTeam(conversationId, lead.account.id, separate, resume) : undefined
+    const workerImageInstruction = mode?.solo ? '' : 'When delegating work that needs a user-attached image to a Codex teammate, include its full path from [HANUL:attachments] in the task prompt.'
+    const instructions = [leadInstructions(this.userData, mode?.solo, mode?.keep, mode?.phase, mode?.teammateId), workerImageInstruction, global, handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
     const instructionsFile = writeInstructions(this.userData, rowId, instructions)
     const session = await this.adapters[lead.account.provider].open({ acc: lead.account, cwd: lead.cwd, role: 'lead',
       conversationId, resumeId, title: lead.title, instructions, instructionsFile, mcpServers: conversationId ? [await this.orchestra.leadServer(conversationId, separate)] : [] })

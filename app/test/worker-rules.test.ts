@@ -12,7 +12,7 @@ import type { Adapter, AiEvent, OpenOptions, PermissionHandler } from '../src/ma
 import { draftWorkerRules } from '../src/main/rules/workerDraft'
 import { fixture, waitFor } from './fakes'
 
-test('팀 규칙은 읽은 값과 기준 또는 본문이 다를 때만 저장할 변경으로 본다', () => {
+test('팀원 규칙은 읽은 값과 기준 또는 본문이 다를 때만 저장할 변경으로 본다', () => {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: {} } })
   try {
@@ -55,7 +55,7 @@ test('팀원 규칙 대화는 현재 팀원 규칙과 앞선 대화만 보내고
   const saved = saveWorkerRules(dir, { leadMarginPercent: 30, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '현재 규칙\r\n' })
   const original = readFileSync(saved.file, 'utf8')
   const history = [{ role: 'user' as const, text: '팀원 규칙을 다듬자' }, { role: 'lead' as const, text: '어느 값을 바꿀까요?' }]
-  const request = '팀원 배정 중단 기준을 92.5로 바꿔 줘.'
+  const request = '팀원에게 그만 맡기는 기준을 92.5로 바꿔 줘.'
   const reply = '기준을 조정하는 초안입니다.\n\x60\x60\x60hanul-rules\n---\nleadMarginPercent: 30\nteammateStopPercent: 92.5\nweeklyWarnPercent: 80\nfreeAccountsFirst: false\nunlimitedAccountsFirst: false\n---\n현재 규칙\n\x60\x60\x60'
   let permission: PermissionHandler | undefined
   let closed = false
@@ -220,12 +220,12 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
   } finally { await f.cleanup() }
 })
 
-test('팀 규칙 저장: 화면이 읽은 뒤 파일이 바뀌었으면 덮어쓰지 않는다', () => {
+test('팀원 규칙 저장: 화면이 읽은 뒤 파일이 바뀌었으면 덮어쓰지 않는다', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'worker-guard-'))
   try {
     const before = readWorkerRules(dir)
     saveWorkerRules(dir, { ...before, teammateStopPercent: 95 })
-    assert.throws(() => saveWorkerRules(dir, { ...before, body: '옛 화면 내용\n' }, before), /그사이 바뀌었습니다/)
+    assert.throws(() => saveWorkerRules(dir, { ...before, body: '옛 화면 내용\n' }, before), /팀원 규칙 파일이 그사이 바뀌었습니다/)
     assert.equal(readWorkerRules(dir).teammateStopPercent, 95)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

@@ -35,15 +35,15 @@ test('창이 앞에 있으면 알리지 않는다', () => {
   const s = setup(); s.state.active = true
   turn('c1'); s.advance(0); assert.equal(s.shown.length, 0)
 })
-test('팀원 사용량에 따른 단독 전환은 창이 앞에 있어도 알리고 알림 설정을 따른다', () => {
+test('팀원 사용량에 따른 선택 대기은 창이 앞에 있어도 알리고 알림 설정을 따른다', () => {
   const s = setup()
   s.state.active = true
   notifier!.usageSolo('c1', 87)
   turn('c1')
   s.advance(0)
   assert.equal(s.shown.length, 1)
-  assert.match(s.shown[0].title, /단독 사용으로 전환/)
-  assert.match(s.shown[0].body, /팀원 사용량 87% 넘어도 계속 맡기기/)
+  assert.match(s.shown[0].title, /사용 방식 선택/)
+  assert.match(s.shown[0].body, /모든 팀원의 사용량이 87% 이상/)
   assert.doesNotMatch(s.shown[0].body, /keep_team/)
   s.shown[0].click()
   assert.deepEqual(s.opened, ['c1'])

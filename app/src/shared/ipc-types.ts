@@ -685,7 +685,11 @@ export type TeamActivity = 'idle' | 'chat' | 'work'
 /** 연결된(로그인된) 계정 하나. usage는 기억해 둔 값만(없으면 null) */
 /** 단독(맡을 팀원 없음)인지와 그 이유. keep: 이 대화는 사용자가 팀 계속 쓰기를 요청함 */
 /** autoExcluded: 자동 단독 전환으로 빠진 계정별 이유(직접 제외와 따로) */
-export interface TeamModeInfo { solo: boolean; reasons: string[]; keep: boolean; teammateStopPercent: number; stoppedByUsage: boolean; autoExcluded?: Record<string, string> }
+export interface TeamModeInfo {
+  phase?: import('./leadUsage').TeamLimitPhase
+  teammateId?: string
+  limit?: import('./leadUsage').TeamLimitPromptInfo
+  solo: boolean; reasons: string[]; keep: boolean; teammateStopPercent: number; stoppedByUsage: boolean; autoExcluded?: Record<string, string> }
 export interface TeamMember { accountId: string; provider: Provider; name: string; isDefault: boolean; teamExcluded?: boolean; model?: string; email?: string; plan?: string; usage: Usage | null; activity: TeamActivity; workActivity?: WorkActivity }
 export interface IpcChannels {
   /** 새 대화 화면: 대화 AI를 그 프로젝트 폴더에서 미리 띄운다(한 번에 하나). 준비되면 CHAT_EVENT { t: 'ready' } (conversationId = draftId) */
@@ -696,6 +700,7 @@ export interface IpcChannels {
   'team.status': (withInfo?: boolean) => TeamMember[]
   /** 단독/오케스트라: 대화가 있으면 그 대화의 리드·팀 계속 쓰기 기준, 없으면(새 대화) 고른 리드 기준 */
   'team.mode': (target: { conversationId?: string; accountId?: string | null; provider?: Provider }) => TeamModeInfo
+  'team.chooseLimit': (conversationId: string, choice: import('./leadUsage').TeamLimitChoice) => TeamModeInfo
   'team.setKeep': (conversationId: string, keep: boolean) => TeamModeInfo
 }
 

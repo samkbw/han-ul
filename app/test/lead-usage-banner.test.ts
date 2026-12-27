@@ -25,3 +25,28 @@ test('부드러운 스크롤 중에도 높이가 바뀌면 새 바닥으로 이�
   // 이동 중 높이가 바뀌면 이동이 끝날 때(onScrollEnd) 새 바닥으로 이어 간다
   assert.match(chat, /onScrollEnd:[\s\S]{0,400}claudeScrollToBottom\(body, [\s\S]{0,120}, top\)/)
 })
+
+
+test('팀 선택 카드는 입력창 밖에서 표시하고 입력을 가로채지 않는다', () => {
+  const card = readFileSync(join(dir, 'components/TeamLimitPrompt.tsx'), 'utf8')
+  assert.ok(chat.indexOf('<TeamLimitPrompt') < chat.indexOf('<form className="composer"'))
+  assert.doesNotMatch(card, /<dialog|showModal|autoFocus|useLayoutEffect|useEffect|onCancel/)
+  assert.match(card, /button:enabled/)
+  assert.match(card, /disabled=\{saving \|\| disabled\}/)
+  assert.match(card, /!limit.accounts.length && <p>\{t\('ai:teamLimitNone'\)/)
+  assert.match(card, /!limit.canContinue/)
+  assert.match(card, /!!reason/)
+  assert.match(card, /type="button"/)
+  assert.match(card, /'team.chooseLimit'/)
+  assert.match(css, /\.team-limit-card button \{[^}]*width: 100%/)
+})
+
+test('CLI와 미니에서도 같은 선택 카드를 사용한다', () => {
+  const column = readFileSync(join(dir, 'components/ChatColumn.tsx'), 'utf8')
+  const strip = readFileSync(join(dir, 'components/TeamStrip.tsx'), 'utf8')
+  const app = readFileSync(join(dir, 'App.tsx'), 'utf8')
+  assert.match(column, /cli.mode === 'resume'[\s\S]*?<TeamStrip combined conversationId=\{conversation.id\}/)
+  assert.match(strip, /!onMode && conversationId && mode\?\.limit && <TeamLimitPrompt/)
+  assert.match(app, /<ChatPanel[\s\S]*?mini=\{advanced \? undefined/)
+  assert.match(chat, /<TeamStrip onMode=\{setTeamMode\}/)
+})

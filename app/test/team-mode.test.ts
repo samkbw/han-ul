@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { teamMode, type TeamAccount } from '../src/main/orchestra/choice'
+import { decideTeam, teamMode, type TeamAccount } from '../src/main/orchestra/choice'
 import { leadInstructions, modeSwitchNote, BASE_INSTRUCTIONS } from '../src/main/conversation/instructions'
 import { Bridge, leadTools, workerTools } from '../src/main/bridge'
 import { openDb } from '../src/main/store/db'
@@ -45,7 +45,7 @@ for (const unsolicited of [true, false]) {
       lead.enqueue = async (_text, options) => { input = options }
       await service.send(id, 'next')
       assert.ok(input?.leadNote)
-      assert.match(await lead.submitPrompt(input) ?? '', /back on/)
+      assert.match(await lead.submitPrompt(input) ?? '', /highest usage window/)
       await service.send(id, 'again')
       assert.equal(await lead.submitPrompt(input), undefined)
     } finally {
@@ -82,7 +82,7 @@ for (const ending of ['done', 'cancelled', 'reverted'] as const) {
         else pending.emit({ t: 'done', text: 'ok' })
         await waitFor(() => !service.snapshot(id).active)
         const next = await send('next')
-        assert.match(await next.submitPrompt() ?? '', /back on/)
+        assert.match(await next.submitPrompt() ?? '', /highest usage window/)
         assert.deepEqual(service.snapshot(id).messages.filter(m => m.role === 'user').map(m => m.text), ['first', 'pending', 'next'])
       }
     } finally { await f.cleanup() }
@@ -124,8 +124,8 @@ test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 
     assert.equal(await send(id, 'still team'), undefined)
     percent = 90
     await restart()
-    assert.match(await send(id, 'solo') ?? '', /Switched to solo use/)
-    assert.equal(service.snapshot(id).messages.filter(m => m.text.includes('단독 사용으로 바꿨습니다')).length, 1)
+    assert.match(await send(id, 'waiting') ?? '', /Waiting for the user/)
+    assert.equal(service.snapshot(id).messages.filter(m => m.text.includes('고를 때까지 새 일을 맡기지 않습니다')).length, 1)
     percent = 10
     await restart()
     assert.match(await send(id, 'team again') ?? '', /back on/)
@@ -206,9 +206,10 @@ const lead = acc('lead', 'Claude')
 test('teammate available → orchestra', () => {
   assert.deepEqual(teamMode([lead, acc('c', 'Codex')], 'lead', false), { solo: false, reasons: [], keep: false, teammateStopPercent: 90, stoppedByUsage: false, autoExcluded: {} })
 })
-test('no usable teammate → solo with reasons', () => {
+test('no usable teammate with known overage → waiting with reasons', () => {
   const mode = teamMode([lead, acc('a', 'Codex', { usage: usage(99) }), acc('b', 'Codex2', { excluded: true }), acc('c', 'Codex3', { login: 'logged_out' }), acc('d', 'Codex4', { usage: null }), acc('e', 'Codex5', { usage: usage(90) })], 'lead', false)
-  assert.equal(mode.solo, true)
+  assert.equal(mode.phase, 'waiting')
+  assert.equal(mode.solo, false)
   assert.deepEqual(mode.reasons, ['Codex 한도', 'Codex2 팀원 제외', 'Codex3 로그인 안 됨', 'Codex4 사용량 모름', 'Codex5 사용량 90% 이상'])
   // 자동 제외는 직접 제외(b)와 따로, reasons의 같은 글로
   assert.deepEqual(mode.autoExcluded, { a: 'Codex 한도', c: 'Codex3 로그인 안 됨', d: 'Codex4 사용량 모름', e: 'Codex5 사용량 90% 이상' })
@@ -221,7 +222,7 @@ test('팀원 배정 중단 기준을 5시간·7일에 따로 적용한다', () =
   assert.equal(mode(90, 89).stoppedByUsage, true)
   assert.equal(mode(89, 90).stoppedByUsage, true)
   assert.equal(mode(10, 90, 91).solo, false)
-  assert.equal(mode(99, 10).stoppedByUsage, false)
+  assert.equal(mode(99, 10).limit?.canContinue, false)
 })
 test('무료 계정(30일 창 하나)도 팀원으로 쓰고 멈춤·한도는 그 창에 적용한다', () => {
   const monthly = (percent: number) => ({ windows: [{ label: '30일', minutes: 43200, percent }], checkedAt: Date.now() })
@@ -232,7 +233,7 @@ test('무료 계정(30일 창 하나)도 팀원으로 쓰고 멈춤·한도는 �
 test('only lead → solo', () => { assert.deepEqual(teamMode([lead], 'lead', false).reasons, ['다른 계정 없음']) })
 test('keep team allows teammates at the stop threshold and excludes unavailable accounts', () => {
   assert.equal(teamMode([lead, acc('e', 'C', { usage: usage(90) })], 'lead', true).solo, false)
-  assert.equal(teamMode([lead, acc('a', 'C', { usage: usage(99) }), acc('b', 'D', { excluded: true })], 'lead', true).solo, true)
+  assert.equal(teamMode([lead, acc('a', 'C', { usage: usage(99) }), acc('b', 'D', { excluded: true })], 'lead', true).phase, 'waiting')
 })
 test('solo instructions drop team and delegation guidance', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-solo-'))
@@ -352,29 +353,30 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
   orchestra.lookup = () => ({ cwd: dir, leadId, projectId: 'p' })
   try {
     await orchestra.launchMode('conv', leadId)
-    assert.equal((orchestra as any).modes.get('conv'), true)
-    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Solo mode/)
+    assert.equal(orchestra.phase('conv'), 'waiting')
+    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Waiting for the user/)
     teammateUsage = 10
     await orchestra.teamMode('conv')
-    assert.equal((orchestra as any).modes.get('conv'), false)
+    assert.equal(orchestra.phase('conv'), undefined)
     assert.ok(await orchestra.leadNote('conv'))
-    assert.deepEqual(notices, ['팀원이 다시 일을 맡을 수 있어 팀 모드로 돌아왔습니다.'])
+    assert.equal(notices.length, 2)
+    assert.match(notices[1], /원래 팀 모드로 돌아왔습니다/)
     teammateUsage = 90
     await orchestra.teamMode('conv')
     assert.ok(await orchestra.leadNote('conv'))
-    assert.equal(notices.length, 2)
-    assert.match(notices[1], /팀원 사용량 90% 넘어도 계속 맡기기/)
+    assert.equal(notices.length, 3)
+    assert.match(notices[2], /모든 팀원의 사용량이 90% 이상/)
     assert.doesNotMatch(notices[1], /keep_team/)
-    assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }])
+    assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }, { id: 'conv', percent: 90 }])
     teammateUsage = 10
     await orchestra.teamMode('draft:cl', leadId)
     teammateUsage = 90
     await orchestra.teamMode('draft:cl', leadId)
-    assert.equal(notices.length, 2)
-    assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }])
+    assert.equal(notices.length, 3)
+    assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }, { id: 'conv', percent: 90 }])
     leadId = 'cx'; teammateUsage = 99
     await orchestra.teamMode('conv')
-    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Solo mode/)
+    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Waiting for the user/)
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -431,7 +433,7 @@ test('팀 계속 쓰기 스위치와 도구가 대화별 값을 공유하고 끄
     accounts.list = async () => ['lead', 'other'].map(id => ({ account: accounts.get(id), isDefault: true, installed: true, login: 'ok' }))
     let percent = 90
     accounts.usage = async id => usage(id === 'lead' ? 10 : percent)
-    assert.equal(await orchestra.launchMode('conv', 'lead'), true)
+    assert.equal(await orchestra.launchMode('conv', 'lead'), false)
     assert.equal((await orchestra.setKeepTeam('conv', true)).solo, false)
     assert.match(await orchestra.leadNote('conv') ?? '', /authorized continued team use/)
     assert.equal((await orchestra.teamMode('other-conv')).keep, false)
@@ -439,16 +441,16 @@ test('팀 계속 쓰기 스위치와 도구가 대화별 값을 공유하고 끄
     // 사용량 재조회가 끝나기 전부터 새 배정에는 복원된 기준을 적용한다.
     assert.equal(orchestra.keepsTeam('conv'), false)
     assert.equal(db.prepare("SELECT key FROM settings WHERE key='orchestra.keep.conv'").get(), undefined)
-    assert.equal((await turningOff).solo, true)
-    assert.match(await orchestra.leadNote('conv') ?? '', /The teammate assignment threshold applies/)
+    assert.equal((await turningOff).phase, 'waiting')
+    assert.match(await orchestra.leadNote('conv') ?? '', /Waiting for the user/)
     assert.match(await orchestra.call('conv', 'keep_team', {}) as string, /authorized continued team use/)
     assert.equal((await orchestra.teamMode('conv')).keep, true)
     percent = 10
     assert.equal((await orchestra.setKeepTeam('conv', false)).solo, false)
     assert.match(await orchestra.leadNote('conv') ?? '', /The teammate assignment threshold applies/)
-    assert.match(notices.at(-1) ?? '', /팀원 사용량 90% 넘어도 계속 맡기기’를 껐습니다/)
+    assert.match(notices.at(-1) ?? '', /팀원 모두 90% 이상이면 팀 모드 계속’를 껐습니다/)
     percent = 99
-    assert.equal((await orchestra.setKeepTeam('conv', true)).solo, true)
+    assert.equal((await orchestra.setKeepTeam('conv', true)).phase, 'waiting')
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -470,22 +472,32 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
     }
     accounts.usage = async id => usages[id]
     saveWorkerRules(dir, { ...readWorkerRules(dir), teammateStopPercent: 87 })
-    const used = (id: string) => readSetting(db, `orchestra.keepUsed.${id}`)
-    const automaticNotice = '사용량이 초기화되어 팀원 배정 기준(87%)을 다시 적용합니다'
+    const used = (id: string) => {
+      const saved = readSetting(db, `orchestra.keep.${id}`)
+      return saved && JSON.parse(saved).stopped.length ? JSON.stringify(JSON.parse(saved).stopped) : undefined
+    }
+    const automaticNotice = '팀원 사용량이 기준 아래로 내려와 원래 팀 모드로 돌아왔습니다.'
 
-    // 미리 켠 대화는 리드·제외·로그아웃 계정의 사용량과 무관하게 유지한다.
+    // 미리 켜 두어도 한 명이라도 기준 미만이면 정상 배정한다.
     assert.equal((await orchestra.setKeepTeam('conv', true)).keep, true)
-    assert.equal(used('conv'), undefined)
-    assert.equal((await orchestra.teamMode('conv')).keep, true)
     await orchestra.setKeepTeam('other', true)
     usages.a = usage(99)
-    assert.equal((await orchestra.teamMode('conv')).keep, true)
+    assert.equal((await orchestra.teamMode('conv')).phase, undefined)
     assert.equal(used('conv'), undefined)
     usages.a = usage(87)
-    assert.equal((await orchestra.teamMode('conv')).keep, true)
-    assert.equal(used('conv'), '["a"]')
+    usages.b = usage(10, 87)
+    assert.equal((await orchestra.teamMode('conv')).phase, 'continue')
+    assert.equal(used('conv'), '["a","b"]')
     assert.equal(used('other'), undefined)
     assert.match(await orchestra.leadNote('conv') ?? '', /authorized continued team use/)
+    usages.b = usage(10)
+    assert.equal((await orchestra.teamMode('conv')).phase, 'partial')
+    assert.match(await orchestra.leadNote('conv') ?? '', /lead margin/)
+    assert.equal(used('conv'), '["a"]')
+    usages.b = usage(10, 87)
+    assert.equal((await orchestra.teamMode('conv')).phase, 'continue')
+    usages.b = usage(10)
+    await orchestra.teamMode('conv')
 
     // 대화 번호가 바뀌어도 사용 여부가 함께 이동한다.
     orchestra.rekey('conv', 'renamed')
@@ -530,28 +542,30 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
 
     // 직접 끄면 쓰임 표시도 없어지고, 기준 미만에서 다시 켜면 미리 켜 둔 상태가 된다.
     usages.a = usage(87)
+    usages.b = usage(87)
     assert.match(await orchestra.call('renamed', 'keep_team', {}) as string, /authorized continued team use/)
-    assert.equal(used('renamed'), '["a"]')
+    assert.equal(used('renamed'), '["a","b"]')
     assert.equal((await orchestra.setKeepTeam('renamed', false)).keep, false)
-    assert.equal(used('renamed'), undefined)
+    assert.equal(orchestra.phase('renamed'), 'waiting')
     usages.a = usage(86)
+    usages.b = usage(86)
     await orchestra.setKeepTeam('renamed', true)
     assert.equal((await orchestra.teamMode('renamed')).keep, true)
     assert.equal(used('renamed'), undefined)
 
-    // 단독에서 복귀할 때 자동 해제와 복귀를 한 번만 알리고 같은 모드 이벤트를 보낸다.
+    // 선택 대기에서 복귀할 때 자동 해제와 복귀를 한 번만 알리고 같은 모드 이벤트를 보낸다.
     usages.a = usage(87)
     await orchestra.teamMode('renamed')
     usages.a = usage(99)
     usages.b = usage(99)
-    assert.equal((await orchestra.teamMode('renamed')).solo, true)
+    assert.equal((await orchestra.teamMode('renamed')).phase, 'waiting')
     const previousNotices = notices.length
     const modeEvents: { id: string; keep: boolean; solo: boolean }[] = []
     orchestra.onTeamModeChanged = (id, mode) => modeEvents.push({ id, keep: mode.keep, solo: mode.solo })
     usages.a = usage(86)
     usages.b = usage(86)
     assert.equal((await orchestra.teamMode('renamed')).keep, false)
-    assert.deepEqual(notices.slice(previousNotices), [{ id: 'renamed', text: automaticNotice + ' 팀 모드로 돌아왔습니다.' }])
+    assert.deepEqual(notices.slice(previousNotices), [{ id: 'renamed', text: automaticNotice }])
     assert.deepEqual(modeEvents, [{ id: 'renamed', keep: false, solo: false }])
 
     // 켜기 전에 시작한 캐시 조회는 뒤늦게 완료되어도 쓰임으로 기록되지 않는다.
@@ -574,6 +588,9 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
 
     // 늦게 완료한 사용량을 다시 조회하지 않고 그대로 판단해 모드 이벤트로 전달한다.
     usages.a = usage(87)
+    usages.b = usage(87)
+    await orchestra.teamMode('racing')
+    usages.b = usage(86)
     await orchestra.teamMode('racing')
     assert.equal(used('racing'), '["a"]')
     usages.a = usage(86)
@@ -589,4 +606,84 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
     assert.equal(await refreshed, false)
     assert.equal(reads, 1)
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+
+test('예전 스위치 값과 새 선택을 대화별로 다시 읽는다', async () => {
+  const f = fixture()
+  try {
+    let service = f.createService()
+    const chat = service.create(f.project.id, 'lead', 'claude')
+    f.adapters.claude.readUsage = async () => usage(83)
+    f.adapters.codex.readUsage = async () => usage(91)
+    f.db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(`orchestra.keep.${chat.id}`, '1')
+    assert.equal((await service.orchestra.teamMode(chat.id)).phase, 'continue')
+    await service.orchestra.setKeepTeam(chat.id, false)
+    assert.equal((await service.orchestra.chooseLimit(chat.id, { kind: 'continue' })).phase, 'continue')
+    assert.equal((await service.orchestra.teamMode(chat.id)).keep, true)
+    await service.orchestra.setKeepTeam(chat.id, false)
+    const only = await service.orchestra.chooseLimit(chat.id, { kind: 'leadOnly' })
+    assert.equal(only.phase, 'leadOnly')
+    assert.equal(only.solo, true)
+    await assert.rejects(service.orchestra.call(chat.id, 'dispatch_tasks', { tasks: [] }), /Solo mode/)
+    service.send(chat.id, 'persist')
+    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    f.adapters.claude.sessions[0].emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(chat.id).active)
+    const id = service.currentId(chat.id)
+    await service.close()
+    service = f.createService()
+    await service.list(f.project.id)
+    assert.equal((await service.orchestra.teamMode(id)).phase, 'leadOnly')
+    f.adapters.codex.readUsage = async () => usage(89)
+    assert.equal((await service.orchestra.teamMode(id)).phase, undefined)
+  } finally { await f.cleanup() }
+})
+
+
+test('지정 팀원만 새 작업을 맡고 리드는 대화와 검토를 계속한다', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const chat = service.create(f.project.id, 'lead', 'claude')
+    const target = service.create(f.project.id, 'target', 'codex')
+    f.adapters.claude.readUsage = async () => usage(10)
+    f.adapters.codex.readUsage = async () => usage(10, 94)
+    const { orchestra } = service
+    const choice = { kind: 'teammateOnly' as const, accountId: target.leadAccountId! }
+    const mode = await orchestra.chooseLimit(chat.id, choice)
+    assert.equal(mode.solo, false)
+    assert.equal(mode.teammateId, target.leadAccountId)
+    assert.equal(service.snapshot(chat.id).account?.id, chat.leadAccountId)
+    assert.match(await orchestra.leadNote(chat.id) ?? '', /Do not perform new tasks yourself.*reviewing results/)
+    const task = { title: '확인', prompt: '확인', files: [], readOnly: true }
+    await assert.rejects(orchestra.call(chat.id, 'dispatch_tasks', { tasks: [task, { ...task, worker: 'claude' }] }), /Only the selected teammate/)
+    const { taskIds } = await orchestra.call(chat.id, 'dispatch_tasks', { tasks: [task] }) as { taskIds: string[] }
+    await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+    assert.equal(orchestra.status(chat.id, taskIds[0])[0].worker_account_id, target.leadAccountId)
+    f.adapters.codex.sessions[0].emit({ t: 'done', text: 'ok' })
+    await waitFor(() => orchestra.status(chat.id, taskIds[0])[0].status === 'done')
+    f.adapters.codex.readUsage = async () => usage(99)
+    assert.equal((await orchestra.teamMode(chat.id)).phase, 'waiting')
+    await assert.rejects(orchestra.chooseLimit(chat.id, choice), /./)
+    f.adapters.codex.readUsage = async () => usage(91)
+    await orchestra.chooseLimit(chat.id, choice)
+    f.adapters.codex.readUsage = async () => usage(89)
+    assert.equal((await orchestra.teamMode(chat.id)).phase, undefined)
+  } finally { await f.cleanup() }
+})
+
+test('지정 팀원의 제외·로그아웃·막힘·리드 변경은 선택을 끝낸다', () => {
+  const selected = { kind: 'teammateOnly' as const, accountId: 'a', stopped: ['a', 'b'] }
+  const a = acc('a', 'A', { usage: usage(93) })
+  const b = acc('b', 'B', { usage: usage(94) })
+  for (const invalid of [
+    acc('a', 'A', { excluded: true }), acc('a', 'A', { login: 'logged_out' }),
+    acc('a', 'A', { usage: { ...usage(93), blocked: { reason: 'limit' } } })
+  ]) {
+    assert.equal(decideTeam([lead, invalid, b], 'lead', selected, 90, true).phase, 'waiting')
+  }
+  assert.equal(decideTeam([lead, a, b], 'a', selected, 90, true).selection, undefined)
+  assert.equal(decideTeam([lead, a, acc('b', 'B')], 'lead', selected, 90, true).selection, undefined)
+  assert.equal(decideTeam([lead, a, acc('b', 'B', { usage: null })], 'lead', selected, 90, true).phase, 'teammateOnly')
 })

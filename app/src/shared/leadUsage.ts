@@ -26,3 +26,15 @@ export function leadLimitWindows(windows: Usage['windows']): Usage['windows'] {
 }
 
 export const LEAD_USAGE_THRESHOLD = 80
+
+export type TeamLimitChoice = { kind: 'continue' } | { kind: 'leadOnly' } | { kind: 'teammateOnly'; accountId: string }
+export type TeamLimitPromptInfo = {
+  canContinue: boolean
+  unavailable?: (LeadUsageTarget & { lead: boolean; percent?: number; reason: string })[]
+  accounts: (LeadUsageTarget & { percent: number; lead: boolean })[]
+}
+export type TeamLimitPhase = 'waiting' | 'continue' | 'partial' | 'leadOnly' | 'teammateOnly'
+
+export function usagePrompt(phase?: TeamLimitPhase): 'team' | 'lead' | 'none' {
+  return phase === 'waiting' ? 'team' : phase && phase !== 'partial' ? 'none' : 'lead'
+}

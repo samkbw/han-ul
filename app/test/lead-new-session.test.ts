@@ -33,7 +33,8 @@ test('switching Claude → Codex → Claude starts a new Claude session and hand
     await service.switchLead(middle.sessionId, 'claude', 'default', undefined, true)
 
     const next = claude.sessions[1]
-    assert.match(claude.opens[1].instructions!, /by yourself/)
+    assert.match(claude.opens[1].instructions!, /Waiting for the user to choose how to use the team.*Do not assign new tasks.*continue_task/)
+    assert.equal(service.orchestra.phase(next.sessionId), 'waiting')
     assert.equal(await service.orchestra.leadNote(next.sessionId), undefined)
     assert.notEqual(next.sessionId, original.sessionId)
     assert.equal(claude.opens[1].resumeId, undefined)

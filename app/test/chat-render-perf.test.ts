@@ -134,6 +134,9 @@ function mockComposerSend(provider: 'claude' | 'codex' = 'claude') {
   const noop = () => {}
   const context = {
     t, restoreInputText, restoreInputAttachments, splitScheduleReply,
+    prompt: 'lead',
+    leadUsageBanner: null,
+    useLayoutEffect: (effect: () => void) => effect(),
     useState: <T,>(value?: T) => [value, noop],
     useRef: <T,>(value: T) => ({ current: value }),
     input: '추가 질문', attachments: [] as Attachment[], sending: false,

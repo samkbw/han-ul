@@ -14,7 +14,7 @@ import { openDb } from '../src/main/store/db'
 import { readSetting } from '../src/main/store/settings'
 
 function assertKeepInstruction(text: string, threshold = 90) {
-  assert.ok(text.includes(`teammateStopPercent(${threshold}%) for new assignments here`))
+  assert.ok(text.includes(`teammateStopPercent(${threshold}%) whenever a teammate is below it`))
   assert.match(text, /The user authorized continued team use/)
   assert.match(text, /99% or higher.*excluded or logged out/)
 }
@@ -65,7 +65,7 @@ test('MCP의 keep_team 응답과 이후 모드 안내는 저장된 대화별 허
     checkedAt: Date.now()
   })
   orchestra.lookup = () => ({ cwd: dir, leadId: 'lead', projectId: 'p' })
-  assert.equal(await orchestra.launchMode('kept', 'lead'), true)
+  assert.equal(await orchestra.launchMode('kept', 'lead'), false)
   const server = await orchestra.leadServer('kept')
   assert.ok('command' in server)
   const child = spawn(server.command, server.args, { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -82,21 +82,16 @@ test('MCP의 keep_team 응답과 이후 모드 안내는 저장된 대화별 허
   const { result } = JSON.parse(Buffer.concat(chunks).toString())
   assert.equal(result.isError, undefined)
   assertKeepInstruction(result.content[0].text)
-  assert.equal(readSetting(db, 'orchestra.keep.kept'), '1')
+  assert.deepEqual(JSON.parse(readSetting(db, 'orchestra.keep.kept')!), { kind: 'continue', stopped: ['worker'] })
   assert.equal((await orchestra.teamMode('kept')).solo, false)
-  assert.equal((await orchestra.teamMode('ordinary')).solo, true)
-  assert.equal(readSetting(db, 'orchestra.keep.ordinary'), undefined)
+  assert.equal((await orchestra.teamMode('ordinary')).phase, 'waiting')
+  assert.equal(orchestra.keepsTeam('ordinary'), false)
 
   workerUsage = 99
-  const solo = await orchestra.leadNote('kept')
-  assert.match(solo ?? '', /Switched to solo use/)
-  assertKeepInstruction(solo ?? '')
-  await assert.rejects(orchestra.call('kept', 'dispatch_tasks', { tasks: [] }), error => {
-    assert.ok(error instanceof Error)
-    assert.match(error.message, /팀원 at limit.*제외 excluded.*로그아웃 signed out/)
-    assertKeepInstruction(error.message)
-    return true
-  })
+  const waiting = await orchestra.leadNote('kept')
+  assert.match(waiting ?? '', /Waiting for the user/)
+  await assert.rejects(orchestra.call('kept', 'dispatch_tasks', { tasks: [] }), /Waiting for the user/)
+  assert.equal((await orchestra.teamMode('kept')).limit?.canContinue, false)
   assertKeepInstruction(await orchestra.call('kept', 'keep_team', {}) as string)
 
   workerUsage = 90
