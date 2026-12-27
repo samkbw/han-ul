@@ -11,7 +11,7 @@ import { codexInput } from '../attachments'
 import { codexMcpArgs } from './mcpArgs'
 import { createInterface } from 'node:readline'
 import { turnTiming } from './timing'
-import { log, logOp } from '../log'
+import { errMsg, log, logOp } from '../log'
 import { webUrl } from '../browser/url'
 import { randomUUID } from 'node:crypto'
 import { codexSubagentEvents, codexSubagentTurn, type CodexSubagents } from './subagent'
@@ -26,7 +26,7 @@ import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSetti
 import { codexModelInfo, unionEfforts } from './modelInfo'
 import { codexAssistantText, codexTurnElapsed, contextUsage, elicitationCard, fileChangeList, officialFields } from './types'
 import { codexActivityWithDiffs } from '../progress/activityDiffs'
-import type { Account, Adapter, AiErrorCode, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
+import type { Account, Adapter, AiErrorCode, LeadInput, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
 
 export function codexSettings(value: any): ProgramSettings {
   return { model: value.config?.model ?? 'default', effort: value.config?.model_reasoning_effort ?? 'default' }
@@ -621,8 +621,18 @@ export class CodexAdapter implements Adapter {
       if (dead || cancelRequested || !queue || queue !== current || !turnId) throw new Error(t('ai:codexIdle'))
       return turnId
     }
-    const steer = async (current: EventQueue | undefined, target: string, clientUserMessageId: string, input: unknown[]) => {
-      try { await logOp('codex', 'turn/steer', () => rpc.call('turn/steer', { threadId: session.sessionId, expectedTurnId: target, clientUserMessageId, input })) }
+    let ideContext = additionalIdeContext()
+    let hasModeContext = false
+    const steer = async (current: EventQueue | undefined, target: string, clientUserMessageId: string, input: unknown[], leadNote?: LeadInput['leadNote']) => {
+      let confirm: (() => void) | undefined
+      const note = features.enabled.additionalContext && leadNote
+        ? await leadNote(delivered => { confirm = delivered }) : undefined
+      const params = { threadId: session.sessionId, expectedTurnId: target, clientUserMessageId, input,
+        // additionalContext는 전체를 교체한다. IDE 문맥을 유지하고 다음 입력에서 일회성 안내를 뺀다.
+        ...(note || hasModeContext ? { additionalContext: note
+          ? { ...ideContext, hanul_mode: { kind: 'application', value: note } } : ideContext } : {})
+      }
+      try { await logOp('codex', 'turn/steer', () => rpc.call('turn/steer', params)) }
       catch (e) {
         // codex-cli 0.172.0 turn_steer_inner returns this invalid request for input it did not submit.
         // An expected-turn mismatch reports another active turn, so it cannot authorize a new turn.
@@ -632,6 +642,8 @@ export class CodexAdapter implements Adapter {
         }
         throw e
       }
+      hasModeContext = !!note
+      confirm?.()
       log.info('codex', `steered running turn ${clientUserMessageId}`)
     }
     let settings: ProgramSettings | undefined
@@ -646,9 +658,9 @@ export class CodexAdapter implements Adapter {
       },
       followupModes() { return followUpModes.filter(mode => features.enabled[(mode === 'queue' ? 'thread/queue' : `turn/${mode}`) as FeatureName]) },
       followups() { return { ...officialQueue.snapshot(), canSendNow: canSendNow() } },
-      async sendNow(id) {
+      async sendNow(id, leadNote) {
         if (!canSendNow()) return
-        await officialQueue.sendNow(id, item => steer(queue, followupTurn(queue), item.clientUserMessageId, item.input))
+        await officialQueue.sendNow(id, item => steer(queue, followupTurn(queue), item.clientUserMessageId, item.input, leadNote))
       },
       onTitle(h) { titleChanged = h },
       onFollowups(h) {
@@ -681,7 +693,7 @@ export class CodexAdapter implements Adapter {
         await interrupt(target)
         return true
       },
-      async enqueue(prompt, options) {
+      async enqueue(prompt, options?: LeadInput) {
         const current = queue
         await turnStarted
         const target = followupTurn(current)
@@ -689,7 +701,7 @@ export class CodexAdapter implements Adapter {
         if (slash) throw new Error(t('ai:commandWait', { name: slash.name }))
         // clientUserMessageId: 공식 기록(thread/read)의 userMessage.clientId로 남고, 화면은 item/started의 항목 id로 그린다
         const clientUserMessageId = options?.userMessageId ?? randomUUID()
-        await steer(current, target, clientUserMessageId, codexInput(prompt, options?.images))
+        await steer(current, target, clientUserMessageId, codexInput(prompt, options?.images), options?.leadNote)
       },
       sessionId: opts.resumeId ?? '',
       get ideContextAvailable() { return features.enabled.additionalContext === true },
@@ -752,8 +764,10 @@ export class CodexAdapter implements Adapter {
             log.info('codex', `thread/inject_items complete duration=${Date.now() - started}ms`)
           } catch (e) {
             log.warn('codex', `codex feature thread/inject_items off: ${String(e)} duration=${Date.now() - started}ms (this turn)`)
-            if (!adapter.featureNotices.has('thread/inject_items')) { adapter.featureNotices.add('thread/inject_items'); adapter.notice(t('ai:noteFallback'), opts.acc, opts.conversationId) }
-            prompt = `[HANUL:note]${sendOpts.note}[/HANUL:note]\n\n${prompt}`
+            rejectStart(e)
+            queue = undefined
+            yield aiError(errMsg(e))
+            return
           }
         }
         if (sendOpts?.effort !== undefined) effort = sendOpts.effort
@@ -777,7 +791,13 @@ export class CodexAdapter implements Adapter {
         }
         const started = rpc.call('turn/start', params)
         if (params.collaborationMode) sentCollaborationMode = params.collaborationMode.mode
-        void started.then(resolveStart, rejectStart)
+        void started.then(() => {
+          if (params.additionalContext) {
+            ideContext = params.additionalContext
+            hasModeContext = false
+          }
+          resolveStart()
+        }, rejectStart)
         turnStarted = started.then(async r => {
           if (queue !== current) return
           turnId = r.turn?.id

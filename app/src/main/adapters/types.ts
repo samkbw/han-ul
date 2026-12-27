@@ -225,7 +225,7 @@ export type LeadInput = SyntheticInput & {
   images?: import('../attachments').ImageInput[]
   userMessageId?: string
   note?: string
-  /** Claude가 이 입력의 UserPromptSubmit을 실행할 때 현재 모드로 안내를 만든다. */
+  /** Claude의 UserPromptSubmit 또는 Codex의 turn/steer에 넣을 현재 모드 안내 */
   leadNote?: (onDelivery: (confirm: () => void) => void) => Promise<string | undefined>
 }
 export interface Session {
@@ -239,7 +239,7 @@ export interface Session {
   queuedInput?(id: string): boolean
   onPendingChange?(handler: () => void): void
   sendNowState?(): import('../../shared/ipc-types').SendNowState | undefined
-  sendNow?(id: string): Promise<string | undefined>
+  sendNow?(id: string, leadNote?: LeadInput['leadNote']): Promise<string | undefined>
   cancelInput?(id: string): Promise<'cancelled' | 'started' | 'settled'>
   interruptFollowup?(): Promise<boolean>
   remoteControl?: Pick<import('./claudeRemoteControl').ClaudeRemoteControl, 'state' | 'available' | 'toggle'> & { pair?(): Promise<void>; close?(): void }

@@ -142,12 +142,14 @@ test('requestUserInput ignores unknown fields, preserves question fields and ret
   await session.close()
 })
 
-test('inject_items failure falls back for that turn and completes', async () => {
+test('inject_items failure rejects the turn without putting the note in the user message', async () => {
   const child = new Child((m, c) => m.method === 'thread/inject_items' ? c.emitMessage({ id: m.id, error: { message: 'inject_items unavailable' } }) : defaultReply(m, c))
   const adapter = new CodexAdapter(() => child.asChild())
   const session = await adapter.open(options('codex'))
-  assert.equal((await collect(session.send('original', { note: 'memo' }))).at(-1).t, 'done')
-  assert.equal(child.sent.find(m => m.method === 'turn/start').params.input[0].text, '[HANUL:note]memo[/HANUL:note]\n\noriginal')
+  const events = await collect(session.send('original', { note: 'memo' }))
+  assert.deepEqual(events.at(-1), { t: 'error', code: 'process', message: 'inject_items unavailable' })
+  await assert.rejects(session.waitForTurnStart!(), /inject_items unavailable/)
+  assert.equal(child.sent.some(m => m.method === 'turn/start'), false)
   await session.close()
 })
 

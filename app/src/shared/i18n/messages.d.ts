@@ -198,7 +198,6 @@ declare module 'i18next' {
         "commandUnavailable": "/{{name}} is unavailable in this version of Codex.",
         "commandArgs": "/{{name}} takes no arguments.",
         "fork": "Fork conversation",
-        "noteFallback": "Codex note injection is unavailable. Adding the note before this message.",
         "task": "Task",
         "warning": "Warning",
         "settingsWarning": "Settings warning",

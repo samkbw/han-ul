@@ -1044,7 +1044,7 @@ export class Conversations {
     const session = this.runningFor(id)?.session
     if (!session?.sendNow || this.refs.get(id)?.sessionId !== sessionId) return
     if (session.sendNowState && this.claudePendingInput(id)?.queuedInputs?.at(-1)?.id !== itemId) return
-    const message = await session.sendNow(itemId)
+    const message = await session.sendNow(itemId, this.info(id).account.provider === 'codex' ? this.leadNote(id) : undefined)
     if (this.runningFor(id)?.session === session && this.refs.get(id)?.sessionId === sessionId) return message
   }
   async resumeFollowups(id: string) {
@@ -1270,7 +1270,8 @@ export class Conversations {
         }
         if (!accepted && mode === 'steer') {
           checkTurn()
-          await session.enqueue(delivery.text, { images: delivery.images }); accepted = true
+          const input = this.leadInput(id, delivery.text, { images: delivery.images })
+          await session.enqueue(delivery.text, input); accepted = true
         }
         if (!accepted && !queueAttempted && session.followupModes?.().includes('queue')) {
           checkTurn()
@@ -1280,7 +1281,7 @@ export class Conversations {
         // 공식 대조(2026-12-15): Codex webview.asar 448563.52dbe3f1e8.js:51 — 예약 접수는 대기 목록에만 표시하고 본문은 서버 턴을 따라간다.
         if (mode !== 'steer') clearPending()
       } else {
-        const input = this.claudeInput(id, delivery.text, { images: delivery.images, userMessageId: pending.userMessageId })
+        const input = this.leadInput(id, delivery.text, { images: delivery.images, userMessageId: pending.userMessageId })
         await session.enqueue(delivery.text, input)
       }
       this.touch(id)
@@ -1298,9 +1299,12 @@ export class Conversations {
       throw error
     } finally { prepared?.cleanup() }
   }
-  private claudeInput(id: string, text: string, input: LeadInput): LeadInput {
+  private leadNote(id: string): NonNullable<LeadInput['leadNote']> {
+    return onDelivery => this.orchestra.leadNote(id, onDelivery)
+  }
+  private leadInput(id: string, text: string, input: LeadInput): LeadInput {
     if (text.trimStart().startsWith('/')) return input
-    return { ...input, leadNote: onDelivery => this.orchestra.leadNote(id, onDelivery) }
+    return { ...input, leadNote: this.leadNote(id) }
   }
   private warnConcurrentProject(id: string): void {
     const cwd = realAbsolute(this.info(id).cwd).toLowerCase()
@@ -1843,7 +1847,7 @@ export class Conversations {
           ...(userMessageId ? { userMessageId } : {}),
           ...(synthetic ? { synthetic } : {})
         }
-        const options = info.account.provider === 'claude' ? this.claudeInput(id, text, input) : {
+        const options = info.account.provider === 'claude' || incoming ? this.leadInput(id, text, input) : {
           ...input, ...(turnNote ? { note: turnNote } : {}), ...(ideContext ? { ideContext } : {})
         }
         if (synthetic) log.info('conversation', `worker delivery sending as synthetic input ${id}`)
@@ -1854,11 +1858,14 @@ export class Conversations {
         const stream = (incoming ?? session.send(text, Object.keys(options).length ? options : undefined))[Symbol.asyncIterator]()
         const first = stream.next()
         // Keep consuming the normal event stream even if the provider rejects the queued start.
-        if (onStart) {
+        if (onStart || confirmMode) {
           const completeStart = onStart
           const acknowledge = session.waitForTurnStart?.()
-          if (acknowledge) void acknowledge.then(() => completeStart(), error => completeStart(new Error(errMsg(error))))
-          else completeStart()
+          if (acknowledge) void acknowledge.then(() => {
+            confirmMode?.()
+            completeStart?.()
+          }, error => completeStart?.(new Error(errMsg(error))))
+          else completeStart?.()
           onStart = undefined
         }
         acceptInput()
@@ -1871,11 +1878,6 @@ export class Conversations {
           turnTiming.getStore()?.mark('first-event')
           if (event.t === 'text') turnTiming.getStore()?.mark('first-text')
           persistSession()
-          if (confirmMode && !incoming && (event.t === 'user' && (event.id === userMessageId || event.clientId === userMessageId) ||
-            event.t === 'text' || event.t === 'reply' || event.t === 'tool' || event.t === 'done' && !state.cancelled)) {
-            confirmMode()
-            confirmMode = undefined
-          }
           if (event.t === 'notice' && event.kind === 'thread/fork' && event.detail) {
             const thread = JSON.parse(event.detail)
             const original = this.refs.get(id)!

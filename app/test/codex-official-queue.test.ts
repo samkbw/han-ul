@@ -134,6 +134,81 @@ class Child extends EventEmitter {
   kill() { this.emit('exit', 0); this.stdout.end(); this.stderr.end(); return true }
 }
 
+for (const route of ['start', 'steer', 'queue', 'unsolicited', 'send now', 'rejected', 'reverted', 'cancelled'] as const) {
+  test(`Codex mode change via ${route}`, async () => {
+    const f = fixture(), child = new Child(), features = noCodexFeatures()
+    features.enabled['thread/queue'] = features.enabled['turn/steer'] = features.enabled.additionalContext = true
+    const adapter = new CodexAdapter((() => child) as unknown as SpawnCli, undefined, () => {}, undefined, async () => features)
+    f.adapters.codex.open = options => adapter.open(options)
+    f.adapters.codex.readUsage = async () => ({ windows: [{ label: 'primary', percent: 10 }], checkedAt: Date.now() })
+    f.adapters.claude.readUsage = async () => ({ windows: [{ label: 'primary', percent: 90 }], checkedAt: Date.now() })
+    const service = f.createService(), { id } = service.create(f.project.id, 'mode', 'codex')
+    const start = () => child.note({ method: 'turn/started', params: { threadId: 't', turn: { id: 'external' } } })
+    const finish = () => child.note({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'running', status: 'completed' } } })
+    try {
+      service.send(id, 'first', [], undefined, { activeFile: { path: 'app.ts' }, openTabs: [] })
+      await waitFor(() => child.messages.some(m => m.method === 'turn/start'))
+      if (route === 'start' || route === 'unsolicited') {
+        finish()
+        await waitFor(() => !service.snapshot(id).active)
+        if (route === 'unsolicited') {
+          start()
+          await waitFor(() => service.snapshot(id).active)
+        }
+      }
+      assert.equal((await service.orchestra.setKeepTeam(id, true)).solo, false)
+      if (route === 'reverted') await service.orchestra.setKeepTeam(id, false)
+      if (route === 'rejected') {
+        child.steerError = { code: -32603, message: 'steer rejected' }
+        await assert.rejects(service.followup(id, 'rejected'), /steer rejected/)
+        child.steerError = undefined
+      }
+      if (route === 'cancelled') {
+        await service.cancel(id)
+        await waitFor(() => !service.snapshot(id).active)
+      }
+      if (route === 'start' || route === 'cancelled') {
+        service.send(id, 'next')
+        await waitFor(() => child.messages.filter(m => m.method === 'turn/start').length === 2)
+      } else if (route === 'send now') {
+        await service.queueFollowup(id, 'added')
+        await service.sendNow(service.currentId(id), 'added', 't')
+      } else if (route === 'queue') {
+        await service.queueFollowup(id, 'added')
+        finish()
+        await waitFor(() => !service.snapshot(id).active)
+        start()
+        child.note({ method: 'item/started', params: { threadId: 't', turnId: 'external', item: {
+          id: 'queued-user', clientId: 'client-added', type: 'userMessage', content: [{ type: 'text', text: 'added' }]
+        } } })
+        await waitFor(() => service.snapshot(id).messages.some(m => m.text === 'added'))
+      } else await service.followup(id, 'next')
+      const calls = child.messages.filter(m => ['thread/inject_items', 'turn/start', 'turn/steer', 'thread/queue/add'].includes(m.method)).slice(1)
+      assert.equal(calls.at(-1).params.input[0].text, route === 'queue' || route === 'send now' ? 'added' : 'next')
+      if (route === 'queue') {
+        // thread/queue/add와 start에는 입력별 추가 문맥이 없다. 다음 steer에서 전달한다.
+        assert.doesNotMatch(JSON.stringify(calls), /back on/)
+        await service.followup(id, 'after queue')
+        assert.match(child.messages.find(m => m.method === 'turn/steer').params.additionalContext.hanul_mode.value, /back on/)
+      } else if (route === 'reverted') {
+        assert.doesNotMatch(JSON.stringify(calls), /back on/)
+      } else if (route === 'start' || route === 'cancelled') {
+        assert.deepEqual(calls.map(m => m.method), ['thread/inject_items', 'turn/start'])
+        assert.match(calls[0].params.items[0].content[0].text, /back on/)
+      } else {
+        assert.equal(calls.at(-1).params.additionalContext.hanul_mode.kind, 'application')
+        assert.match(calls.at(-1).params.additionalContext.hanul_mode.value, /back on/)
+        const { ide_context } = calls.at(-1).params.additionalContext
+        assert.match(ide_context.value, /app.ts/)
+        await service.followup(id, 'again')
+        assert.deepEqual(child.messages.at(-1).params.additionalContext, { ide_context })
+      }
+      child.note({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'external', status: 'completed' } } })
+      await waitFor(() => !service.snapshot(id).active)
+    } finally { await f.cleanup() }
+  })
+}
+
 test('adapter queue changed notification exposes phone submissions during an active turn', async () => {
   const child = new Child(), features = noCodexFeatures()
   features.enabled['thread/queue'] = true; features.enabled['turn/steer'] = true; features.enabled['turn/interrupt'] = true
