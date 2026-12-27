@@ -1,7 +1,7 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
+import { setImmediate as drainCallbacks } from 'node:timers/promises'
 import type { Adapter } from '../src/main/adapters/types'
 import type { ProviderStatus } from '../src/shared/ipc-types'
 import { fixture, waitFor } from './fakes'
@@ -9,29 +9,52 @@ import { fixture, waitFor } from './fakes'
 test('provider checks and independent steps run in parallel; fast status arrives first', async () => {
   const f = fixture()
   try {
-    for (const [provider, ms] of [['claude', 80], ['codex', 240]] as const) {
+    const started = new Set<string>()
+    const release = new Map<string, () => void>()
+    for (const provider of ['claude', 'codex'] as const) {
       const adapter: Adapter = f.adapters[provider]
-      adapter.checkInstalled = async () => { await delay(ms); return { installed: true } }
-      adapter.loginStatus = async () => { await delay(ms); return 'ok' }
-      adapter.listModels = async () => { await delay(ms); return ['account-model'] }
-      adapter.listEfforts = async () => { await delay(ms); return ['default', 'high'] }
+      const step = (name: string) => {
+        const key = `${provider}:${name}`
+        const pending = new Promise<void>(resolve => release.set(key, resolve))
+        return async () => { started.add(key); await pending }
+      }
+      const installed = step('installed'), login = step('login')
+      const models = step('models'), efforts = step('efforts')
+      adapter.checkInstalled = async () => { await installed(); return { installed: true } }
+      adapter.loginStatus = async () => { await login(); return 'ok' }
+      adapter.listModels = async () => { await models(); return ['account-model'] }
+      adapter.listEfforts = async () => { await efforts(); return ['default', 'high'] }
     }
     const service = f.createService()
     const published: ProviderStatus[] = []
     service.onStatusChanged = status => published.push(status)
     assert.ok(service.status().every(s => s.checking))
-    const start = performance.now()
     const checking = service.refreshStatus()
-    await waitFor(() => published.some(s => s.provider === 'claude' && !s.checking))
-    assert.equal(service.status().find(s => s.provider === 'codex')?.checking, true)
-    assert.deepEqual((await service.models('claude')).models, ['default', 'account-model'])
-    assert.deepEqual(await service.efforts('claude'), ['default', 'high'])
-    const fast = published.find(s => s.provider === 'claude' && !s.checking)!
-    assert.deepEqual(fast.models?.models, ['default', 'account-model'])
-    assert.deepEqual(fast.efforts, ['default', 'high'])
-    await checking
-    const elapsed = performance.now() - start
-    assert.ok(elapsed >= 450 && elapsed < 800, `parallel total ${elapsed}ms; sequential steps/providers would take 1280ms`)
+    try {
+      // 각 단계의 응답을 보내기 전에 두 호출이 모두 시작됐는지 확인한다.
+      await drainCallbacks()
+      assert.deepEqual(started, new Set(['claude:installed', 'claude:login', 'codex:installed', 'codex:login']))
+      for (const provider of ['claude', 'codex']) {
+        release.get(`${provider}:installed`)!()
+        release.get(`${provider}:login`)!()
+        await drainCallbacks()
+        assert.ok(started.has(`${provider}:models`))
+        assert.ok(started.has(`${provider}:efforts`))
+      }
+      release.get('claude:models')!()
+      release.get('claude:efforts')!()
+      await drainCallbacks()
+      assert.deepEqual(published.filter(s => !s.checking).map(s => s.provider), ['claude'])
+      assert.equal(service.status().find(s => s.provider === 'codex')?.checking, true)
+      assert.deepEqual((await service.models('claude')).models, ['default', 'account-model'])
+      assert.deepEqual(await service.efforts('claude'), ['default', 'high'])
+      const fast = published.find(s => s.provider === 'claude' && !s.checking)!
+      assert.deepEqual(fast.models?.models, ['default', 'account-model'])
+      assert.deepEqual(fast.efforts, ['default', 'high'])
+    } finally {
+      for (const finish of release.values()) finish()
+      await checking
+    }
     assert.deepEqual(published.filter(s => !s.checking).map(s => s.provider), ['claude', 'codex'])
   } finally { await f.cleanup() }
 })

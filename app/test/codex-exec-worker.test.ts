@@ -118,7 +118,7 @@ test('codex exec failure ends the turn with an error', async () => {
   } finally { fake.cleanup() }
 })
 
-test('codex worker cancel kills the exec process and ends the turn without an error', async () => {
+test('codex worker cancel kills the exec process and ends the turn without an error', async t => {
   const fake = fakeCodex('hang')
   const session = await new CodexAdapter(fake.spawnFn).open(options())
   try {
@@ -127,8 +127,20 @@ test('codex worker cancel kills the exec process and ends the turn without an er
     const running = new Promise<void>(resolve => { toolStarted = resolve })
     const reading = (async () => { for await (const e of session.send('long')) { events.push(e); if (e.t === 'tool') toolStarted() } })()
     await Promise.race([running, reading])
+    assert.ok(events.some(e => e.t === 'tool'))
     const { pid } = fake.calls()[0]
-    await session.cancel()
+    const proc = fake.spawned[0].proc
+    assert.equal(proc.pid, pid)
+    const started = performance.now()
+    const exited = once(proc, 'exit')
+    try {
+      await session.cancel()
+    } catch (error) {
+      t.diagnostic(`cancel failed after ${Math.round(performance.now() - started)}ms: pid=${pid} exitCode=${proc.exitCode} signal=${proc.signalCode}`)
+      throw error
+    }
+    const [code, signal] = await exited
+    assert.ok(code != null || signal != null)
     await reading
     assert.deepEqual(events.at(-1), { t: 'done', text: '' })
     assert.throws(() => process.kill(pid, 0))

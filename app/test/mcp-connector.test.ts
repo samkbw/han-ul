@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { createInterface } from 'node:readline'
 import { Bridge } from '../src/main/bridge'
 import { connectorScript, DISCOVERY_FILE } from '../src/main/bridge/connector'
 import { claudeMcpArgs, codexMcpArgs } from '../src/main/adapters/mcpArgs'
@@ -15,21 +16,22 @@ const tmp = () => mkdtempSync(path.join(tmpdir(), 'hanul-connector-'))
 
 function connector(discovery: string, key: string) {
   const child = spawn(process.execPath, [connectorScript(), discovery, key], { stdio: 'pipe' }) as ChildProcessWithoutNullStreams
-  const replies = new Map<number, any>()
-  let buffer = '', next = 1
-  child.stdout.setEncoding('utf8')
-  child.stdout.on('data', chunk => {
-    buffer += chunk
-    for (let i; (i = buffer.indexOf('\n')) >= 0;) { const m = JSON.parse(buffer.slice(0, i)); buffer = buffer.slice(i + 1); replies.set(m.id, m) }
-  })
+  const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+  let next = 1
   const request = async (method: string, params?: unknown) => {
     const id = next++
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
-    await waitFor(() => replies.has(id))
-    return replies.get(id)
+    const line = await replies.next()
+    assert.ok(!line.done, `Connector closed stdout before replying to ${method} (id=${id})`)
+    const reply = JSON.parse(line.value)
+    assert.equal(reply.id, id)
+    return reply
   }
-  const exited = new Promise<number | null>(ok => child.once('exit', ok))
-  return { child, request, exited, close: async () => { child.stdin.end(); await exited } }
+  const exited = new Promise<number | null>((ok, reject) => {
+    child.once('error', reject)
+    child.once('exit', ok)
+  })
+  return { request, exited, close: async () => { child.stdin.end(); await exited } }
 }
 
 test('connector exits with Han-ul while the host keeps stdin open and a new connector uses the same key after restart', async () => {
@@ -50,7 +52,6 @@ test('connector exits with Han-ul while the host keeps stdin open and a new conn
     // Codex가 stdin을 계속 열고 있어도 한울이 꺼지면 연결기가 종료된다.
     await bridge.close()
     assert.equal(existsSync(discovery), false)
-    await waitFor(() => io.child.exitCode !== null)
     assert.equal(await io.exited, 0)
     assert.equal(await connector(discovery, 'key-1').exited, 1)
     // 비정상 종료로 연결 파일만 남아도 연결기가 살아 있지 않는다.
