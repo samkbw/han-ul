@@ -471,11 +471,7 @@ export function workspaceReducer(state: WorkspaceState, a: Action): WorkspaceSta
   const sameGroup = expanded && (kind !== expanded.kind || updated.focusedGroup === expanded.groupId)
   const backgroundActivity = kind === 'activity' && (a.type === 'open' ? a.options?.background : a.type === 'activate' && a.background)
   const base = backgroundActivity || (expanded?.kind === outer.active && sameGroup && (a.type !== 'place' || a.command.type === 'insert')) ? state : clearExpansion(state)
-  const activity = a.type === 'open' ? activityKind(a.tab)
-    : a.type === 'activate' && a.background ? activityKind(state.tabs[a.id]) : undefined
-  const recentActivity = activity && state.recentActivity?.[0] !== activity
-    ? [activity, ...(state.recentActivity ?? []).filter(item => item !== activity)] : state.recentActivity
-  return { ...base, ...(recentActivity && { recentActivity }), tabs: { ...remaining, ...tabs }, kinds: { ...state.kinds, [kind]: updated }, outer }
+  return { ...base, tabs: { ...remaining, ...tabs }, kinds: { ...state.kinds, [kind]: updated }, outer }
 }
 export function useWorkspaceStore() {
   const [state, dispatch] = useReducer(workspaceReducer, undefined, initialWorkspace)

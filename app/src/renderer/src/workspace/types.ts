@@ -8,7 +8,7 @@ export type Group = { id: string; tabs: string[]; active?: string }
 export type Layout = { type: 'group'; group: string } | { type: 'split'; dir: 'row' | 'column'; sizes: number[]; children: Layout[] }
 export type KindState = { groups: Record<string, Group>; layout: Layout; focusedGroup: string }
 
-export type WorkspaceState = { expanded?: GroupTarget; activityOrder?: FollowKind[]; recentActivity?: FollowKind[]; tabs: Record<string, Tab>; kinds: Record<TabKind, KindState>; outer: { active: TabKind; split?: { dir: "row" | "column"; sizes: number[]; order: TabKind[]; solo?: TabKind } } }
+export type WorkspaceState = { expanded?: GroupTarget; activityOrder?: FollowKind[]; tabs: Record<string, Tab>; kinds: Record<TabKind, KindState>; outer: { active: TabKind; split?: { dir: "row" | "column"; sizes: number[]; order: TabKind[]; solo?: TabKind } } }
 export type LegacyWorkspaceState = KindState & { tabs: Record<string, Tab> }
 
 export type GroupTarget = { kind: TabKind; groupId: string }

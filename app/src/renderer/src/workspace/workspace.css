@@ -77,8 +77,6 @@
 }
 .app.advanced .workspace-kinds .terminal-toggle:not(:disabled):hover { background:var(--bg-hover); border-color:var(--border); }
 .app.advanced .workspace-kinds .terminal-toggle[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); }
-.app.advanced .workspace-kinds .follow-toggle { display:grid; place-items:center; align-self:center; border:1px solid transparent; border-radius:var(--radius-sm); padding:3px 8px; }
-.app.advanced .workspace-kinds .follow-toggle[aria-pressed="true"] { background:var(--accent-soft); }
 .workspace-follow-icon { flex:none; color:var(--muted); }
 .workspace-follow-icon[data-enabled="true"] { color:var(--accent); }
 .workspace-file-diff { align-self:center; flex:none; }
@@ -119,7 +117,6 @@
 .activity-tab-actions { display:flex; flex:none; margin-inline-start:auto; }
 .activity-tab-actions > .workspace-kind-close { width:24px; border-radius:var(--radius-sm); }
 .activity-tab-actions > .workspace-kind-close:not(:disabled):active { background:var(--accent-soft); }
-.workspace-follow-paused { display:flex; align-items:center; gap:6px; flex:none; }
 .workspace-menu { max-height: min(410px, calc(100vh - 16px)); overflow-y:auto; }
 
 @container (max-width: 420px) {

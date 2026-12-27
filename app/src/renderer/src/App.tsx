@@ -209,7 +209,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   useEffect(() => { void api.invoke('rules.get').then(r => setFirstRun(!r.asked)).catch(e => setError(errText(e))) }, [])
   const fileModels = useFileModels(onError, advanced)
   const revealEditor = useRef<() => void>(() => undefined)
-  const workspaceInteraction = useRef<Pick<ReturnType<typeof useFollow>, 'userNavigation' | 'canFollow' | 'enabled'> | null>(null)
+  const workspaceInteraction = useRef<Pick<ReturnType<typeof useFollow>, 'canFollow' | 'enabled'> | null>(null)
   const advancedTabs = useFileWorkspace(advanced ? draftProject : null, onError, fileModels, () => revealEditor.current(), workspaceInteraction)
   const followProject = advanced && selected && !selected.missing ? selected.id : null
   const sidebar = useSidebar(advanced)

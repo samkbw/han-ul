@@ -6,11 +6,10 @@ import { followDiffTab, setFollowDiff } from './diffTabs'
 import type { FollowGroup } from './gitLink'
 import { lineDiffCounts } from './lineCounts'
 import { followDiffVisible } from '../workspace/activeFile'
-import { activityKind, latestActivityTab } from '../workspace/activityTabs'
 import type { PaneRemoval } from '../workspace/types'
 import { followsActivity, readActivitySettings, saveActivitySettings, toggleActivitySettings, type FollowKind } from './activityKinds'
 import {
-  codeFile, followDelay, latestFile, readTurnComparison, readTurnGitStatus, recordChange, trackedChange,
+  codeFile, followDelay, readTurnComparison, readTurnGitStatus, recordChange, trackedChange,
   FOLLOW_DIFF_KEY, FOLLOW_TURN_SETTLE_MS, pinnedFollowDiffKey, type ChangedFile, type PinnedFollowDiff, type TurnBasis
 } from './changes'
 
@@ -56,10 +55,10 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
   const enabled = followsActivity(kinds)
   const current = useRef({ tabs, conversationKey, viewKey, gitVisible })
   current.current = { tabs, conversationKey, viewKey, gitVisible }
-  const userPicked = useRef(new Set<string>())
-  const pauseKey = (key?: string) => (projectWide ? projectId : key) ?? ''
-  const navigation = useRef<() => void>(() => {})
-  const resume = useRef<() => void>(() => {})
+  // 따라보기는 AI 작업 탭이 화면에 보일 때만 한다
+  const visible = workspaceKindVisible(tabs.workspace.state, 'activity')
+  const activityVisible = () => workspaceKindVisible(current.current.tabs.workspace.state, 'activity')
+  const showPending = useRef<() => void>(() => {})
   const pickTurn = useRef<(path: string, groupId?: string) => void>(() => {})
   const pickGit = useRef<(request: GitDiffRequest, path: string, label: string) => void>(() => {})
   const turn = useRef<Turn | undefined>(undefined)
@@ -73,17 +72,8 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
   const [, refreshGroups] = useState(0)
   const notifyGroups = () => refreshGroups(value => value + 1)
   const workFor = (project: string, key: string) => workByConversation.current.get(JSON.stringify([project, key]))
-  const workRunning = (key?: string) => {
-    if (!projectId) return false
-    const works = projectWide ? workByConversation.current.values() : [key ? workFor(projectId, key) : undefined]
-    for (const work of works) {
-      if (work?.groups.some(group => group.projectId === projectId && !group.end)) return true
-    }
-    return false
-  }
   const leavePreview = useRef<(() => void) | undefined>(undefined)
   const [reveal, setReveal] = useState(0)
-  const [unseen, setUnseen] = useState(false)
   const kindSettings = useRef(kinds)
   kindSettings.current = kinds
   const updateSettings = (next: typeof settings, reason: string) => {
@@ -95,8 +85,7 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
   const setKind = (kind: FollowKind, value: boolean) =>
     updateSettings({ ...settings, kinds: { ...kindSettings.current, [kind]: value } }, kind)
   const toggle = () => updateSettings(toggleActivitySettings(settings), '눈 버튼')
-  const canFollow = (kind: FollowKind) => kindSettings.current[kind]
-    && !userPicked.current.has(pauseKey(current.current.conversationKey ?? projectKey.current ?? turn.current?.key))
+  const canFollow = (kind: FollowKind) => kindSettings.current[kind] && activityVisible()
 
   useEffect(() => {
     let alive = true
@@ -131,21 +120,10 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
     let timer: ReturnType<typeof setTimeout> | undefined, endTimer: ReturnType<typeof setTimeout> | undefined
     let shown: { path: string; since: number } | undefined
     let sequence = 0, opening: number | undefined
-    const pending = new Map<string, ChangedFile>()
-    const pendingTeam = new Map<string, Turn>()
-    const previous = new Map<string, string>()
+    const pending = new Map<string, { file: ChangedFile; group?: Turn; before?: string }>()
     const pinnedReads = new Map<string, Promise<unknown>>()
     let manualOpening: number | undefined
     const scope = () => current.current.conversationKey ?? projectKey.current ?? turn.current?.key
-    const pickedFor = (key = scope()) => userPicked.current.has(pauseKey(key))
-    const setUserPicked = (value: boolean) => {
-      const key = pauseKey(scope())
-      if (!key || userPicked.current.has(key) === value) return
-      if (value) userPicked.current.add(key)
-      else userPicked.current.delete(key)
-      notifyGroups()
-      console.info('[따라보기]', value ? 'AI 작업 탭이 모든 칸에서 숨겨져 멈춤' : '멈춤 해제')
-    }
     const startTurn = (project: string, key: string, options: { startedAt?: number; taskId?: string; taskTitle?: string; resumed?: boolean } = {}): Turn => {
       const { startedAt = Date.now(), taskId, taskTitle, resumed } = options
       const basis = emptyBasis()
@@ -184,28 +162,16 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
     const complete = (group: Turn, work?: ConversationWork) => {
       group.end = { time: Date.now(), lastGroup: groupSequence.current }
       if (work) trimWork(work)
-      if (group.projectId === projectId && !workRunning(group.key) && userPicked.current.delete(pauseKey(group.key))) {
-        console.info('[따라보기] 진행 중인 작업이 모두 종료되어 멈춤 해제')
-      }
       notifyGroups()
     }
     const present = (manual: boolean) => {
       const w = current.current.tabs.workspace
       if (!manual && !kindSettings.current.diff) return false
       w.open(followDiffTab, { preview: true, background: !manual })
-      const visible = manual || workspaceKindVisible(w.state, 'activity')
-      setUnseen(!visible)
-      return visible
+      return manual || activityVisible()
     }
-    const stopOpening = (keepTeam = false) => {
+    const stopOpening = () => {
       clearTimeout(timer)
-      if (keepTeam) {
-        for (const path of pending.keys()) if (!pendingTeam.has(path)) pending.delete(path)
-      } else {
-        pending.clear()
-        pendingTeam.clear()
-      }
-      previous.clear()
       sequence++
       opening = undefined
       manualOpening = undefined
@@ -227,8 +193,8 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
         try {
           const diff = await readTurnComparison(api.invoke, projectId, file, selected?.basis ?? emptyBasis(), { previous: before })
           if (!isCurrent()) return
-          if (!kindSettings.current.diff || pickedFor()) break
-          if (!diff || (mode === 'auto' && pending.get(file.path)?.kind === 'unlink')) continue
+          if (!kindSettings.current.diff) break
+          if (!diff || (mode === 'auto' && pending.get(file.path)?.file.kind === 'unlink')) continue
           const onPresented = (visible: boolean) => {
             if (!isCurrent() || opening !== request) return
             if (visible && shown?.path !== file.path) shown = { path: file.path, since: performance.now() }
@@ -248,43 +214,30 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
     }
     const schedule = () => {
       clearTimeout(timer)
-      if (settling || finalizing) return
-      if (!kindSettings.current.diff || pickedFor()) {
-        pending.clear(); pendingTeam.clear(); previous.clear(); return
+      if (settling || finalizing || !current.current.tabs.ready) return
+      if (!kindSettings.current.diff) { pending.clear(); return }
+      // 안 보이는 동안 바뀐 파일은 모아 두고, 탭이 다시 보이면 가장 최근 것을 연다
+      if (!activityVisible()) return
+      const changes = [...pending.values()].reverse()
+      const next = changes.find(({ file, group }) =>
+        (group?.end && !group.taskId) || (file.kind !== 'unlink' && codeFile(file.path)))
+      if (!next) { pending.clear(); return }
+      const { file, group, before } = next
+      if (group?.end && !group.taskId) {
+        pending.clear()
+        showFinal(group)
+        return
       }
-      const file = latestFile(pending)
-      if (!file) { pending.clear(); pendingTeam.clear(); previous.clear(); return }
-      const delay = current.current.tabs.ready ? followDelay(shown, file.path, performance.now()) : 100
+      const delay = followDelay(shown, file.path, performance.now())
       if (delay) { timer = setTimeout(schedule, delay); return }
-      const before = previous.get(file.path)
-      const selected = pendingTeam.get(file.path) ?? (active ? turn.current : undefined)
       pending.clear()
-      pendingTeam.clear()
-      previous.clear()
-      void open([file], 'auto', selected, before)
-    }
-    navigation.current = () => {
-      if (!followsActivity(kindSettings.current) || pickedFor() || !workRunning(scope())) return
-      setUserPicked(true)
-      stopOpening()
-    }
-    resume.current = () => {
-      if (!pickedFor()) return
-      setUserPicked(false)
-      const { workspace } = current.current.tabs
-      const latest = latestActivityTab(workspace.state)
-      if (latest) workspace.activate(latest.id)
-      else workspace.dispatch({ type: 'selectKind', kind: 'activity', inPane: true })
-      if (latest && activityKind(latest) !== 'diff') return
-      const key = scope()
-      const group = [turn.current, ...(projectId && key ? workFor(projectId, key)?.groups ?? [] : [])]
-        .filter((item): item is Turn => !!item && item.key === scope() && (!item.end || item === turn.current && settling))
-        .find(item => item.files.size > 0)
-      if (group && kindSettings.current.diff) void open([...group.files.values()].reverse(), 'auto', group)
+      void open([file], 'auto', group, before)
     }
     const openGit = (path: string, label: string, request?: GitDiffRequest, group?: Turn) => {
       if (!projectId) return
       clearTimeout(timer)
+      // 사용자가 고른 비교를 그 전에 바뀐 파일이 덮지 않게 한다
+      pending.clear()
       leavePreview.current = undefined
       const picked = ++sequence, started = performance.now()
       opening = manualOpening = picked
@@ -341,12 +294,13 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
       }).catch(e => { if (isCurrent()) console.info('[따라보기] 고정 탭 갱신 오류', path, errText(e)) })
         .finally(() => { if (pinnedReads.get(path) === read) pinnedReads.delete(path) })
     }
-    const queue = (relPath: string, kind: ChangedFile['kind'], team?: Turn, before?: string) => {
-      if (!kindSettings.current.diff || pickedFor(team?.key ?? (active ? turn.current?.key : undefined)) || !codeFile(relPath) || (!team && (settling || finalizing))) return
-      if (before !== undefined && !previous.has(relPath)) previous.set(relPath, before)
-      recordChange(pending, relPath, kind)
-      if (team) pendingTeam.set(relPath, team)
-      else pendingTeam.delete(relPath)
+    const queue = (path: string, kind: ChangedFile['kind'], group?: Turn, before?: string) => {
+      if (!kindSettings.current.diff || (!group?.taskId && activityVisible() && (settling || finalizing))) return
+      const previous = pending.get(path)
+      const file = group?.files.get(path) ?? { path, kind, count: 1 }
+      pending.delete(path)
+      if (previous && previous.group === group) before = previous.before ?? before
+      pending.set(path, { file, group, before })
       if (!opening) schedule()
     }
     const offFs = api.onFsChanged(event => {
@@ -363,38 +317,49 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
       const tab = tabs.tabs.find(tab => tab.projectId === projectId && tab.relPath === relPath && !tab.outside)
       const ownerTurn = lead && active && lead.confirmedFiles.has(relPath) ? undefined : team
       const before = tab && tabs.models.current.get(tab.id)?.diskText
-      refreshPinned(relPath, kind, ownerTurn ?? (lead || undefined), before)
-      queue(relPath, kind, ownerTurn, before)
+      const group = ownerTurn ?? (lead || undefined)
+      refreshPinned(relPath, kind, group, before)
+      queue(relPath, kind, group, before)
     })
-    const endTurn = (wasPaused: boolean) => {
-      const key = turn.current?.key
+    const showFinal = (group: Turn) => {
+      const candidates = [...group.files.values()].reverse()
+      stopOpening()
+      for (const [path, change] of pending) if (!change.group?.taskId) pending.delete(path)
+      const display = open(candidates, 'final', group)
+      finalizing = display
+      void display.finally(() => {
+        if (finalizing !== display) return
+        finalizing = undefined
+        if (!opening) schedule()
+      })
+    }
+    const finishTurn = () => {
+      settling = false
+      if (manualOpening !== undefined) return
+      const group = turn.current
+      if (!kindSettings.current.diff || !group?.files.size) { schedule(); return }
+      if (activityVisible() && current.current.tabs.ready) { showFinal(group); return }
+      // 마지막 변경을 이미 열었어도 턴 종료 비교는 남겨 둔다.
+      if (!pending.size) {
+        const file = [...group.files.values()].at(-1)!
+        pending.set(file.path, { file, group })
+      }
+    }
+    const endTurn = () => {
       active = false
       settling = true
-      if (!wasPaused && manualOpening === undefined) stopOpening(true)
-      const finish = () => {
-        if (!current.current.tabs.ready) { endTimer = setTimeout(finish, 100); return }
-        settling = false
-        const candidates = [...(turn.current?.files.values() ?? [])].reverse()
-        if (wasPaused || pickedFor(key)) return
-        if (manualOpening !== undefined) return
-        if (!kindSettings.current.diff || !candidates.length) { schedule(); return }
-        const display = open(candidates, 'final', turn.current)
-        finalizing = display
-        void display.finally(() => {
-          if (finalizing !== display) return
-          finalizing = undefined
-          if (!opening) schedule()
-        })
-      }
+      if (activityVisible() && manualOpening === undefined) stopOpening()
       // 감시기가 파일 저장 안정화 뒤에 보내는 마지막 변경까지 받는다.
-      endTimer = setTimeout(finish, FOLLOW_TURN_SETTLE_MS)
+      endTimer = setTimeout(finishTurn, FOLLOW_TURN_SETTLE_MS)
     }
+    showPending.current = () => { if (!opening) schedule() }
     const activateLead = (lead: Turn) => {
       clearTimeout(endTimer)
       stopOpening()
       active = true; settling = false; finalizing = undefined
       if (projectWide) projectKey.current = lead.key
-        showTurn(lead)
+      showTurn(lead)
+      schedule()
     }
     const offChat = api.onChatEvent(({ conversationId: id, event, taskId, taskTitle, projectId: sourceProject, projectFile, startedAt }) => {
       if (!sourceProject) return
@@ -448,6 +413,7 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
         if (followsProject) refreshPinned(projectFile, kind, lead)
         if (!lead.files.has(projectFile) && (lead !== turn.current || work?.teamOwners.has(projectFile))) {
           collect(lead, projectFile, kind)
+          if (!activityVisible()) queue(projectFile, kind, lead)
         }
       }
       if (event.t !== 'turnState') return
@@ -457,10 +423,9 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
         if (next !== lead) console.info('[따라보기] 턴 변경 수집 시작', id)
         if (followsConversation && (!active || turn.current !== next)) activateLead(next)
       } else if (lead && !lead.end) {
-        const wasPaused = pickedFor(key)
         complete(lead, work)
         console.info('[따라보기] 턴 변경 수집 완료', id, lead.files.size, '개')
-        if (followsProject && active && turn.current === lead) endTurn(wasPaused)
+        if (followsProject && active && turn.current === lead) endTurn()
       }
     })
     resumeTurn.current = (id, key) => {
@@ -487,10 +452,9 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
     return () => {
       alive = false
       cancelResume?.()
-      userPicked.current.clear()
-      navigation.current = () => {}
-      resume.current = () => {}
+      showPending.current = () => {}
       turn.current = undefined
+      pending.clear()
       stopOpening()
       clearTimeout(endTimer)
       offChat()
@@ -510,11 +474,8 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
   }, [tabs.workspace.state])
 
   useEffect(() => {
-    const state = tabs.workspace.state
-    if (projectId && tabs.ready && workspaceKindVisible(state, 'activity')) {
-      setUnseen(false)
-    }
-  }, [tabs.workspace.state, tabs.ready, projectId])
+    if (projectId && tabs.ready && visible) showPending.current()
+  }, [visible, tabs.ready, projectId])
 
   useEffect(() => {
     const selected = turn.current
@@ -554,22 +515,12 @@ export function useFollow(tabs: ReturnType<typeof useFileWorkspace>, projectId: 
   }, [files, gitVisible, projectId])
 
   const visibleKey = conversationKey ?? projectKey.current
-  const pauseScope = visibleKey ?? turn.current?.key
   const work = projectId && visibleKey ? workFor(projectId, visibleKey) : undefined
   const groups: FollowGroup[] = work?.groups.filter(listed).map(({ id, title, taskId, files }) => ({
     id, title, team: !!taskId, files: [...files.values()].reverse()
   })) ?? []
   const visibleCounts = turn.current && turn.current === leadWork(work) ? turnCounts : new Map<string, TurnCount>()
-  const paused = enabled && userPicked.current.has(pauseKey(pauseScope)) && workRunning(pauseScope)
-  // 버튼이 보일 값: 저장된 설정이 켜져 있어도 멈춘 동안에는 꺼짐이다. 멈춘 버튼을 누르면 다시 따라본다
-  const following: Record<FollowKind, boolean> = { diff: kinds.diff && !paused, preview: kinds.preview && !paused, browser: kinds.browser && !paused }
-  const switchKind = (kind: FollowKind) => {
-    if (following[kind]) return setKind(kind, false)
-    if (!kinds[kind]) setKind(kind, true)
-    if (paused) resume.current()
-  }
-  const switchAll = () => paused ? resume.current() : toggle()
-  return { enabled, settingsReady: legacyEnabled !== undefined, toggle, unseen, kinds, setKind, canFollow, paused, following, active: enabled && !paused, switchKind, switchAll,
-    userNavigation: () => navigation.current(), resume: () => resume.current(), turnCounts: visibleCounts, pickTurn, pickGit, groups, reveal, revealEditor: () => setReveal(value => value + 1),
+  return { enabled, settingsReady: legacyEnabled !== undefined, toggle, kinds, setKind, canFollow, visible, active: enabled && visible,
+    turnCounts: visibleCounts, pickTurn, pickGit, groups, reveal, revealEditor: () => setReveal(value => value + 1),
   }
 }

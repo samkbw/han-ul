@@ -446,6 +446,8 @@ test('legacy mixed groups migrate by kind preserving layout sizes and focused ta
   assert.deepEqual(s.kinds.file.groups.root.tabs, ['a'])
   validateWorkspace(s)
   assert.deepEqual(migrateWorkspace(s), s)
+  const saved = { ...s, recentActivity: ["diff", "preview"] }
+  assert.deepEqual(migrateWorkspace(saved), s)
   const db = openDb(':memory:')
   try {
     db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').run('workspace.state:legacy', JSON.stringify({ ...legacy, tabs: { a: { ...a, key: 'test/workspace.test.ts' }, b, c: { ...c, key: 'test/workspace.test.ts' } } }))

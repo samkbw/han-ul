@@ -97,7 +97,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   })
   const toggleExpand = (target: GroupTarget) => {
     console.info('[작업 영역]', zoom ? '칸 크기 복원' : '칸 확대', target)
-    t.dispatchUser({ type: 'expand', target: zoom ? undefined : target })
+    t.dispatchAll({ type: 'expand', target: zoom ? undefined : target })
   }
   const openMenu = (target: MenuTarget, x: number, y: number, upper?: boolean) =>
     setMenu({ ...target, upper, left: Math.max(8, Math.min(x, window.innerWidth - 278)), top: Math.max(8, Math.min(y, window.innerHeight - 420)) })
@@ -294,7 +294,18 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
           setTimeout(() => setDrag({ type: 'beside', kind: def.kind }))
         }}
         onContextMenu={e => { e.preventDefault(); openMenu({ kind: def.kind }, e.clientX, e.clientY) }}
-        onClick={() => chooseKind(def.kind)}>{kindLabel(def.kind)}{def.kind === 'activity' && follow.unseen && <span className="follow-unseen" title="새 변경 있음"> ●</span>}</button>
+        onClick={() => chooseKind(def.kind)}>{kindLabel(def.kind)}</button>
+      {def.kind === 'activity' && <button type="button" className="workspace-kind-close" title={`${followStatusTitle(follow.active)} (오른쪽 클릭: 보기 방식)`} aria-label="AI 작업 따라보기" aria-pressed={follow.active}
+        disabled={!projectId || !follow.settingsReady} onMouseDown={e => e.preventDefault()} onClick={() => {
+          setFollowMenu(null)
+          if (follow.visible || !follow.enabled) follow.toggle()
+          if (!follow.visible) chooseKind('activity')
+        }} onContextMenu={e => {
+          e.preventDefault()
+          if (!projectId) return
+          const rect = e.currentTarget.getBoundingClientRect()
+          setFollowMenu({ top: rect.bottom + 5, left: Math.max(8, rect.left) })
+        }}><FollowIcon enabled={follow.active} /></button>}
       {(split?.order.includes(def.kind) || def.kind === 'activity' && shown === 'activity') && <button type="button" className="workspace-kind-close" aria-label={def.kind === 'activity' ? 'AI 작업 닫기' : '나란히 보기에서 빼기'}
         title={def.kind === 'activity' ? 'AI 작업 닫기' : '나란히 보기에서 빼기'} onMouseDown={e => e.preventDefault()}
         onClick={() => {
@@ -303,14 +314,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
         }}>{closeIcon}</button>}
     </div>)}
     </ScrollTabs>
-    {tools && <><button type="button" className="terminal-toggle" aria-pressed={terminalOpen} disabled={!onToggleTerminal} title={onToggleTerminal ? `터미널 보이기·숨기기${terminalHint}` : '프로젝트를 열면 터미널을 사용할 수 있습니다'} onClick={onToggleTerminal}>{terminalIcon}터미널</button>
-    <button type="button" className="follow-toggle" title={`${followStatusTitle(follow.active)} (오른쪽 클릭: 보기 방식)`} aria-label="AI 작업 따라가기" aria-pressed={follow.active}
-      disabled={!projectId || !follow.settingsReady} onClick={() => { setFollowMenu(null); follow.switchAll() }} onContextMenu={e => {
-        e.preventDefault()
-        if (!projectId) return
-        const rect = e.currentTarget.getBoundingClientRect()
-        setFollowMenu({ top: rect.bottom + 5, left: Math.max(8, rect.right - 220) })
-      }}><FollowIcon enabled={follow.active} /></button></>}
+    {tools && <button type="button" className="terminal-toggle" aria-pressed={terminalOpen} disabled={!onToggleTerminal} title={onToggleTerminal ? `터미널 보이기·숨기기${terminalHint}` : '프로젝트를 열면 터미널을 사용할 수 있습니다'} onClick={onToggleTerminal}>{terminalIcon}터미널</button>}
     {groupMenuButton({ kind: shown, groupId: w.state.kinds[shown].focusedGroup }, true)}
   </div>
   const paneStrip = (kind: TabKind) => {
@@ -320,10 +324,9 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     return kindStrip(kind, kinds.filter(def => kind === solo ? def.kind === solo : def.kind !== solo), first, beside.dir === 'row' ? !first : first)
   }
   const followChecks = activityTabs.map(({ kind, label }) => <button key={kind} role="menuitemcheckbox"
-    disabled={!projectId || !follow.settingsReady} aria-checked={follow.following[kind]} title={followStatusTitle(follow.following[kind])}
-    onClick={() => follow.switchKind(kind)}><FollowIcon enabled={follow.following[kind]} />{label} 따라보기</button>)
+    disabled={!projectId || !follow.settingsReady} aria-checked={follow.kinds[kind]} title={followStatusTitle(follow.kinds[kind])}
+    onClick={() => follow.setKind(kind, !follow.kinds[kind])}><FollowIcon enabled={follow.kinds[kind]} />{label} 따라보기</button>)
   return <div className="workspace">{!beside && kindStrip(activeKind, kinds, true, true)}{t.opening && t.opening.projectId === projectId && <div className="notice" role="status">{t.opening.name} 여는 중…</div>}
-{follow.paused && <div className="notice workspace-follow-paused" role="status">따라보기 멈춤 · <button type="button" onClick={follow.resume}>다시 따라보기</button></div>}
 {followMenu && createPortal(<div role="menu" aria-label="따라보기 보기 방식" className="tree-menu follow-menu" style={{ top: followMenu.top, left: followMenu.left }}>
     {followChecks}
   </div>, document.body)}

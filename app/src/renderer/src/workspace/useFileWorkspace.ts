@@ -20,7 +20,7 @@ import type { OpenResultRequest } from '@shared/ipc-types'
 /** 탐색기에서 끌어 놓은 자리: 대상 편집기 칸과(없으면 칸 안) 방향 */
 export type Place = { group: string; side?: SplitSide }
 type WorkspacePreviewState = FilePreviewState & { outside?: boolean }
-type WorkspaceInteraction = { userNavigation: () => void; canFollow: (kind: FollowKind) => boolean; enabled?: boolean }
+type WorkspaceInteraction = { canFollow: (kind: FollowKind) => boolean; enabled?: boolean }
 export function workspaceKindVisible(state: WorkspaceState, kind: TabKind, zoom = expandedGroup(state)) {
   return kindVisible(state, kind) && (!zoom || zoom.kind === kind)
 }
@@ -35,30 +35,23 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
   const current = useRef({ files, store, projectId, revealResult, workspaceProjectId })
   current.current = { files, store, projectId, revealResult, workspaceProjectId }
 
-  const dispatchUser = useCallback((...actions: Action[]) => {
-    const { store: { state, dispatch }, workspaceProjectId } = current.current
-    if (workspaceProjectId && workspaceKindVisible(state, 'activity') &&
-      !workspaceKindVisible(actions.reduce(workspaceReducer, state), 'activity')) {
-      interaction?.current?.userNavigation()
-    }
-    actions.forEach(dispatch)
-  }, [interaction])
+  const dispatchAll = useCallback((...actions: Action[]) => actions.forEach(current.current.store.dispatch), [])
   const workspace = {
     ...store,
     open: (tab: Parameters<typeof store.open>[0], options?: Parameters<typeof store.open>[1]) =>
-      options?.background ? store.open(tab, options) : dispatchUser({ type: 'open', tab, options, id: crypto.randomUUID() }),
-    activate: (id: string) => dispatchUser({ type: 'activate', id }),
-    focusGroup: (groupId: string, kind?: TabKind) => dispatchUser({ type: 'focusGroup', groupId, kind })
+      options?.background ? store.open(tab, options) : dispatchAll({ type: 'open', tab, options, id: crypto.randomUUID() }),
+    activate: (id: string) => dispatchAll({ type: 'activate', id }),
+    focusGroup: (groupId: string, kind?: TabKind) => dispatchAll({ type: 'focusGroup', groupId, kind })
   }
   const activityBeside = (kind: 'file' | 'preview' | 'diff' | 'browser'): Action =>
     ({ type: 'openBeside', kind, anchor: 'activity' })
   const openFromActivity = (tab: Parameters<typeof store.open>[0] & { kind: 'browser' | 'diff' }) => {
     console.info('[AI 작업] 옆에 열기', tab.kind, tab.key)
-    dispatchUser({ type: 'open', id: crypto.randomUUID(), tab, options: { background: true, preview: false } }, activityBeside(tab.kind))
+    dispatchAll({ type: 'open', id: crypto.randomUUID(), tab, options: { background: true, preview: false } }, activityBeside(tab.kind))
   }
   const selectWorkspaceKind = (kind: TabKind, inPane = false) => {
     console.info('[workspace] selectKind', kind)
-    dispatchUser({ type: 'selectKind', kind, inPane })
+    dispatchAll({ type: 'selectKind', kind, inPane })
   }
   const newBrowserTab = (url: string) => ({ kind: 'browser' as const, key: url, title: url, state: { url } })
   const openBrowser = (url: string) => workspace.open(newBrowserTab(url))
@@ -74,9 +67,9 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
     const operation = plan.type === 'duplicate' && plan.comparison ? 'AI 작업 분할' : command.type
     console.info('[작업 영역] 배치 시작', operation, command.kind)
-    dispatchUser({ type: 'place', command })
+    dispatchAll({ type: 'place', command })
     console.info('[작업 영역] 배치 완료', operation, Math.round(performance.now() - started), 'ms')
-  }, [dispatchUser])
+  }, [dispatchAll])
   const showPreview = useCallback((tab: Extract<Action, { type: 'showPreview' }>['tab'], source: 'user' | 'ai', beside?: 'file' | 'diff' | 'activity') => {
     const ws = current.current.store
     const { state } = ws
@@ -86,9 +79,9 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     if (closing) { placeWorkspace({ type: 'keepKind', kind: beside }); return }
     console.info('[Preview] 열기', tab.key, beside)
     const action = { type: 'showPreview' as const, beside, tab }
-    if (source === 'user') dispatchUser(action)
+    if (source === 'user') dispatchAll(action)
     else ws.dispatch({ ...action, background: !!interaction?.current?.enabled })
-  }, [placeWorkspace, dispatchUser, interaction])
+  }, [placeWorkspace, dispatchAll, interaction])
   const showFilePreview = useCallback((relPath: string, info: WorkspacePreviewState, source: 'user' | 'ai', beside?: 'file' | 'diff' | 'activity') => {
     const title = relPath.split('/').at(-1) ?? relPath
     showPreview({ key: relPath, title: `Preview · ${title}`, state: info }, source, beside)
@@ -110,11 +103,11 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     const previous = ws.state.tabs[FILE_PREVIEW_ID]
     const info = previous?.kind === 'preview' ? previous.state as FilePreviewState : undefined
     if (info && 'source' in info && info.source === preview.source && info.format === preview.format) {
-      dispatchUser({ type: 'activate', id: FILE_PREVIEW_ID })
+      dispatchAll({ type: 'activate', id: FILE_PREVIEW_ID })
       return
     }
     showFilePreview(`/${preview.format === 'html' ? 'HTML' : 'Mermaid'} 코드`, preview, 'user')
-  }, [projectId, ready, dispatchUser, showFilePreview])
+  }, [projectId, ready, dispatchAll, showFilePreview])
   useEffect(() => {
     const off = api.onBrowser(e => {
     if (e.type === 'open') {
@@ -368,7 +361,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
         if (place?.side) ws.splitTo(place.group, place.side, existing.id, 'file')
         else if (place) ws.moveTab(existing.id, place.group, ws.state.kinds.file.groups[place.group].tabs.length, 'file')
         const activate: Action = { type: 'activate', id: existing.id, background: fromActivity }
-        dispatchUser(activate, ...(fromActivity ? [activityBeside('file')] : []))
+        dispatchAll(activate, ...(fromActivity ? [activityBeside('file')] : []))
         if (!preview) current.current.store.pin(existing.id)
         console.info(`[작업 영역] open focus ${existing.key} ${Math.round(performance.now() - started)}ms`)
         return id
@@ -380,7 +373,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
       for (const old of group.tabs) if (current.current.files.dirtyVersion(fileModelId(ws.state.tabs[old])) !== undefined) ws.markEdited(old)
       const action: Action = { type: 'open', id, tab: { kind: 'file', key: tab.relPath, title: tab.name, state: { relPath: tab.relPath, outside: tab.outside } },
         options: { preview, group: target, background: fromActivity } }
-      dispatchUser(action, ...(fromActivity ? [activityBeside('file')] : []))
+      dispatchAll(action, ...(fromActivity ? [activityBeside('file')] : []))
       console.info(`[작업 영역] open ${tab.relPath}${place ? ` ${place.side ?? 'into'} ${place.group}` : ''} ${Math.round(performance.now() - started)}ms`)
       return id
     } catch (e) { if (isCurrent()) { console.error('[작업 영역] 파일 열기 오류', path, e); onError(`파일을 열 수 없습니다: ${errText(e)}`) } }
@@ -469,7 +462,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
       closed.current.push(...ids.map(id => ws.state.tabs[id]).filter(tab => tab && tab.kind !== 'preview' && tab.kind !== 'activity'))
       const browser = activityTab(ws.state, 'browser')
       if (browser && ids.includes(browser.id)) browserRequest.current++
-      dispatchUser({ type: 'closeTabs', ids, group: 'kind' in target ? target : undefined })
+      dispatchAll({ type: 'closeTabs', ids, group: 'kind' in target ? target : undefined })
       lastViews.forEach(files.dispose)
       console.info('[작업 영역] 닫기 완료', ids.length, Math.round(performance.now() - started), 'ms')
     } catch (error) {
@@ -499,7 +492,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
   })
   const trash = (projectId: string, rel: string | string[]) => files.trash(projectId, rel, removeFiles)
   return { ...files, getViewFile, isTabDirty, open, openBrowser, newBrowser, closeTabs, resolveClose, pendingClose, removeFiles, trash,
-    workspace, dispatchUser, placeWorkspace, selectWorkspaceKind, scheduleSave, previewFile, previewDiff, previewCode, workspaceProjectId, ready: !!workspaceProjectId,
+    workspace, dispatchAll, placeWorkspace, selectWorkspaceKind, scheduleSave, previewFile, previewDiff, previewCode, workspaceProjectId, ready: !!workspaceProjectId,
     openFromActivity, openActivityFile: (path: string, outside?: boolean) => projectId && void open(projectId, path, outside, false, undefined, true),
     openActivityPreview: (path: string, state: WorkspacePreviewState) => showFilePreview(path, state, 'user', 'activity'),
     openActivityBrowser: (url: string) => openFromActivity(newBrowserTab(url)), refreshActivityBrowser }

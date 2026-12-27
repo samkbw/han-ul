@@ -24,7 +24,3 @@ export function activityKind(tab: Pick<Tab, 'kind' | 'key' | 'state'> | undefine
 export function activityTab(state: WorkspaceState, kind: FollowKind) {
   return Object.values(state.tabs).find(tab => activityKind(tab) === kind)
 }
-
-export function latestActivityTab(state: WorkspaceState) {
-  return state.recentActivity?.map(kind => activityTab(state, kind)).find(tab => tab !== undefined)
-}
