@@ -1,4 +1,5 @@
 import { describe, test } from 'node:test'
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readdirSync, rmdirSync, unlinkSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { resolve, join, dirname } from 'node:path'
@@ -641,6 +642,13 @@ test('Electron starts the replacement installer, exits, and the installer replac
       }
       copy(dist, to)
     }
+    // Wait for the probe and its Electron children, including a rollback launch.
+    const waitForProbe = () => {
+      const wait = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        'Get-Process -Name Han-ul -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:HANUL_PROBE_EXE } | Wait-Process'],
+        { windowsHide: true, env: { ...process.env, HANUL_PROBE_EXE: join(live, 'Han-ul.exe') } })
+      assert.equal(wait.status, 0, wait.stderr.toString())
+    }
     let key = ''
     try {
       linkDist(live)
@@ -676,7 +684,7 @@ app.whenReady().then(async () => {
     ;[phase, visible] = await Promise.all([read, shown])
   }
   fs.writeFileSync(${JSON.stringify(restartedFile)}, JSON.stringify({ updated: process.argv.includes('--updated'), exe: process.execPath, pid: process.pid, phase, visible }))
-  app.exit(0)
+  app.quit()
 }).catch(error => { console.error(error); app.exit(1) })
 `)
       mkdirSync(updater)
@@ -715,14 +723,22 @@ app.whenReady().then(async () => {
   if (!waiting()) await reached
   const inspected = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ${JSON.stringify(inspect)}],
     { windowsHide: true, encoding: 'utf8', env: { ...process.env, HANUL_INSTALLER: ${JSON.stringify(installer)} } })
-  writeFileSync(${JSON.stringify(resultFile)}, JSON.stringify({ confirmed: true, inspected: inspected.stdout.trim(), error: inspected.stderr }))
+  const children = app.getAppMetrics().map(({ pid, type }) => ({ pid, type }))
+  writeFileSync(${JSON.stringify(resultFile)}, JSON.stringify({
+    pid: process.pid, exe: process.execPath, children, confirmed: true, inspected: inspected.stdout.trim(), error: inspected.stderr
+  }))
   app.quit()
 }).catch(error => { console.error(error); app.exit(1) })
 `)
       const restarted = new Promise<void>((resolve, reject) => {
         // 다시 켜진 앱의 기록과 교체 로그의 끝은 다른 폴더에 어느 순서로든 쓰인다.
         const timer = setInterval(() => {
-          if (existsSync(restartedFile) && existsSync(logFile) && /replacement finished/.test(readUtf16(logFile))) {
+          if (!existsSync(logFile)) return
+          const log = readUtf16(logFile)
+          if (/replacement finished: exit=[1-9]/.test(log)) {
+            clearInterval(timer)
+            reject(new Error(log))
+          } else if (existsSync(restartedFile) && /replacement finished: exit=0/.test(log)) {
             clearInterval(timer)
             resolve()
           }
@@ -734,18 +750,20 @@ app.whenReady().then(async () => {
       const parentExited = Math.round(performance.now() - started)
       assert.equal(parent.status, 0, parent.error?.message + '\n' + parent.stderr)
       const result = JSON.parse(readFileSync(resultFile, 'utf8'))
+      console.log(JSON.stringify(result))
+      assert.equal(result.exe, join(live, 'Han-ul.exe'))
       assert.equal(result.confirmed, true)
       const inspected = JSON.parse(result.inspected || '{}')
       assert.deepEqual(inspected, { installers: 1, windows: 0, visible: 0, children: [] }, result.error)
       await restarted
       const log = readUtf16(logFile)
+      assert.ok(log.includes(`process ${result.pid} wait complete: result=0`))
+      assert.ok(log.includes('process scan complete: found=0'))
       const status = readState(stateFile)
       assert.equal(status.phase, 'complete', status.reason + '\n' + log)
       assert.doesNotMatch(log, /state save failed/)
       assert.match(log, /wait start[\s\S]*initiator exited[\s\S]*files replaced[\s\S]*committed[\s\S]*launch complete[\s\S]*complete/)
       const relaunched = JSON.parse(readFileSync(restartedFile, 'utf8'))
-      // 다시 켜진 앱이 끝날 때까지 기다려야 시험 폴더를 지울 수 있다.
-      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Wait-Process -Id ${relaunched.pid} -ErrorAction SilentlyContinue`], { windowsHide: true })
       assert.deepEqual({ updated: relaunched.updated, exe: relaunched.exe }, { updated: true, exe: join(live, 'Han-ul.exe') })
       if (probeAsar) assert.deepEqual({ phase: relaunched.phase, visible: relaunched.visible }, { phase: 'complete', visible: true })
       assert.equal(existsSync(live + '.old'), false)
@@ -754,7 +772,13 @@ app.whenReady().then(async () => {
       console.log(log)
       console.log(`parent exited ${parentExited}ms, replaced and restarted ${Math.round(performance.now() - started)}ms`)
     } finally {
+      waitForProbe()
       if (key) reg('delete', 'HKCU\\' + key, '/f')
-      clean(base)
+      try { clean(base) }
+      catch (error) {
+        // Keep the installer's original result visible if cleanup also fails.
+        if (existsSync(logFile)) console.error(readUtf16(logFile))
+        throw error
+      }
     }
   })
