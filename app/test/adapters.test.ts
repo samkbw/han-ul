@@ -5,7 +5,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { PassThrough, Writable } from 'node:stream'
 import { test } from 'node:test'
 import { ClaudeAdapter, onClaudeBackgroundChanged } from '../src/main/adapters/claude'
-import { CodexAdapter, windowsSandboxFailure } from '../src/main/adapters/codex'
+import { CodexAdapter } from '../src/main/adapters/codex'
 import { endChildren, spawnCli, type SpawnCli } from '../src/main/adapters/process'
 import type { Account, AiEvent, OpenOptions, PermissionRequest } from '../src/main/adapters/types'
 import { PermissionQueue } from '../src/main/permission'
@@ -136,33 +136,27 @@ test('MCP configs are launch options for both CLIs; child thread completion does
   codex.child.exit()
 })
 
-test('Windows sandbox fallback retries only after failure, remembers one account, and shows one notice', async () => {
+test('Windows sandbox failure is reported once without changing the official sandbox policy', async () => {
   const root = path.resolve(__dirname, '../.tmp-test'); mkdirSync(root, { recursive: true })
   const dir = mkdtempSync(path.join(root, 'sandbox-fallback-'))
   try {
-    const file = path.join(dir, 'fallback.json'), notices: string[] = []
+    const file = path.join(dir, 'sandbox-fallback.json')
+    const saved = JSON.stringify([`${account('codex').id}:${account('codex').home}`])
+    writeFileSync(file, saved)
     const fixture = codexFixture()
-    const adapter = new CodexAdapter(fixture.spawn, file, message => notices.push(message))
+    const adapter = new CodexAdapter(fixture.spawn, path.join(dir, 'codex-features.json'))
     const session = await adapter.open(options('codex'))
     const result = collect(session.send('list')); await tick()
     fixture.child.emitMessage({ method: 'item/completed', params: { item: { type: 'commandExecution', status: 'failed', aggregatedOutput: 'Failed to create unified exec process: CreateProcessWithLogonW failed: 1385' } } })
-    fixture.child.emitMessage({ method: 'turn/completed', params: { turn: {} } }); await tick()
+    const message = 'CreateProcessWithLogonW failed: 1385'
+    fixture.child.emitMessage({ method: 'turn/completed', params: { turn: { status: 'failed', error: { message } } } })
+    assert.equal((await result).find(e => e.t === 'error')?.message, message)
     const turns = fixture.child.sent.filter(m => m.method === 'turn/start')
-    assert.equal(turns.length, 2)
-    assert.deepEqual(turns[1].params.sandboxPolicy, { type: 'dangerFullAccess' })
-    assert.equal('approvalPolicy' in turns[1].params, false)
-    fixture.child.emitMessage({ method: 'turn/completed', params: { turn: {} } }); await result
-    assert.equal(notices.length, 1)
-    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), [`${account('codex').id}:${account('codex').home}`])
+    assert.equal(turns.length, 1)
+    assert.equal('sandboxPolicy' in turns[0].params, false)
+    assert.equal('sandbox' in fixture.child.sent.find(m => m.method === 'thread/start').params, false)
+    assert.equal(readFileSync(file, 'utf8'), saved)
     await session.close()
-    const next = codexFixture()
-    const restored = new CodexAdapter(next.spawn, file, message => notices.push(message))
-    const resumed = await restored.open(options('codex'))
-    assert.equal(next.child.sent.find(m => m.method === 'thread/start' && !m.params.ephemeral).params.sandbox, 'danger-full-access')
-    assert.equal(notices.length, 1)
-    await resumed.close()
-    assert.equal(windowsSandboxFailure('CreateProcessAsUserW failed: 5'), true)
-    assert.equal(windowsSandboxFailure('command exited with code 5'), false)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -681,33 +675,6 @@ test('Codex passes the chosen model on turn/start; default resolves to the catal
   await resumed.close()
 })
 
-
-test('a remembered sandbox fallback is reported to the next conversation using that account', async () => {
-  const root = path.resolve(__dirname, '../.tmp-test'); mkdirSync(root, { recursive: true })
-  const dir = mkdtempSync(path.join(root, 'sandbox-notice-'))
-  const cli = codexFixture()
-  try {
-    const file = path.join(dir, 'fallback.json')
-    const acc = account('codex')
-    writeFileSync(file, JSON.stringify([`${acc.id}:${acc.home}`]))
-    const notices: { message: string; accountId: string; conversationId?: string }[] = []
-    const adapter = new CodexAdapter(cli.spawn, file, (message, account, conversationId) => notices.push({ message, accountId: account.id, conversationId }))
-    await adapter.readUsage(acc)
-    assert.equal(notices.length, 0)
-    // readUsage closes its process, so the conversation uses a fresh fake process.
-    const next = codexFixture()
-    const restored = new CodexAdapter(next.spawn, file, (message, account, conversationId) => notices.push({ message, accountId: account.id, conversationId }))
-    const session = await restored.open(options('codex', { conversationId: 'triggering-chat' }))
-    const stream = collect(session.send('hello')); await tick()
-    next.child.emitMessage({ method: 'turn/completed', params: { turn: {} } })
-    await stream
-    assert.equal(notices.length, 1)
-    assert.equal(notices[0].accountId, acc.id)
-    assert.equal(notices[0].conversationId, 'triggering-chat')
-    assert.match(notices[0].message, /일반 실행/)
-    await session.close()
-  } finally { await rm(dir, { recursive: true, force: true }) }
-})
 
 test('the Codex IPC notice callback has no modal dialog call', () => {
   const source = readFileSync(path.resolve(__dirname, '../src/main/ipc.ts'), 'utf8')

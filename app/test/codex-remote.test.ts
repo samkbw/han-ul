@@ -152,15 +152,20 @@ test('machine settings start no thread and serialize duplicate remote switches t
     assert.ok(methods.every(method => !method.startsWith('thread/')))
   } finally { await connections.close() }
 })
-test('Codex remote uses official status and enable/disable; missing requests hide it', async () => {
+test('Codex remote uses official status and enable/disable; request errors keep it available', async () => {
   const calls: any[] = []
   let status = 'disabled'
   const remote = new CodexRemoteControl(async (method, params) => { calls.push({ method, params }); if (method.endsWith('/enable')) status = 'connected'; if (method.endsWith('/disable')) status = 'disabled'; return { status, serverName: 'runtime' } }, () => {})
   remote.available = true; await remote.read(); await remote.toggle(); assert.equal(remote.state.status, 'connected'); await remote.toggle(); assert.equal(remote.state.status, 'disconnected')
   assert.deepEqual(calls.map(call => call.method), ['remoteControl/status/read', 'remoteControl/enable', 'remoteControl/status/read', 'remoteControl/disable', 'remoteControl/status/read'])
   remote.update({ status: 'errored', serverName: 'runtime' }); await remote.toggle(); assert.equal(calls.at(-2).method, 'remoteControl/disable')
-  const missing = new CodexRemoteControl(async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) }, () => {})
-  missing.available = true; await missing.read(); assert.equal(missing.available, false)
+  for (const code of [-32601, -32602]) {
+    const error = Object.assign(new Error('Request failed'), { code })
+    const failed = new CodexRemoteControl(async () => { throw error }, () => {})
+    failed.available = true
+    await assert.rejects(failed.read(), error)
+    assert.equal(failed.available, true)
+  }
 })
 test('Codex remote shows retry instructions only when the remote server is already online', async () => {
   let issue = new Error('HTTP error: 409 Conflict: Remote app server already online')

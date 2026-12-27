@@ -19,7 +19,7 @@ const item = (id: string): QueuedSubmission => ({ id, clientUserMessageId: `clie
 test('official queue adds, reads every page, deletes one item, and resumes the first server item when idle', async () => {
   const calls: any[] = []
   let items = [item('phone')], idle = false
-  const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread', disable: e => assert.fail(String(e)), idle: () => idle,
+  const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread',  idle: () => idle,
     call: async (method, params: any) => {
       calls.push({ method, params })
       if (method === 'thread/queue/add') { items.push(item('desktop')); return { queuedSubmission: items[1] } }
@@ -44,15 +44,16 @@ test('official queue adds, reads every page, deletes one item, and resumes the f
   queue.close()
 })
 
-test('missing queue method hides only queue, returns false, and clears its view without throwing', async () => {
-  let enabled = true, changed = 0
-  const queue = new CodexQueue({ enabled: () => enabled, threadId: () => 'thread', idle: () => false,
-    disable: () => { enabled = false }, call: async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) } })
+test('queue errors propagate without clearing the view', async () => {
+  let changed = 0
+  const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread', idle: () => false,
+    call: async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) } })
   queue.onChange(() => changed++)
-  assert.equal(await queue.add('safe'), false)
-  assert.equal(enabled, false); assert.equal(changed, 1)
+  await assert.rejects(queue.add('safe'), /Method not found/)
+  assert.equal(changed, 0)
   assert.deepEqual(queue.snapshot().items, [])
-  await queue.refresh(); await queue.delete('gone'); queue.close()
+  await assert.rejects(queue.refresh(), /Method not found/)
+  queue.close()
 })
 
 test('follow-up routing follows the setting, inverts one message, and removes unavailable choices', () => {
@@ -233,7 +234,7 @@ for (const status of ['completed', 'failed'] as const) test(`after ${status}, Co
 })
 
 
-for (const method of ['turn/steer', 'turn/interrupt'] as const) test(`${method} uses the official parameters and hides only itself on missing-method rejection`, async () => {
+for (const method of ['turn/steer', 'turn/interrupt'] as const) test(`${method} uses the official parameters and stays available on missing-method rejection`, async () => {
   const child = new Child(), features = noCodexFeatures()
   features.enabled['thread/queue'] = true; features.enabled['turn/steer'] = true; features.enabled['turn/interrupt'] = true
   const session = await new CodexAdapter((() => child) as unknown as SpawnCli, undefined, () => {}, undefined, async () => features).open({ acc: { id: 'test', provider: 'codex', home: 'C:/test', name: 'test' }, cwd: 'C:/test', role: 'lead', model: 'default', instructions: '' })
@@ -244,12 +245,12 @@ for (const method of ['turn/steer', 'turn/interrupt'] as const) test(`${method} 
     if (method === 'turn/steer') await (session as any).enqueue('steer')
     child.failMethod = method
     if (method === 'turn/steer') await assert.rejects((session as any).enqueue('missing'), /Method not found/)
-    else assert.equal(await session.interruptFollowup!(), false)
+    else await assert.rejects(session.interruptFollowup!(), /Method not found/)
     const request = child.messages.find(m => m.method === method)
     assert.equal(request.params.threadId, 't')
     if (method === 'turn/steer') { assert.equal(request.params.expectedTurnId, 'running'); assert.equal(request.params.input[0].text, 'steer') }
     else assert.equal(request.params.turnId, 'running')
-    assert.equal(session.followupModes!().includes(method === 'turn/steer' ? 'steer' : 'interrupt'), false)
+    assert.equal(session.followupModes!().includes(method === 'turn/steer' ? 'steer' : 'interrupt'), true)
     assert.equal(session.followupModes!().includes('queue'), true)
     child.note({ method: 'turn/completed', params: { threadId: 't', turn: { id: 'running', status: 'completed' } } })
     await next
@@ -297,7 +298,7 @@ test('Codex interruption response ends the turn and pauses queued input until re
 
 test('a queue start raced by another official client refreshes the list without failing', async () => {
   let listCalls = 0
-  const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread', idle: () => true, disable: e => assert.fail(String(e)),
+  const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread', idle: () => true,
     call: async method => {
       if (method === 'thread/queue/list') return { data: ++listCalls === 1 ? [item('external')] : [] }
       throw new Error('queued submission not found: external')
@@ -476,7 +477,7 @@ test('edit deletes once and restores the official content only after successful 
   const methods: string[] = []
   let deleted = false
   const queue = new CodexQueue({ enabled: () => true, threadId: () => 'thread', idle: () => false,
-    disable: () => {}, call: async method => {
+    call: async method => {
       methods.push(method)
       return method === 'thread/queue/list' ? { data: [entry] } : { deleted }
     } })

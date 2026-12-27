@@ -4,7 +4,6 @@ import { fileAttachment, type ImageInput } from '../attachments'
 import { attachmentsFrom } from '../transcript'
 import type { RestoredInput } from '../../shared/ipc-types'
 import type { FollowupSnapshot } from '../conversation/followups'
-import { codexMethodMissing } from './codexFeatures'
 import { log, logOp } from '../log'
 
 // QueuedSubmission from codex-cli 0.172.0 generate-json-schema --experimental.
@@ -17,7 +16,7 @@ export class CodexQueue {
   private paused = false
   private closed = false
   private changed: () => void = () => undefined
-  constructor(private opts: { call: (method: string, params: unknown) => Promise<any>; threadId: () => string; enabled: () => boolean; disable: (error: unknown) => void; idle: () => boolean }) {}
+  constructor(private opts: { call: (method: string, params: unknown) => Promise<any>; threadId: () => string; enabled: () => boolean; idle: () => boolean }) {}
   onChange(handler: () => void): void { this.changed = handler }
   snapshot(): FollowupSnapshot {
     return { paused: this.paused, items: this.items.map(item => {
@@ -56,7 +55,7 @@ export class CodexQueue {
   }
   private async call(method: string, params: Record<string, unknown>): Promise<any> {
     if (!this.opts.enabled() || this.closed) return
-    try { return await logOp('codex-queue', method, async () => {
+    return logOp('codex-queue', method, async () => {
       try { return await this.opts.call(method, { threadId: this.opts.threadId(), ...params }) }
       catch (e) {
         // Another official client may consume an item after our list response.
@@ -65,13 +64,7 @@ export class CodexQueue {
         }
         throw e
       }
-    }) }
-    catch (e) {
-      if (codexMethodMissing(e)) {
-        this.opts.disable(e); this.update([]); return
-      }
-      throw e
-    }
+    })
   }
   refresh(): Promise<void> {
     this.reading = this.reading.catch(() => undefined).then(async () => {

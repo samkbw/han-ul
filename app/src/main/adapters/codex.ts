@@ -6,10 +6,9 @@ import { CodexQueue } from './codexQueue'
 import { followUpModes } from '../../shared/codexFollowups'
 import path from 'node:path'
 import { cancelPermissionRequest } from '../permission'
-import { codexMethodMissing, detectCodexFeatures, noCodexFeatures, persistCodexFeatures, codexFeatureNames, experimentalFeatures, type CodexFeatures, type FeatureName } from './codexFeatures'
+import { detectCodexFeatures, noCodexFeatures, persistCodexFeatures, codexFeatureNames, experimentalFeatures, type CodexFeatures, type FeatureName } from './codexFeatures'
 import { codexInput } from '../attachments'
 import { codexMcpArgs } from './mcpArgs'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { turnTiming } from './timing'
 import { log, logOp } from '../log'
@@ -63,10 +62,6 @@ export { fileChangeList } from './types'
 
 export class CodexFollowupTurnEnded extends Error {
   constructor(options?: ErrorOptions) { super(t('ai:codexIdle'), options) }
-}
-
-export function windowsSandboxFailure(message: string): boolean {
-  return /CreateProcess(?:WithLogonW|AsUserW).*?(?:1385|(?:failed|error|오류)[: ]+5\b)|Windows sandbox.*?(?:1385|(?:failed|error|os error)[: ]+5\b)/is.test(message)
 }
 
 /** 공식 CodexErrorInfo 값. 연결 오류는 함께 오는 HTTP 상태 코드로 본다 */
@@ -215,30 +210,12 @@ export class CodexAdapter implements Adapter {
     initialized = true
     return { call: (method: string, params: unknown) => rpc.call(method, params), close: () => rpc.close() }
   }
-  private fallbacks = new Set<string>()
   private featureNotices = new Set<string>()
-  private unavailableCommands = new Set<string>()
   private sharedMcpReload?: Promise<unknown>
   private queries: QueryConnections
-  commandAvailable(name: string): boolean { return !this.unavailableCommands.has(name) }
-  constructor(private spawnFn: SpawnCli = spawnCli, private fallbackFile?: string, private notice: (message: string, account: Account, conversationId?: string) => void = () => undefined, private openUrl: (url: string) => Promise<void> = async () => { throw new Error(t('ai:browserFailed')) }, private featureLoader?: (acc: Account) => Promise<CodexFeatures>) {
+  constructor(private spawnFn: SpawnCli = spawnCli, private featureFile?: string, private notice: (message: string, account: Account, conversationId?: string) => void = () => undefined, private openUrl: (url: string) => Promise<void> = async () => { throw new Error(t('ai:browserFailed')) }, private featureLoader?: (acc: Account) => Promise<CodexFeatures>) {
     this.queries = queryConnections.get(spawnFn) ?? { connections: new Map(), loggingOut: new Set(), logins: new Map() }
     queryConnections.set(spawnFn, this.queries)
-    if (fallbackFile && existsSync(fallbackFile)) {
-      try {
-        const saved: unknown = JSON.parse(readFileSync(fallbackFile, 'utf8'))
-        if (!Array.isArray(saved) || !saved.every(value => typeof value === 'string')) throw new Error('Invalid fallback accounts')
-        this.fallbacks = new Set(saved)
-      } catch (e) { log.warn('codex', `read fallback ${fallbackFile}: ${String(e)}`) }
-    }
-  }
-  private fallback(acc: Account, conversationId?: string): void {
-    if (this.fallbacks.has(`${acc.id}:${acc.home}`)) return
-    this.fallbacks.add(`${acc.id}:${acc.home}`)
-    if (this.fallbackFile) writeFileSync(this.fallbackFile, JSON.stringify([...this.fallbacks]), 'utf8')
-    const message = t('ai:sandboxFallback', { name: acc.name })
-    log.warn('codex', message)
-    this.notice(message, acc, conversationId)
   }
   private installed?: Promise<{ installed: boolean; version?: string }>
   // 외부 로그인 변경은 실행 중인 app-server에 반영되지 않아 check와 loginInfo는 매번 새 연결로 읽는다.
@@ -466,7 +443,7 @@ export class CodexAdapter implements Adapter {
     }
   }
   async listCommands(acc: Account, cwd: string): Promise<SlashCommand[]> {
-    return [...codexClientCommands.filter(c => this.commandAvailable(c.name)), ...codexCommands(await this.query(acc, 'skills/list', { cwds: [cwd], forceReload: true }))]
+    return [...codexClientCommands, ...codexCommands(await this.query(acc, 'skills/list', { cwds: [cwd], forceReload: true }))]
   }
   /** 계정마다 model/list 결과(실패는 기억하지 않는다) */
   private catalogs = new Map<string, Promise<any[]>>()
@@ -512,7 +489,7 @@ export class CodexAdapter implements Adapter {
     return unionEfforts(await this.listModelInfo(acc))
   }
   async followupModes(acc: Account) {
-    const features = await detectCodexFeatures(this.spawnFn, acc, this.fallbackFile ? path.join(path.dirname(this.fallbackFile), 'codex-features.json') : undefined)
+    const features = await detectCodexFeatures(this.spawnFn, acc, this.featureFile)
     return followUpModes.filter(mode => features.enabled[(mode === 'queue' ? 'thread/queue' : `turn/${mode}`) as FeatureName])
   }
   async readUsage(acc: Account): Promise<Usage> {
@@ -540,11 +517,10 @@ export class CodexAdapter implements Adapter {
   async open(opts: OpenOptions): Promise<Session> {
     // 워커는 공식 `codex exec`로 돌린다(source 'exec' → 세션 목록에서 빠짐, 허용 창 없음). 리드만 app-server를 쓴다
     if (opts.role === 'worker') return openCodexExecWorker(this.spawnFn, opts)
-    const featureFile = this.fallbackFile ? path.join(path.dirname(this.fallbackFile), 'codex-features.json') : undefined
-    const features = await (this.featureLoader ? this.featureLoader(opts.acc) : this.spawnFn === spawnCli ? detectCodexFeatures(this.spawnFn, opts.acc, featureFile) : Promise.resolve(noCodexFeatures())).catch(e => { log.warn('codex', `feature probe error: ${String(e)}`); return noCodexFeatures() })
+    const features = await (this.featureLoader ? this.featureLoader(opts.acc) : this.spawnFn === spawnCli ? detectCodexFeatures(this.spawnFn, opts.acc, this.featureFile) : Promise.resolve(noCodexFeatures())).catch(e => { log.warn('codex', `feature probe error: ${String(e)}`); return noCodexFeatures() })
     const off = (name: FeatureName, reason: string) => {
       features.enabled[name] = false
-      persistCodexFeatures(features, featureFile)
+      persistCodexFeatures(features, this.featureFile)
       log.warn('codex', `codex feature ${name} off: ${reason}`)
       if (!['thread/queue', 'turn/steer', 'turn/interrupt'].includes(name) && (this.spawnFn === spawnCli || this.featureLoader) && !this.featureNotices.has(`${features.version}:${name}`)) { this.featureNotices.add(`${features.version}:${name}`); this.notice(t('ai:featureOff', { name: name }), opts.acc, opts.conversationId) }
     }
@@ -552,13 +528,11 @@ export class CodexAdapter implements Adapter {
     const daemon = this.spawnFn === spawnCli ? await sharedCodexDaemon(opts.acc) : undefined
     const proxy = daemon?.ready === true
     let remoteChanged = () => undefined as void
-    const remote = new CodexRemoteControl((method, params) => rpc.call(method, params), () => remoteChanged(), () => { features.shapes.remoteControl = false; persistCodexFeatures(features, featureFile) })
+    const remote = new CodexRemoteControl((method, params) => rpc.call(method, params), () => remoteChanged())
     const diagnostic = (line: string) => remote.observeDiagnostic(line)
     let rpc = new Rpc(this.spawnFn, opts.acc, opts.cwd, opts.mcpServers, proxy, proxy, diagnostic)
     const adapter = this
     const loginKey = this.accountKey(opts.acc), openedLogin = this.queries.logins.get(loginKey)
-    let sandboxed = !this.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`)
-    let sandboxFailed = false
     let itemId: string | undefined
     const approvalItems = new Map<string, Record<string, unknown>>()
     const seenSubagents = new Set<string>()
@@ -610,14 +584,12 @@ export class CodexAdapter implements Adapter {
         .catch(e => {
           if (predicting?.turnId === sourceTurnId) predicting = undefined
           log.warn('codex', `thread/prediction/request error turn=${sourceTurnId} duration=${Date.now() - started}ms: ${String(e)}`)
-          // Only a missing method turns the feature off; other failures just skip this prediction.
-          if (codexMethodMissing(e)) off('thread/prediction/request', String(e))
         })
     }
     let unsolicited: ((stream: AsyncIterable<import('./types').AiEvent>) => void) | undefined
     let followupChanged: () => void = () => undefined
     const officialQueue = new CodexQueue({ call: (method, params) => rpc.call(method, params), threadId: () => session.sessionId,
-      enabled: () => !!features.enabled['thread/queue'], disable: e => off('thread/queue', String(e)), idle: () => !dead && !queue && !turnId })
+      enabled: () => !!features.enabled['thread/queue'], idle: () => !dead && !queue && !turnId })
     officialQueue.onChange(() => followupChanged())
     let dead = false
     let cancelRequested = false
@@ -652,7 +624,6 @@ export class CodexAdapter implements Adapter {
     const steer = async (current: EventQueue | undefined, target: string, clientUserMessageId: string, input: unknown[]) => {
       try { await logOp('codex', 'turn/steer', () => rpc.call('turn/steer', { threadId: session.sessionId, expectedTurnId: target, clientUserMessageId, input })) }
       catch (e) {
-        if (codexMethodMissing(e)) { off('turn/steer', String(e)); followupChanged() }
         // codex-cli 0.172.0 turn_steer_inner returns this invalid request for input it did not submit.
         // An expected-turn mismatch reports another active turn, so it cannot authorize a new turn.
         if (e instanceof Error && (e as Error & { code?: number }).code === -32600 && e.message === 'no active turn to steer'
@@ -707,8 +678,8 @@ export class CodexAdapter implements Adapter {
         const current = queue
         await turnStarted
         const target = followupTurn(current)
-        try { await interrupt(target); return true }
-        catch (e) { if (!codexMethodMissing(e)) throw e; off('turn/interrupt', String(e)); followupChanged(); return false }
+        await interrupt(target)
+        return true
       },
       async enqueue(prompt, options) {
         const current = queue
@@ -737,7 +708,7 @@ export class CodexAdapter implements Adapter {
         if (queue) throw new Error(t('ai:replying'))
         if (dead) { yield aiError('Codex process exited'); return }
         predicting = undefined
-        const current = new EventQueue(); queue = current; completedTurn = undefined; turnId = undefined; text = ''; cancelRequested = false; itemId = undefined; sandboxFailed = false; reasoned = false
+        const current = new EventQueue(); queue = current; completedTurn = undefined; turnId = undefined; text = ''; cancelRequested = false; itemId = undefined; reasoned = false
         let resolveStart!: () => void, rejectStart!: (error: unknown) => void
         lastTurnStart = new Promise<void>((resolve, reject) => { resolveStart = resolve; rejectStart = reject })
         void lastTurnStart.catch(() => undefined)
@@ -747,7 +718,7 @@ export class CodexAdapter implements Adapter {
           const startedAt = Date.now()
           log.info('codex', `/${slash.name} ${slash.method} start`)
           try {
-            if (!adapter.commandAvailable(slash.name) || slash.name !== 'mcp' && features.shapes.methods?.includes(slash.method) === false) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
+            if (slash.name !== 'mcp' && features.shapes.methods?.includes(slash.method) === false) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
             else if (slash.args && slash.name !== 'review') { resolveStart(); current.push(aiError(t('ai:commandArgs', { name: slash.name }))); current.end() }
             else if (slash.name === 'mcp') { resolveStart(); current.push({ t: 'notice', kind: 'mcp/open', label: 'MCP', text: '' }); current.push({ t: 'done', text: '' }); current.end() }
             else {
@@ -764,15 +735,8 @@ export class CodexAdapter implements Adapter {
             }
             log.info('codex', `/${slash.name} ${slash.method} done duration=${Date.now() - startedAt}ms`)
           } catch (e) {
-            if (codexMethodMissing(e)) {
-              adapter.unavailableCommands.add(slash.name)
-              log.warn('codex', `/${slash.name} hidden duration=${Date.now() - startedAt}ms: ${String(e)}`)
-              resolveStart()
-              current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' })
-            } else {
-              log.error('codex', `/${slash.name} ${slash.method} error duration=${Date.now() - startedAt}ms: ${String(e)}`)
-              rejectStart(e); current.push(aiError(String(e)))
-            }
+            log.error('codex', `/${slash.name} ${slash.method} error duration=${Date.now() - startedAt}ms: ${String(e)}`)
+            rejectStart(e); current.push(aiError(String(e)))
             current.end()
             if (queue === current) queue = undefined
           } finally { forking = false }
@@ -792,7 +756,6 @@ export class CodexAdapter implements Adapter {
             prompt = `[HANUL:note]${sendOpts.note}[/HANUL:note]\n\n${prompt}`
           }
         }
-        if (adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`) && opts.conversationId) adapter.notice(t('ai:sandboxFallback', { name: opts.acc.name }), opts.acc, opts.conversationId)
         if (sendOpts?.effort !== undefined) effort = sendOpts.effort
         timing = turnTiming.getStore()
         // turn/start.model overrides the model for this turn and the following ones. 'default' = the catalog default model.
@@ -802,7 +765,7 @@ export class CodexAdapter implements Adapter {
         if (model) log.info('codex', `turn model ${model}`)
         const clientUserMessageId = sendOpts?.userMessageId ?? randomUUID()
         log.info('codex', `turn/start ${clientUserMessageId}`)
-        const params: Record<string, any> = { threadId: session.sessionId, clientUserMessageId, input: codexInput(prompt, sendOpts?.images), ...(adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`) ? { sandboxPolicy: { type: 'dangerFullAccess' } } : {}), ...(model ? { model } : {}), ...approvalOverride(), ...(opts.role === 'lead' && settings ? { effort: effort === 'default' ? null : effort } : effort && effort !== 'default' ? { effort } : {}), summary: 'auto' }
+        const params: Record<string, any> = { threadId: session.sessionId, clientUserMessageId, input: codexInput(prompt, sendOpts?.images), ...(model ? { model } : {}), ...approvalOverride(), ...(opts.role === 'lead' && settings ? { effort: effort === 'default' ? null : effort } : effort && effort !== 'default' ? { effort } : {}), summary: 'auto' }
         if (opts.role === 'lead' && !sendOpts?.synthetic && features.enabled.additionalContext) params.additionalContext = additionalIdeContext(sendOpts?.ideContext)
         if (features.enabled.collaborationMode && (planning || sentCollaborationMode !== 'default')) {
           let selected = model ?? adapter.defaultModel(opts.acc)
@@ -812,19 +775,7 @@ export class CodexAdapter implements Adapter {
           if (selected) params.collaborationMode = { mode: planning ? 'plan' : 'default', settings: { model: selected, reasoning_effort: effort && effort !== 'default' ? effort : null, developer_instructions: null } }
           else { off('collaborationMode', 'no runtime model available'); planning = false; session.permissionModeFromEvent = false }
         }
-        const start = (turn: Record<string, any>) => rpc.call('turn/start', turn).catch(e => {
-          if (!turn.additionalContext || !/additional[_ ]?context[`"']?\s*(?:requires experimentalApi(?: capability)?|(?:is |was )?(?:unsupported|removed|not supported)|: ?(?:unknown field|invalid (?:value|type)))|(?:unknown|unsupported|invalid|unrecognized) (?:field|parameter)[^\n]*additional[_ ]?context/i.test(String(e))) throw e
-          off('additionalContext', 'turn/start rejected additionalContext')
-          delete params.additionalContext
-          const { additionalContext: _, ...plain } = turn
-          return rpc.call('turn/start', plain)
-        })
-        const started = start(params).catch(async e => {
-          if (!params.collaborationMode || !/collaboration[_ ]?mode[`\"\']?\s*(?:requires experimentalApi(?: capability)?|(?:is |was )?(?:unsupported|removed|not supported)|: ?(?:unknown field|invalid (?:value|type)))|(?:unknown|unsupported|invalid|unrecognized) (?:field|parameter)[^\n]*collaboration[_ ]?mode/i.test(String(e))) throw e
-          off('collaborationMode', String(e)); planning = false; session.permissionModeFromEvent = false
-          const { collaborationMode: _, ...plain } = params
-          return start(plain)
-        })
+        const started = rpc.call('turn/start', params)
         if (params.collaborationMode) sentCollaborationMode = params.collaborationMode.mode
         void started.then(resolveStart, rejectStart)
         turnStarted = started.then(async r => {
@@ -1028,7 +979,6 @@ export class CodexAdapter implements Adapter {
             if (p.item.status === 'completed') for (const f of fileChangeList(p.item.changes ?? approvalItem?.changes)) queue?.push({ t: 'file', ...f })
           }
           if (m.method === 'item/completed' && p.item?.type === 'commandExecution' && typeof p.item.id === 'string' && typeof p.item.aggregatedOutput === 'string') queue?.push({ t: 'toolOutput', id: p.item.id, text: p.item.aggregatedOutput.slice(-20000) })
-          if (sandboxed && p.item?.type === 'commandExecution' && p.item.status === 'failed' && windowsSandboxFailure(p.item.aggregatedOutput ?? '')) sandboxFailed = true
           subagentEvents(codexSubagentEvents(p.item, subagents, seenSubagents))
           if (activity && activity.type !== 'subAgentActivity' && activity.type !== 'contextCompaction' && activity.type !== 'functionCallOutput') queue?.push({ t: 'tool',
             ...(typeof p.item?.id === 'string' ? { id: p.item.id } : {}), name: (opts.role === 'worker' ? p.item?.command : undefined) ?? p.item?.tool ?? p.item?.type ?? t('ai:task'), server: p.item?.server,
@@ -1056,12 +1006,6 @@ export class CodexAdapter implements Adapter {
         case 'turn/completed':
           clearQuestions(undefined, p.turn?.id)
           if (acknowledgedInterrupts.delete(p.turn?.id)) break
-          if (!cancelRequested && sandboxed && (sandboxFailed || windowsSandboxFailure(p.turn?.error?.message ?? '')) && !adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`)) {
-            adapter.fallback(opts.acc, opts.conversationId)
-            sandboxFailed = false; sandboxed = false
-            void rpc.call('turn/start', { threadId: session.sessionId, sandboxPolicy: { type: 'dangerFullAccess' }, ...(effort && effort !== 'default' ? { effort } : {}), input: [{ type: 'text', text: '[HANUL:internal]\nWindows sandbox startup failed. Standard execution is now active. Retry only commands blocked by the sandbox error and finish the original request. Do not repeat successful actions.' }] }).catch(e => { queue?.push(aiError(String(e))); queue?.end(); queue = undefined })
-            break
-          }
           if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexErrorCode(p.turn.error.codexErrorInfo), codexBlock(p.turn.error.codexErrorInfo)))
           else {
             const elapsedMs = codexTurnElapsed(p.turn)
@@ -1104,7 +1048,7 @@ export class CodexAdapter implements Adapter {
       try { await rpc.init(experimental) }
       catch (e) {
         if (!experimental) throw e
-        remote.available = false; features.shapes.remoteControl = false; persistCodexFeatures(features, featureFile)
+        remote.available = false; features.shapes.remoteControl = false; persistCodexFeatures(features, this.featureFile)
         for (const name of experimentalFeatures) off(name, `initialize rejected experimentalApi: ${String(e)}`)
         const receive = rpc.receive, failed = rpc.failed
         rpc.failed = () => undefined
@@ -1124,7 +1068,7 @@ export class CodexAdapter implements Adapter {
       const r = await rpc.call(opts.resumeId ? 'thread/resume' : 'thread/start', {
         // 이어 열 때 기록은 받지 않는다(화면은 thread/turns/list로 따로 읽는다)
         ...(opts.resumeId ? { threadId: opts.resumeId, excludeTurns: true } : {}), cwd: opts.cwd,
-        ...(this.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`) ? { sandbox: 'danger-full-access' } : {}), developerInstructions: opts.instructions,
+        developerInstructions: opts.instructions,
         ...(rpc.proxy && opts.mcpServers?.length ? { config: { mcp_servers: Object.fromEntries(opts.mcpServers.map(({ name, ...server }) => [name, server])) } } : {}),
         ...(opts.model && opts.model !== 'default' ? { model: opts.model } : {})
       })
@@ -1137,7 +1081,6 @@ export class CodexAdapter implements Adapter {
       }
       if (remote.available) await remote.read().catch(error => log.warn('codex', `remote status error: ${String(error)}`))
       initialApprovalPolicy = r.approvalPolicy
-      sandboxed = r.sandbox ? r.sandbox.type !== 'dangerFullAccess' : sandboxed
       session.sessionId = r.thread.id
       session.ready = Promise.resolve()
       return session

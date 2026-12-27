@@ -116,7 +116,7 @@ test('설치된 Codex의 공식 목록에 없는 명령은 요청하지 않고 �
   } finally { await session.close() }
 })
 
-test('method-not-found는 조용히 숨기고 캐시된 목록에서도 제거하며 재호출하지 않는다', async () => {
+test('요청 오류를 표시하고 캐시된 명령을 유지한다', async () => {
   const h = harness((m, c) => {
     if (m.method !== 'review/start') return false
     c.message({ id: m.id, error: { code: -32601, message: 'Method not found' } }); return true
@@ -126,10 +126,10 @@ test('method-not-found는 조용히 숨기고 캐시된 목록에서도 제거�
     const list = await h.adapter.listCommands(acc, process.env.TEMP!)
     const commands = new Commands({ prepare: () => ({ get: () => acc }) } as any, { codex: h.adapter, claude: {} } as any)
     commands.cache.put(acc.id, process.env.TEMP!, list)
-    assert.equal((await collect(session.send('/review'))).some(e => e.t === 'error'), false)
-    assert.equal((await commands.list('codex', process.env.TEMP!)).some(c => c.name === 'review'), false)
+    assert.match((await collect(session.send('/review'))).find(e => e.t === 'error')?.message ?? '', /Method not found/)
+    assert.equal((await commands.list('codex', process.env.TEMP!)).some(c => c.name === 'review'), true)
     await collect(session.send('/review'))
-    assert.equal(h.children[0].sent.filter(m => m.method === 'review/start').length, 1)
+    assert.equal(h.children[0].sent.filter(m => m.method === 'review/start').length, 2)
   } finally { await session.close() }
 })
 
@@ -140,7 +140,7 @@ test('일반 실패는 오류를 표시하고 명령을 숨기지 않는다', as
     const stream = session.send('/fork')[Symbol.asyncIterator]()
     assert.equal((await stream.next()).value.t, 'error')
     await stream.return?.()
-    assert.equal(h.adapter.commandAvailable('fork'), true)
+    assert.ok((await h.adapter.listCommands(acc, process.env.TEMP!)).some(c => c.name === 'fork'))
     assert.equal((await collect(session.send('/mcp'))).at(-1).t, 'done')
   }
   finally { await session.close() }

@@ -64,18 +64,19 @@ test('actions send exact official parameters and refresh skills and catalog afte
     assert.equal(f.calls.find(c => c.method === 'plugin/list')?.params.forceRefetch, request.method !== 'plugin/read')
   } } finally { await f.service.close() }
 })
-test('missing methods hide only that feature; other errors stay visible and failed actions reject', async () => {
+test('runtime errors stay visible and schema methods remain available', async () => {
   const f = fixture(method => { if (method === 'hooks/list' || method === 'plugin/install') throw Object.assign(new Error('Method not found'), { code: -32601 }); if (method === 'skills/list' || method === 'marketplace/add') throw new Error('Runtime access error') })
   try {
     const screen = await f.service.list(account, cwd)
-    assert.equal(screen.methods.includes('hooks/list'), false); assert.equal(screen.methods.includes('skills/list'), true)
+    assert.equal(screen.methods.includes('hooks/list'), true); assert.equal(screen.methods.includes('skills/list'), true)
+    assert.match(screen.errors.join(), /Method not found/)
     assert.match(screen.errors.join(), /Runtime access error/)
-    const result = await f.service.action(account, cwd, { method: 'plugin/install', plugin })
-    assert.equal(result.screen.methods.includes('plugin/install'), false)
-    assert.match(result.screen.mutationError ?? '', /plugin\/install.*변경을 적용하지 못했습니다/)
+    await assert.rejects(f.service.action(account, cwd, { method: 'plugin/install', plugin }), /Method not found/)
     await assert.rejects(f.service.action(account, cwd, { method: 'marketplace/add', source: 'x' }), /Runtime access error/)
     const before = f.calls.filter(c => c.method === 'hooks/list').length
-    await f.service.list(account, cwd); assert.equal(f.calls.filter(c => c.method === 'hooks/list').length, before)
+    const next = await f.service.list(account, cwd)
+    assert.ok(next.methods.includes('plugin/install'))
+    assert.equal(f.calls.filter(c => c.method === 'hooks/list').length, before + 1)
   } finally { await f.service.close() }
 })
 test('a mutation absent from the schema is reported without being sent', async () => {

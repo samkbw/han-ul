@@ -173,7 +173,6 @@
   "days": "{{value}}일",
   "hours": "{{value}}시간",
   "minutes": "{{value}}분",
-  "sandboxFallback": "{{name}}: Windows 보안 정책 때문에 격리 실행을 시작하지 못했습니다. 이 계정은 일반 실행으로 전환합니다. 명령 허용 여부는 Codex의 원래 설정을 따릅니다.",
   "loginActive": "이미 로그인 중입니다. 브라우저에서 마치거나 취소해 주세요.",
   "loginFailed": "로그인을 마치지 못했습니다.",
   "loginInterrupted": "로그인이 중단되었습니다. ({{message}})",

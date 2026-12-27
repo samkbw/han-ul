@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { Account } from './adapters/types'
 import type { CodexAdapter } from './adapters/codex'
-import { codexMethodMissing } from './adapters/codexFeatures'
 import { command, spawnCli } from './adapters/process'
 import { log, logOp } from './log'
 import type { CodexPlugin, CodexPluginAction, CodexPluginsScreen } from '../shared/codexPlugins'
@@ -51,12 +50,7 @@ export class CodexPlugins {
   }
   private async call(entry: Entry, method: string, params: unknown) {
     if (!entry.methods.has(method)) return undefined
-    try { return await logOp('codex-plugins', method, () => entry.connection.call(method, params)) }
-    catch (e) {
-      if (!codexMethodMissing(e)) throw e
-      entry.methods.delete(method); log.warn('codex-plugins', `${method} hidden: ${String(e)}`)
-      return undefined
-    }
+    return logOp('codex-plugins', method, () => entry.connection.call(method, params))
   }
   async list(acc: Account, cwd: string, forceReload = false): Promise<CodexPluginsScreen> {
     const entry = await this.entry(acc, cwd)

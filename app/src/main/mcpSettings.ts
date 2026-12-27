@@ -6,7 +6,6 @@ import path from 'node:path'
 import type { Account, Session } from './adapters/types'
 import type { ClaudeAdapter } from './adapters/claude'
 import type { CodexAdapter } from './adapters/codex'
-import { codexMethodMissing } from './adapters/codexFeatures'
 import { command, spawnCli, type SpawnCli } from './adapters/process'
 import { log } from './log'
 import { webUrl } from './browser/url'
@@ -48,7 +47,7 @@ interface Entry {
 const oauthCompleted = 'mcpServer/oauthLogin/completed'
 const requests = { toggle: 'config/value/write', save: 'config/batchWrite', status: 'mcpServerStatus/list', reconnect: 'config/mcpServer/reload', login: 'mcpServer/oauth/login' }
 /** Codex는 공식 스키마와 JSON-RPC 코드로, 코드가 없는 Claude 제어 요청은 답 문구로 본다 */
-const missing = (provider: Account['provider'], e: unknown) => provider === 'codex' ? codexMethodMissing(e) : /unknown (?:method|request|command|subtype)|unsupported|unrecognized|invalid.*subtype|method not found|-32601/i.test(String(e))
+const missing = (provider: Account['provider'], e: unknown) => provider === 'claude' && /unknown (?:method|request|command|subtype)|unsupported|unrecognized|invalid.*subtype|method not found|-32601/i.test(String(e))
 
 export class McpSettings {
   private entries = new Map<string, Promise<Entry>>()
@@ -155,10 +154,7 @@ export class McpSettings {
     }
     try {
       await this.timed('codex MCP OAuth', async () => {
-        const response = await entry.connection.call(requests.login, { name }).catch(error => {
-          if (codexMethodMissing(error)) throw error
-          throw new Error(t('main:mcpAuthStart'))
-        })
+        const response = await entry.connection.call(requests.login, { name })
         loginId = typeof response?.loginId === 'string' ? response.loginId : undefined
         started = true
         early.forEach(complete)

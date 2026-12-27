@@ -15,7 +15,6 @@ import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, ChatS
 import type { ConversationTitleEvent } from '../../shared/ipc-types'
 import { ClaudeAdapter, ClaudeFollowupTurnEnded, claudeTaskActivity, onClaudeBackgroundChanged, onClaudeInputSettled } from '../adapters/claude'
 import { CodexAdapter, CodexFollowupTurnEnded } from '../adapters/codex'
-import { codexMethodMissing } from '../adapters/codexFeatures'
 import { aiError, endChildren } from '../adapters/process'
 import type { Account, Adapter, AiEvent, ContextUsage, Provider, Session, SubagentState } from '../adapters/types'
 import { events } from '../events'
@@ -2572,7 +2571,7 @@ export class Conversations {
       else {
         try { await service.archive(ref.account, ref.sessionId, ref.cwd); archived = true }
         catch (e) {
-          if ((e as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || codexMethodMissing(e)) unsupported = true
+          if ((e as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD') unsupported = true
           else throw new Error(t('ai:archiveFailed', { error: errMsg(e) }))
         }
       }

@@ -16,7 +16,6 @@ export interface CodexFeatures {
   shapes: Record<string, any>
 }
 /** 공식 JSON-RPC 코드(없는 메서드). 설치된 Codex에 있는지는 공식 스키마로 먼저 정한다 */
-export const codexMethodMissing = (e: unknown): boolean => (e as { code?: number } | undefined)?.code === -32601
 export const noCodexFeatures = (): CodexFeatures => ({ version: '', enabled: { 'item/tool/requestUserInput': false, collaborationMode: false, additionalContext: false, 'thread/prediction/request': false, 'thread/queue': false, 'turn/steer': false, 'turn/interrupt': false }, shapes: {} })
 
 export function inspectCodexSchema(server: any, turn: any, request: any, response: any, completed?: any, prediction?: { client?: any; notification?: any }): CodexFeatures {

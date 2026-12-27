@@ -66,19 +66,18 @@ test('experimental initialize rejection reconnects without capabilities and comp
   await session.close()
 })
 
-test('collaboration rejection retries identical turn once and persists only that feature off', async () => {
-  const features = enabled(), notices: string[] = [], cache = path.join(logDir, 'fallback.json')
+test('collaboration rejection preserves the plan and reports the error once', async () => {
+  const features = enabled(), notices: string[] = [], cache = path.join(logDir, 'codex-features.json')
   const child = new Child((m, c) => m.params?.collaborationMode ? c.emitMessage({ id: m.id, error: { message: 'collaborationMode removed' } }) : defaultReply(m, c))
   const adapter = new CodexAdapter(() => child.asChild(), cache, m => notices.push(m), undefined, async () => features)
   const session = await adapter.open(options('codex')); await session.setPermissionMode!('plan')
-  assert.equal((await collect(session.send('original'))).at(-1).t, 'done')
+  assert.match((await collect(session.send('original'))).at(-1).message, /collaborationMode removed/)
   const starts = child.sent.filter(m => m.method === 'turn/start')
-  const { collaborationMode, ...plain } = starts[0].params
-  assert.deepEqual(starts[1].params, plain); assert.equal(starts.length, 2)
+  const { collaborationMode } = starts[0].params
+  assert.equal(starts.length, 1)
   assert.equal(collaborationMode.mode, 'plan'); assert.equal(collaborationMode.settings.model, 'runtime-model')
-  assert.equal(features.enabled.collaborationMode, false); assert.equal(features.enabled['item/tool/requestUserInput'], true)
-  assert.equal(JSON.parse(readFileSync(path.join(logDir, 'codex-features.json'), 'utf8')).enabled.collaborationMode, false)
-  assert.equal(notices.length, 1)
+  assert.equal(features.enabled.collaborationMode, true)
+  assert.equal(notices.length, 0)
   await session.close()
 })
 
@@ -113,21 +112,19 @@ test('IDE context uses the negotiated untrusted turn field and clears it when tu
   } finally { await session.close() }
 })
 
-test('runtime rejection disables IDE context and retries without changing the user input', async () => {
+test('IDE context rejection reports the error and keeps context available', async () => {
   const features = ideContextFeatures()
   const child = new Child((m, c) => m.method === 'turn/start' && Object.hasOwn(m.params, 'additionalContext')
     ? c.emitMessage({ id: m.id, error: { message: 'unknown field `additionalContext`' } }) : defaultReply(m, c))
   const session = await new CodexAdapter(() => child.asChild(), undefined, undefined, undefined, async () => features).open(options('codex'))
   try {
-    assert.equal((await collect(session.send('with context', { ideContext: { openTabs: [{ label: 'context', path: 'context.ts' }] } }))).at(-1).t, 'done')
-    assert.equal(session.ideContextAvailable, false)
-    assert.equal((await collect(session.send('next'))).at(-1).t, 'done')
+    const events = await collect(session.send('with context', { ideContext: { openTabs: [{ label: 'context', path: 'context.ts' }] } }))
+    assert.match(events.at(-1).message, /unknown field `additionalContext`/)
+    assert.equal(session.ideContextAvailable, true)
     const starts = child.sent.filter(m => m.method === 'turn/start')
-    const { additionalContext, ...plain } = starts[0].params
+    const { additionalContext } = starts[0].params
     assert.equal(additionalContext.ide_context.kind, 'untrusted')
-    assert.equal(starts.length, 3)
-    assert.deepEqual(starts[1].params, plain)
-    assert.equal(Object.hasOwn(starts[2].params, 'additionalContext'), false)
+    assert.equal(starts.length, 1)
   } finally { await session.close() }
 })
 
@@ -233,7 +230,7 @@ for (const [tool, input, answer, expected] of [
 test('fault cases write required feature off logs', () => {
   const now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   const logs = readFileSync(path.join(logDir, `app-${day}.log`), 'utf8')
-  for (const text of ['codex feature collaborationMode off:', 'codex feature item/tool/requestUserInput off:', 'initialize rejected experimentalApi', 'collaborationMode removed', 'codex feature thread/inject_items off:']) assert.ok(logs.includes(text), text)
+  for (const text of ['codex feature collaborationMode off:', 'codex feature item/tool/requestUserInput off:', 'initialize rejected experimentalApi', 'codex feature thread/inject_items off:']) assert.ok(logs.includes(text), text)
 })
 
 for (const resolution of ['resolved', 'completed', 'interrupted', 'cancel', 'close', 'exit'] as const) test(`Codex question cleanup on ${resolution} settles permission and ignores late answers`, async () => {
@@ -278,14 +275,14 @@ for (const message of ['Codex turn/start timed out', 'Authentication required', 
   await session.close()
 })
 
-for (const message of ['turn/start.collaborationMode requires experimentalApi capability', 'Invalid params: unknown field `collaborationMode`']) test(`Codex retries an explicit collaboration field rejection: ${message}`, async () => {
+for (const message of ['turn/start.collaborationMode requires experimentalApi capability', 'Invalid params: unknown field `collaborationMode`']) test(`Codex reports an explicit collaboration field rejection: ${message}`, async () => {
   const features = enabled()
   const child = new Child((m, c) => m.params?.collaborationMode ? c.emitMessage({ id: m.id, error: { message } }) : defaultReply(m, c))
   const session = await new CodexAdapter(() => child.asChild(), undefined, undefined, undefined, async () => features).open(options('codex'))
   await session.setPermissionMode!('plan')
-  await collect(session.send('once'))
-  assert.equal(child.sent.filter(m => m.method === 'turn/start').length, 2)
-  assert.equal(features.enabled.collaborationMode, false)
+  assert.ok((await collect(session.send('once'))).at(-1).message.includes(message))
+  assert.equal(child.sent.filter(m => m.method === 'turn/start').length, 1)
+  assert.equal(features.enabled.collaborationMode, true)
   await session.close()
 })
 
@@ -363,17 +360,18 @@ test('codex composer prediction: null text or feature off shows nothing', async 
   await offSession.close()
 })
 
-test('codex composer prediction: missing method turns the feature off without breaking the conversation', async () => {
+test('codex composer prediction: request failure keeps the feature enabled', async () => {
   const features = enabled(), notices: string[] = []
   const child = new Child(predictionReply('x', (m, c) => m.method === 'thread/prediction/request' ? (c.emitMessage({ id: m.id, error: { code: -32601, message: 'Method not found' } }), true) : false))
   const session = await new CodexAdapter(() => child.asChild(), path.join(logDir, 'predict-off.json'), m => notices.push(m), undefined, async () => features).open(options('codex'))
   const got = [] as string[]
   session.onPromptSuggestion!(t => got.push(t))
   assert.equal((await collect(session.send('say hi'))).at(-1).t, 'done'); await settle()
-  assert.equal(features.enabled['thread/prediction/request'], false)
+  assert.equal(features.enabled['thread/prediction/request'], true)
   assert.equal(features.enabled['item/tool/requestUserInput'], true)
   assert.equal(got.length, 0)
   assert.equal((await collect(session.send('again'))).at(-1).t, 'done'); await settle()
-  assert.equal(child.sent.filter(m => m.method === 'thread/prediction/request').length, 1)
+  assert.equal(child.sent.filter(m => m.method === 'thread/prediction/request').length, 2)
+  assert.equal(notices.length, 0)
   await session.close()
 })

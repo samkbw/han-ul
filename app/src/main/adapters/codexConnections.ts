@@ -3,7 +3,7 @@ import type { CodexRemoteSettings } from '../../shared/remoteControl'
 import { log } from '../log'
 import { Rpc } from './codex'
 import { sharedCodexDaemon } from './codexDaemon'
-import { detectCodexFeatures, persistCodexFeatures } from './codexFeatures'
+import { detectCodexFeatures } from './codexFeatures'
 import { CodexRemoteControl } from './codexRemoteControl'
 import { spawnCli } from './process'
 import type { Account } from './types'
@@ -48,7 +48,6 @@ export class CodexConnections {
     const remote = new CodexRemoteControl(
       (method, params) => rpc.call(method, params),
       () => { if (this.connection === connection) this.changed({ ...remote.state, available: remote.available }) },
-      () => { features.shapes.remoteControl = false; persistCodexFeatures(features, this.featureFile) },
     )
     const rpc = new Rpc(this.services.spawn, account, undefined, [], true, false, line => remote.observeDiagnostic(line))
     const connection = { accountId: account.id, rpc, remote }

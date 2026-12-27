@@ -111,13 +111,13 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider} uses offi
     }
   } finally { await h.service.close(); assert.ok(h.children.every(c => c.exitCode === 0)) }
 })
-test('unavailable official actions are omitted and failed actions disappear without a new error', async () => {
+test('schema omissions hide actions and Codex status errors propagate', async () => {
   const h = harness('codex', ['mcpServerStatus/list'])
   try {
     const screen = await h.service.status(h.acc, h.cwd)
     for (const action of ['reconnect', 'login']) assert.equal(screen.actions.includes(action as any), false)
     h.fail('mcpServerStatus/list')
-    assert.deepEqual((await h.service.status(h.acc, h.cwd)).actions, [])
+    await assert.rejects(h.service.status(h.acc, h.cwd), /unknown method/)
   } finally { await h.service.close() }
   const c = harness('claude')
   try {
@@ -151,7 +151,7 @@ test('closing an account releases its MCP process and the next read opens a fres
   } finally { await h.service.close() }
 })
 
-for (const provider of ['claude', 'codex'] as const) test(`${provider} panel toggle uses official control and disappears when unavailable`, async () => {
+for (const provider of ['claude', 'codex'] as const) test(`${provider} panel toggle uses official control and handles errors`, async () => {
   const h = harness(provider)
   try {
     await h.service.status(h.acc, h.cwd)
@@ -162,7 +162,11 @@ for (const provider of ['claude', 'codex'] as const) test(`${provider} panel tog
       assert.equal(h.sent.filter(m => m.method === 'config/mcpServer/reload').length, 1)
     }
     h.fail(provider === 'claude' ? 'mcp_toggle' : 'config/value/write')
-    assert.equal((await h.service.action(h.acc, h.cwd, 'toggle', 'echo', true)).actions.includes('toggle'), false)
+    if (provider === 'claude') assert.equal((await h.service.action(h.acc, h.cwd, 'toggle', 'echo', true)).actions.includes('toggle'), false)
+    else {
+      await assert.rejects(h.service.action(h.acc, h.cwd, 'toggle', 'echo', true), /unknown method/)
+      assert.ok((await h.service.status(h.acc, h.cwd)).actions.includes('toggle'))
+    }
     assert.equal(h.sent.some(m => m.type === 'user' || m.method === 'turn/start'), false)
   } finally { await h.service.close() }
 })
@@ -177,7 +181,8 @@ test('Codex saves changed fields and uninstalls through official batchWrite foll
     assert.deepEqual(h.sent.filter(m => m.method === 'config/batchWrite').at(-1).params, { edits: [{ keyPath: 'mcp_servers."echo"', value: null, mergeStrategy: 'replace' }], filePath: null, expectedVersion: null })
     assert.equal(h.sent.filter(m => m.method === 'config/mcpServer/reload').length, 2)
     h.fail('config/batchWrite')
-    assert.equal((await h.service.action(h.acc, h.cwd, 'uninstall', 'echo')).actions.includes('uninstall'), false)
+    await assert.rejects(h.service.action(h.acc, h.cwd, 'uninstall', 'echo'), /unknown method/)
+    assert.ok((await h.service.status(h.acc, h.cwd)).actions.includes('uninstall'))
   } finally { await h.service.close() }
 })
 

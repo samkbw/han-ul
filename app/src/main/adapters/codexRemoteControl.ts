@@ -1,6 +1,5 @@
 import { t } from '../../shared/i18n'
 import type { RemoteControlState } from '../../shared/remoteControl'
-import { codexMethodMissing } from './codexFeatures'
 import { log, logOp } from '../log'
 
 
@@ -10,7 +9,7 @@ export class CodexRemoteControl {
   private conflict = false
   private timer?: ReturnType<typeof setTimeout>
   private closed = false
-  constructor(private call: (method: string, params: unknown) => Promise<any>, private changed: () => void, private unsupported: () => void = () => {}) {}
+  constructor(private call: (method: string, params: unknown) => Promise<any>, private changed: () => void) {}
   update(value: any) {
     const status = value.status === 'disabled' ? 'disconnected' : value.status === 'errored' ? 'error' : value.status
     const conflict = this.conflict
@@ -37,7 +36,6 @@ export class CodexRemoteControl {
     try { return await logOp('codex', method, () => this.call(method, params)) }
     catch (error: any) {
       if (/Remote app server already online/i.test(String(error))) throw new Error(t('ai:remoteRetry'), { cause: error })
-      if (codexMethodMissing(error) || error?.code === -32602) { this.available = false; this.unsupported(); this.close(); this.changed(); return }
       throw error
     }
   }
@@ -45,7 +43,7 @@ export class CodexRemoteControl {
   async toggle() {
     if (!this.available) return
     await this.request(this.state.status === 'disconnected' ? 'remoteControl/enable' : 'remoteControl/disable')
-    if (this.available) await this.read()
+    await this.read()
   }
   async pair() {
     if (!this.available) return

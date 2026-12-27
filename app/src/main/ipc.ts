@@ -241,7 +241,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     try { webUrl(url) } catch (e) { log.warn('app', `open blocked: ${String(url).slice(0, 80)}`); throw e }
     await shell.openExternal(url)
   }
-  const adapters = { claude: new ClaudeAdapter(undefined, app.getPath('userData')), codex: new CodexAdapter(undefined, path.join(app.getPath('userData'), 'sandbox-fallback.json'), (message, account, conversationId) => {
+  const adapters = { claude: new ClaudeAdapter(undefined, app.getPath('userData')), codex: new CodexAdapter(undefined, path.join(app.getPath('userData'), 'codex-features.json'), (message, account, conversationId) => {
     log.info('codex', message)
     showSandboxNotice(db, account.id, conversationId, () => conversations.infoMessage(conversationId!, account.id, message))
   }, openWeb) }

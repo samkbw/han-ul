@@ -182,7 +182,6 @@ declare module 'i18next' {
         "days": "{{value}} days",
         "hours": "{{value}} hours",
         "minutes": "{{value}} minutes",
-        "sandboxFallback": "{{name}}: Windows security policy blocked sandbox startup. Switching this account to standard execution. Codex settings still govern command approval.",
         "loginActive": "Finish signing in in your browser or cancel.",
         "loginFailed": "Could not sign in.",
         "loginInterrupted": "Sign-in interrupted ({{message}}).",

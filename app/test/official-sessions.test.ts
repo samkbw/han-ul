@@ -303,7 +303,7 @@ test('picker fresh list waits beyond restore cap, and unavailable features diffe
   const codex = new CodexAdapter()
   codex.listSessions = async () => { throw Object.assign(new Error('Method not found'), { code: -32601 }) }
   const missingCodex = new OfficialSessions(codex)
-  await assert.rejects(missingCodex.listSessions({ ...account, provider: 'codex' }, 'cwd', { fresh: true }), /공식 세션 목록을 지원하지 않습니다/)
+  await assert.rejects(missingCodex.listSessions({ ...account, provider: 'codex' }, 'cwd', { fresh: true }), /Method not found/)
 })
 
 test('conversation refresh renders before settings, coalesces requests, and does not retry stale snapshots', async () => {

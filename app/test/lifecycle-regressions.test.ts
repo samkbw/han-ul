@@ -9,7 +9,6 @@ import { request } from 'node:http'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { Accounts } from '../src/main/accounts'
-import { CodexAdapter } from '../src/main/adapters/codex'
 import type { SpawnCli } from '../src/main/adapters/process'
 import { Bridge } from '../src/main/bridge'
 import { Orchestra, type TaskMessage } from '../src/main/orchestra'
@@ -148,17 +147,15 @@ test('bridge decodes Korean after collecting split UTF-8 chunks', async () => {
   } finally { await bridge.close() }
 })
 
-test('corrupt fallback and window settings fall back and log without crashing', async t => {
+test('corrupt window settings fall back and log without crashing', async t => {
   const f = fixture(), warnings: string[] = []
   try {
     t.mock.method(log, 'warn', (_module: string, message: string) => { warnings.push(message) })
-    const file = path.join(f.dir, 'fallback.json'); fs.writeFileSync(file, '{broken')
-    assert.doesNotThrow(() => new CodexAdapter(undefined, file))
     saveSetting(f.db, 'window.bounds.basic', '{broken')
     const roles = new WindowRoles(f.db, () => [{ x: 0, y: 0, width: 1920, height: 1080 }])
     const win = { getBounds: () => ({ x: 0, y: 0, width: 400, height: 680 }), setBounds() {}, setMinimumSize() {}, setAlwaysOnTop() {}, unmaximize() {}, isMaximized: () => false, isMinimized: () => false, on() {} }
     assert.doesNotThrow(() => roles.attach(win, 'mini'))
-    assert.equal(warnings.length, 2)
+    assert.equal(warnings.length, 1)
   } finally { await f.cleanup() }
 })
 
