@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import path from 'node:path'

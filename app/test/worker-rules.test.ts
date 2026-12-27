@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -118,7 +119,7 @@ test('7일 사용량은 고르기에 쓰지 않고 경고 기준 이상이면 �
   assert.equal(weeklyWarning(weeklyHigh.usage), 85)
   assert.equal(weeklyWarning(weeklyHigh.usage, 90), undefined)
   assert.equal(weeklyWarning(candidate('팀원', 10, 'codex', 1, 79).usage), undefined)
-  assert.equal(delegationNote([lead, weeklyHigh]), '팀원 7일 사용량 주의(85%)')
+  assert.equal(delegationNote([lead, weeklyHigh]), '팀원 seven-day usage warning (85%)')
   assert.equal(delegationNote([lead, weeklyHigh], 90), undefined)
   assert.equal(headroom(candidate('팀원', 10, 'codex', 1, 99).usage), -1)
 })
@@ -208,13 +209,13 @@ test('배정마다 기준 파일을 다시 읽고 모두 한도면 맡길 계정
     ])
     const blockedResult = await service.orchestra.wait(conversation.id, blocked, 2)
     assert.equal(blockedResult.status, 'error')
-    assert.match(blockedResult.result ?? '', /지정한 팀원\(codex\)를 배정할 수 없습니다/)
+    assert.match(blockedResult.result ?? '', /Cannot assign codex/)
 
     service.orchestra.candidates = async () => [candidate(leadId, 100), candidate('팀원', 100)]
     const third = dispatch('전원 한도')
     const outcome = await service.orchestra.wait(conversation.id, third, 2)
     assert.equal(outcome.status, 'error')
-    assert.match(outcome.result ?? '', /일을 맡을 수 있는 계정이 없습니다/)
+    assert.match(outcome.result ?? '', /No eligible account/)
   } finally { await f.cleanup() }
 })
 

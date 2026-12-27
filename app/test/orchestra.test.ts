@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -30,7 +31,7 @@ test('dispatch returns before opening; busy lead receives stored result only on 
     await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
     let release!: () => void
     f.adapters.codex.opening = new Promise<void>(r => { release = r })
-    assert.throws(() => f.service.orchestra.dispatch(f.id, [{ ...input, worker: 'unknown-provider' }]), /Claude, Codex 또는 등록된 계정 ID/)
+    assert.throws(() => f.service.orchestra.dispatch(f.id, [{ ...input, worker: 'unknown-provider' }]), /Claude, Codex or a registered account ID/)
     const { taskIds: [taskId] } = f.service.orchestra.dispatch(f.id, [{ ...input, worker: 'Codex' }])
     assert.equal(f.adapters.codex.sessions.length, 0)
     await waitFor(() => f.adapters.codex.opens.length === 1)
@@ -122,9 +123,9 @@ test('worker question reaches lead; popup includes account and title; read-only 
   const runtime = new Orchestra(f.db, f.dir, f.adapters, new Accounts(f.db, f.dir, f.adapters), permissions, m => messages.push(m), () => {}, async () => {})
   runtime.lookup = () => ({ cwd: f.cwd, projectId: f.project.id, leadId: f.service.snapshot(f.id).account!.id })
   try {
-    assert.throws(() => runtime.dispatch(f.id, [{ ...input, files: [] }]), /읽기 전용/)
+    assert.throws(() => runtime.dispatch(f.id, [{ ...input, files: [] }]), /read-only/)
     const { taskIds: [id] } = runtime.dispatch(f.id, [input])
-    assert.throws(() => runtime.dispatch(f.id, [input]), /이미 맡긴 파일/)
+    assert.throws(() => runtime.dispatch(f.id, [input]), /File already assigned/)
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     const worker = f.adapters.codex.sessions[0], options = f.adapters.codex.opens[0]
     assert.equal(options.role, 'worker'); assert.ok(options.instructions.includes(WORKER_INSTRUCTIONS))
@@ -317,7 +318,7 @@ for (const first of ['done', 'cancelled', 'error'] as const) {
       await cancelling
       assert.equal((await pending).status, first)
       assert.deepEqual(messages.map(m => m.task.status), [first])
-      assert.throws(() => runtime.continue(f.id, id, 'too early'), /아직 종료되지/)
+      assert.throws(() => runtime.continue(f.id, id, 'too early'), /still running/)
       assert.equal(launches.length, 1)
       close(proc)
       runtime.continue(f.id, id, 'follow-up')

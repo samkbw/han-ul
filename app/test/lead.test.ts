@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 모델 고르기·바꾸기와 총괄 AI 바꾸기 (PLAN 2장, DESIGN 7장)
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

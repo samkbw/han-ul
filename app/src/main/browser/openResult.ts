@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { PreviewFileTarget, ResultTarget } from '../../shared/ipc-types'
@@ -18,7 +19,7 @@ type OpenProjectResult = { opened: false; reason: 'advanced_mode_required' | 'pr
   | ({ opened: true; projectId: string; windowId: number; tabId: string } & ResultTarget)
 
 export async function openProjectResult<W extends ResultWindow>(name: 'open_url' | 'open_preview', input: unknown, external: boolean, projectId: string | undefined, ports: ResultPorts<W>): Promise<OpenProjectResult> {
-  if (typeof input !== 'string' || !input.trim()) throw new Error('주소나 파일 경로를 입력해 주세요.')
+  if (typeof input !== 'string' || !input.trim()) throw new Error(t('ai:enterAddress'))
   if (name === 'open_url' && external) {
     const url = browserUrl(input)
     await ports.external(url)
@@ -26,8 +27,8 @@ export async function openProjectResult<W extends ResultWindow>(name: 'open_url'
   }
   const win = ports.windows.find(window => openUrlRoute(false, ports.advanced(window), true) === 'workspace')
   if (!win || !projectId) return ports.windows.length
-    ? { opened: false, reason: 'advanced_mode_required', message: '고급 모드에서 볼 수 있습니다.' }
-    : { opened: false, reason: 'project_window_missing', message: '이 프로젝트를 한울 고급 모드 창에서 열면 볼 수 있습니다.' }
+    ? { opened: false, reason: 'advanced_mode_required', message: t('ai:advancedMode') }
+    : { opened: false, reason: 'project_window_missing', message: t('ai:advancedProject') }
 
   let target: ResultTarget
   if (name === 'open_preview') target = { kind: 'preview', ...await ports.preview(win, input) }
@@ -44,12 +45,12 @@ const markdown = (file: string) => /\.(?:md|markdown|mdown|mkd)$/i.test(file)
 
 export async function preparePreviewFile(root: string, input: string, mimeOf: (file: string) => Promise<string>): Promise<PreviewFileTarget> {
   const file = resolveFile(root, input)
-  if (!realFs.statSync(file.absolutePath, { throwIfNoEntry: false })?.isFile()) throw new Error('미리 볼 파일을 찾을 수 없습니다.')
+  if (!realFs.statSync(file.absolutePath, { throwIfNoEntry: false })?.isFile()) throw new Error(t('ai:previewMissing'))
   const extension = path.extname(file.absolutePath).toLowerCase()
   const format = markdown(file.absolutePath) ? 'markdown'
     : ['.mmd', '.mermaid'].includes(extension) ? 'mermaid'
     : ['.html', '.htm'].includes(extension) || /^(image\/|video\/|audio\/|application\/pdf$)/.test(await mimeOf(file.absolutePath)) ? 'web'
     : undefined
-  if (!format) throw new Error('한울 Preview에서 지원하지 않는 파일입니다.')
+  if (!format) throw new Error(t('ai:previewUnsupported'))
   return { format, outside: file.outside, path: file.outside ? file.absolutePath.split(path.sep).join('/') : file.relPath }
 }

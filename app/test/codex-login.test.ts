@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 공식 app-server 로그인(account/login/start → authUrl → account/login/completed)을 가짜 app-server로 확인한다.
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { FileChanges } from '../results/changes'
 import { codexSubagentEvents, type CodexSubagents } from '../adapters/subagent'
 import { claudeQuestionResult, withCodexAgentStates } from '../adapters/types'
@@ -17,11 +18,11 @@ const HANDOFF_PREFIX = '[HANDOFF - this is not a message from the user]'
 /** handoff.ts SUMMARY_PROMPT 의 맨 앞 (이전 리드에게 요약을 부탁하는 입력: 숨김, 그 답도 숨김) */
 const SUMMARY_PREFIX = 'Another AI will take over as the lead of this conversation. Summarize the conversation so far for it:'
 /** conversation/index.ts workerMessage: `[작업 결과|워커 질문] taskId=.. 제목=.. 상태=..\n본문`, 여러 건은 \n\n 으로 이어짐 */
-const WORKER_HEAD = /^\[(작업 결과|워커 질문)\] taskId=(\S+) 제목=(.*) 상태=(\S+)$/gm
+const WORKER_HEAD = /^\[(작업 결과|워커 질문|Task result|Worker question)\] taskId=(\S+) (?:제목|title)=(.*) (?:상태|status)=(\S+)$/gm
 /** orchestra/choice.ts delegationNote: 사용자 입력 앞에 `${note}\n\n` 로 붙음 */
-const LEAD_NOTE = /^(Claude|Codex) 사용량 \d+%, (Claude|Codex) \d+% — 맡길 일은 (Claude|Codex)로\n\n/
-/** attachments.ts attachmentBlock: 끝에 `\n\n첨부:\n- 경로[ (폴더)][ (프로젝트 밖)]...` */
-const ATTACH_BLOCK = /(?:^|\n\n)첨부:\n((?:- .+(?:\n|$))+)$/
+const LEAD_NOTE = /^(?:Claude|Codex) usage \d+%, (?:Claude|Codex) \d+% — assign tasks to (?:Claude|Codex)\n\n|^(Claude|Codex) 사용량 \d+%, (Claude|Codex) \d+% — 맡길 일은 (Claude|Codex)로\n\n/
+/** attachments.ts attachmentBlock: 끝에 `\n\n(?:첨부|Attachments):\n- 경로[ (폴더)][ (프로젝트 밖)]...` */
+const ATTACH_BLOCK = /(?:^|\n\n)(?:첨부|Attachments):\n((?:- .+(?:\n|$))+)$/
 
 interface Input { text: string; images: string[]; time: number; id: string; clientId?: string }
 const WORKER_MARKER = /^\[HANUL:(task_result|task_question)\](\{[^\n]*\})(?:\n|$)/
@@ -43,7 +44,9 @@ export function attachmentsFrom(text: string, images: string[] = []): { text: st
     body = text.slice(0, m.index)
     for (const line of m[1].split('\n').filter(Boolean)) {
       let p = line.slice(2), outside = false, folder = false
+      if (p.endsWith(' (outside project)')) { outside = true; p = p.slice(0, -' (outside project)'.length) }
       if (p.endsWith(' (프로젝트 밖)')) { outside = true; p = p.slice(0, -' (프로젝트 밖)'.length) }
+      if (p.endsWith(' (folder)')) { folder = true; p = p.slice(0, -' (folder)'.length).replace(/[\\/]$/, '') }
       if (p.endsWith(' (폴더)')) { folder = true; p = p.slice(0, -' (폴더)'.length).replace(/[\\/]$/, '') }
       out.push({ path: p, name: path.basename(p), kind: folder ? 'folder' : /\.(png|jpe?g|gif|webp|bmp)$/i.test(p) ? 'image' : 'file', size: 0, ...(outside ? { outside } : {}) })
     }
@@ -69,7 +72,7 @@ function classifyInput(input: Input, accountId: string, provider: 'claude' | 'co
     try { const meta = JSON.parse(head); if (meta?.to === 'claude' || meta?.to === 'codex') to = meta.to } catch { /* 예전 형식 */ }
     // 직전 리드 세션(새 형식: 머리 JSON, 예전 형식: 안내 문장). 안내를 지우기 전 원문에서 읽는다
     const previous = parseHandoff(input.text)?.previous ?? []
-    return { messages: [{ id: input.id, role: 'system', kind: 'lead_change', text: body || `리드가 ${to === 'claude' ? 'Claude' : 'Codex'}로 바뀌었습니다`, ...base, ...(previous.length ? { handoff: previous } : {}) }], hideReply: true }
+    return { messages: [{ id: input.id, role: 'system', kind: 'lead_change', text: body || t('ai:leadDivider', { provider: to === 'claude' ? 'Claude' : 'Codex' }), ...base, ...(previous.length ? { handoff: previous } : {}) }], hideReply: true }
   }
   if (WORKER_MARKER.test(text)) {
     const messages: Message[] = []
@@ -118,7 +121,7 @@ function classifyInput(input: Input, accountId: string, provider: 'claude' | 'co
     const messages = heads.map((h, i): Message => {
       const end = i + 1 < heads.length ? heads[i + 1].index! : text.length
       const body = text.slice(h.index! + h[0].length, end).replace(/^\n/, '').replace(/\n\n$/, '')
-      return { id: `${input.id}:${i}`, role: 'worker', kind: h[1] === '워커 질문' ? 'task_question' : 'task_result', taskTitle: h[3], text: body, ...base }
+      return { id: `${input.id}:${i}`, role: 'worker', kind: h[1] === '워커 질문' || h[1] === 'Worker question' ? 'task_question' : 'task_result', taskTitle: h[3], text: body, ...base }
     })
     return { messages, hideReply: false }
   }
@@ -186,7 +189,7 @@ export function mapClaudeMessages(records: unknown[], accountId: string, cwd = p
     // 압축 지점: 앞의 압축 전 대화(compactHistory)와 나누는 알림 한 줄
     if (r.type === 'system' && r.subtype === 'compact_boundary') {
       flush()
-      out.push({ id: String(r.uuid ?? `claude-compact-${out.length}`), role: 'system', kind: null, text: '대화 압축: 이 위는 압축 전 대화입니다', accountId, provider: 'claude', createdAt: ms(r.timestamp) })
+      out.push({ id: String(r.uuid ?? `claude-compact-${out.length}`), role: 'system', kind: null, text: t('ai:compactDivider'), accountId, provider: 'claude', createdAt: ms(r.timestamp) })
       continue
     }
     if (r.type === 'system' && (r.subtype === 'local_command' || r.subtype === 'local_command_output') && typeof r.content === 'string') {

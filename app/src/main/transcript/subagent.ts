@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import path from 'node:path'
 import { lstat, readdir } from 'node:fs/promises'
 import { Worker } from 'node:worker_threads'
@@ -34,18 +35,18 @@ const reader = new URL('data:text/javascript,' + encodeURIComponent(`
 
 function readFrames(account: Account, cwd: string, sessionId: string, agentId: string, offset: number): Promise<SessionMessage[]> {
   const sdkUrl = existingSdk()
-  if (!sdkUrl) throw new Error('공식 Claude SDK를 찾을 수 없습니다.')
+  if (!sdkUrl) throw new Error(t('ai:sdkMissing'))
   return new Promise((resolve, reject) => {
     const worker = new Worker(reader, {
       env: { ...process.env, CLAUDE_CONFIG_DIR: account.home },
       workerData: { sdkUrl, cwd, sessionId, agentId, offset }
     })
     const timeout = setTimeout(() => {
-      reject(new Error('서브에이전트 기록 읽기 시간이 초과됐습니다.'))
+      reject(new Error(t('ai:subagentTimeout')))
       void worker.terminate()
     }, 30_000)
     worker.once('error', reject)
-    worker.once('exit', () => { clearTimeout(timeout); reject(new Error('Claude 기록 읽기가 종료됐습니다.')) })
+    worker.once('exit', () => { clearTimeout(timeout); reject(new Error(t('ai:readerStopped'))) })
     worker.once('message', (result: { frames: SessionMessage[]; error?: string }) => {
       if (result.error) reject(new Error(result.error))
       else resolve(result.frames)
@@ -82,7 +83,7 @@ async function checkSessionDirectories(root: string, sessionId: string) {
     const stats = await lstat(file).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error
     })
-    if (stats?.isSymbolicLink()) throw new Error('연결된 폴더에서는 서브에이전트 기록을 읽을 수 없습니다.')
+    if (stats?.isSymbolicLink()) throw new Error(t('ai:linkedFolder'))
     return stats
   }
   if (!(await info(root))?.isDirectory()) return
@@ -99,7 +100,7 @@ export function watchSubagentTranscript(
   account: Account, cwd: string, sessionId: string, agentId: string, live: boolean, send: (update: Update) => void
 ): () => void {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sessionId) || !/^[A-Za-z0-9_-]{1,128}$/.test(agentId))
-    throw new Error('Claude 세션 또는 서브에이전트 ID를 확인해 주세요.')
+    throw new Error(t('ai:subagentId'))
   let open = true
   let reading = false
   let dirty = false

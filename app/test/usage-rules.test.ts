@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'

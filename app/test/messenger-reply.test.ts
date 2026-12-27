@@ -1,3 +1,5 @@
+import './helpers/i18n'
+import { initI18n } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -9,6 +11,19 @@ test('공식 기록의 알림 인용과 사용자 본문을 각각 복원한다'
   assert.deepEqual(splitScheduleReply(scheduleReply(items, text)), { alerts: items.map(a => a.title), text })
   assert.deepEqual(splitScheduleReply(scheduleReply(items.slice(0, 1), text)), { alerts: ['1차 배포'], text })
   assert.equal(scheduleReply([], text), text)
+})
+
+test('English replies and Korean history use stable markers', async () => {
+  await initI18n('en')
+  try {
+    const reply = scheduleReply([{ title: 'Review' }], 'Start')
+    assert.equal(reply, '[Han-ul schedule alerts] ["Review"]\nStart')
+    assert.deepEqual(splitScheduleReply('[한울 일정 알림] ["회의"]\n시작'), { alerts: ['회의'], text: '시작' })
+    await initI18n('ko')
+    assert.deepEqual(splitScheduleReply(reply), { alerts: ['Review'], text: 'Start' })
+  } finally {
+    await initI18n('ko')
+  }
 })
 
 test('기존 공식 기록과 일반 메시지 표시', () => {
@@ -28,7 +43,7 @@ test('목록과 방 머리줄의 새 창 열기는 같은 IPC를 사용한다', 
   assert.match(list, /const onNewWindow = \(\) => \{[\s\S]*?openRoomWindow\(room\.id\)/)
   assert.match(list, /<ConversationRow[^>]*onNewWindow=\{onNewWindow\}/)
   assert.match(list, /<RoomMenuRow[^>]*onNewWindow=\{onNewWindow\}/)
-  assert.match(list, /roomAction\.run\(\)[\s\S]*?onNewWindow\(\) \}\}>새 창으로 열기/)
+  assert.match(list, /roomAction\.run\(\)[\s\S]*?onNewWindow\(\) \}\}>\{t\('messenger:openWindow'\)\}/)
   assert.match(row, /roomAction\.run\(\)[\s\S]*?onNewWindow\(\) \}\}>새 창으로 열기[\s\S]*?지우기/)
   assert.doesNotMatch(list, /api\.invoke\('window\.openRoom'/)
 })

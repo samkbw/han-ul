@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 대기 화면·AI 팀 (PLAN "대기 화면"·"화면 용어"): 용어, 팀 줄, 미리 띄우기 한 번만·그대로 이어 쓰기·멈추기, 생각 내용 이벤트
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

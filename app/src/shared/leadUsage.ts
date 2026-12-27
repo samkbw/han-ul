@@ -1,5 +1,5 @@
 import type { Provider, Usage } from '../main/adapters/types'
-import { usageWindowKind } from './usageWindows'
+import { usageWindowKind, windowPeriod } from './usageWindows'
 
 export type LeadUsageTarget = { id: string; name: string; provider: Provider }
 export type LeadUsageNotice = {
@@ -21,7 +21,7 @@ export function liveUsageWindows(usage: Usage | null, now: number): Usage['windo
 export function leadLimitWindows(windows: Usage['windows']): Usage['windows'] {
   return windows.flatMap(w => {
     const kind = usageWindowKind(w)
-    return kind ? [{ ...w, label: kind === 'five_hour' ? '5시간' : '7일' }] : []
+    return kind ? [{ ...w, label: windowPeriod({ key: kind })! }] : []
   })
 }
 

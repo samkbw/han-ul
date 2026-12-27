@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { progressMessage } from '../src/renderer/src/updateWindow/progressMessage'
@@ -74,11 +75,11 @@ test('staged replacement and normal installation use the appropriate exit paths'
 test('startup progress is tied to updated launch and first app window ready', () => {
   const index = source('main/index.ts')
   assert.match(index, /app.isPackaged && process.argv.includes\('--updated'\)/)
-  assert.match(index, /void showUpdateProgress\('한울 시작 중…', ICON\)\s*\}\s*if \(updatedLaunch\) showStartupProgress\(\)/)
+  assert.match(index, /void showUpdateProgress\('starting', ICON\)\s*\}\s*if \(updatedLaunch\) showStartupProgress\(\)/)
   assert.match(index, /let stagedUpdate = await readStage\(showStartupProgress\)/)
   assert.match(index, /const shown = \(\): void => \{[\s\S]*?windows.show\(win\)\s*if \(!backgroundStarted\) closeUpdateProgress\(\)/)
   assert.match(index, /assignments.assign\(win.webContents.id, [^\n]*, shown\)/)
-  assert.match(source('main/update.ts'), /await showUpdateProgress\('업데이트 준비 중…'/)
+  assert.match(source('main/update.ts'), /await showUpdateProgress\('preparing'/)
 })
 
 test('only transition progress uses a separate sandboxed window', async () => {
@@ -113,7 +114,7 @@ test('update popup belongs to one renderer and waits for a visible window', () =
   assert.match(popup, /state\?\.popup/)
   assert.match(popup, /showModal\(\)/)
   assert.match(popup, /useBackdropDismiss\(/)
-  assert.match(popup, /업데이트 준비 중…/)
+  assert.match(popup, /t\('update:preparing'\)/)
   assert.match(popup, /restartRequested \|\| state.preparing === true/)
   assert.match(main, /status: 'ready', deferred: false, preparing: false/)
 })
@@ -133,7 +134,7 @@ test('a replacement failure is announced once and the next update check restages
   const update = source('main/update.ts')
   const staged = source('main/updateWindows/staged.ts')
   // 시작할 때 남은 실패는 한 번만 알리고 알림 표시를 남긴다.
-  assert.match(update, /if \(!failedStage.notified\) \{\s*showNotice\(\{ title: '한울 업데이트 실패', body: failureNotice\(failedStage\) \}[\s\S]*?markFailureNotified\(failedStage\)/)
+  assert.match(update, /if \(!failedStage.notified\) \{\s*showNotice\(\{ title: t\('update:failed'\), body: failureNotice\(failedStage\) \}[\s\S]*?markFailureNotified\(failedStage\)/)
   // 같은 버전을 받으면 다시 알리지 않고 설치 파일로 업데이트를 고르게 한다.
   assert.match(update, /failedStage\?\.version === version[\s\S]*?offerInstallerFallback\(failed.reason, version, false\)\s*return/)
   assert.match(update, /if \(notify\) showNotice/)
@@ -152,7 +153,7 @@ test('a replacement failure is announced once and the next update check restages
   assert.match(preparation, /existsSync\(live \+ '\.old'\)[\s\S]*?throw new Error\('Interrupted replacement requires recovery'\)[\s\S]*?removeStage\(next\)[\s\S]*?unlinkSync\(file\)[\s\S]*?return start\(\)/)
   assert.match(staged, /if \(phase === 'failed'\) pending.notified = true/)
   // 알림은 Restart Manager가 찾은 프로세스를 앞에 보인다.
-  assert.match(update, /failed.holders \? `업데이트 중 \$\{failed.holders\}이\(가\) 파일을 사용 중이었습니다. `/)
+  assert.match(update, /failed.holders \? t\('update:inUse', \{ process: failed.holders \}\)/)
 })
 
 test('public updates keep signed URL queries out of the log', () => {

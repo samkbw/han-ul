@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { usageBody, type UsageRules } from './usageSection'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -43,7 +44,7 @@ export class Rules {
   }
   private globalPair(): Pair { const f = this.files(); return { claude: f.claude, codex: f.codex, importLine: IMPORT_LINE, scope: 'global' } }
   private projectPair(root: string): Pair {
-    if (typeof root !== 'string' || !root) throw new Error('프로젝트 폴더를 찾을 수 없습니다.')
+    if (typeof root !== 'string' || !root) throw new Error(t('ai:folderMissing'))
     return { claude: path.join(root, 'CLAUDE.md'), codex: path.join(root, 'AGENTS.md'), importLine: PROJECT_IMPORT_LINE, scope: 'project' }
   }
   private pairTexts(p: Pair) { return { claude: read(p.claude), codex: read(p.codex) } }
@@ -83,30 +84,30 @@ export class Rules {
       const { claude, codex } = this.pairTexts(pair)
       const priority = read(override)
       if (claude !== null) sources.push({ label: `${label} CLAUDE.md`, body: claude, file: pair.claude })
-      if (priority !== null) sources.push({ label: `${label} AGENTS.override.md (Codex 우선)`, body: priority, file: override })
+      if (priority !== null) sources.push({ label: t('ai:override', { label: label }), body: priority, file: override })
       const importedByClaude = clean(claude ?? '').split('\n').some(line => line.trim() === pair.importLine)
       if (codex !== null && (priority === null || importedByClaude))
-        sources.push({ label: `${label} AGENTS.md${priority === null ? '' : ' (Claude의 가져오기)'}`, body: codex, file: pair.codex })
+        sources.push({ label: t('ai:agents', { label: label, suffix: priority === null ? '' : t('ai:claudeImport') }), body: codex, file: pair.codex })
     }
-    addPair('전역', this.globalPair(), this.files().override)
-    if (root !== null) addPair('프로젝트', this.projectPair(root), path.join(root, 'AGENTS.override.md'))
+    addPair(t('ai:global'), this.globalPair(), this.files().override)
+    if (root !== null) addPair(t('ai:project'), this.projectPair(root), path.join(root, 'AGENTS.override.md'))
     const legacy = this.legacy()
-    if (legacy.trim()) sources.push({ label: '한울에 저장된 이전 전역 규칙', body: legacy })
+    if (legacy.trim()) sources.push({ label: t('ai:oldRules'), body: legacy })
     return sources
   }
   applyShared(root: string | null, text: string, confirmed: boolean, expected: { claude: string | null; codex: string | null; legacy?: string }): void {
     const pair = root === null ? this.globalPair() : this.projectPair(root)
     logOpSync('rules', `apply shared ${pair.scope}`, () => {
       const override = root === null ? this.files().override : path.join(root, 'AGENTS.override.md')
-      if (existsSync(override)) throw new Error('AGENTS.override.md가 적용 중입니다. 공용 규칙을 저장하기 전에 우선 적용 파일을 정리해 주세요.')
+      if (existsSync(override)) throw new Error(t('ai:overrideActive'))
       const claude = read(pair.claude), codex = read(pair.codex)
       const legacy = root === null ? this.legacy() : ''
       if (claude !== expected.claude || codex !== expected.codex || (expected.legacy !== undefined && legacy !== expected.legacy))
-        throw new Error('규칙이 바뀌었습니다. 다시 검토해 주세요.')
-      if (typeof text !== 'string' || !text.trim()) throw new Error('적용할 규칙이 없습니다.')
+        throw new Error(t('ai:rulesChanged'))
+      if (typeof text !== 'string' || !text.trim()) throw new Error(t('ai:noRules'))
       const state = analyze(claude, codex, pair.importLine).state
       const merging = state !== 'merged' && state !== 'none' || !!legacy.trim()
-      if (merging && confirmed !== true) throw new Error('공용 규칙으로 합치려면 먼저 확인해 주세요.')
+      if (merging && confirmed !== true) throw new Error(t('ai:confirmMerge'))
       const imports = (claude ?? '').split(/\r?\n/).filter(line => isImportLine(line) && line.trim() !== pair.importLine)
       this.writeAll(pair, { codex: text.trim() + '\n', claude: [pair.importLine, ...imports].join('\n') + '\n' })
       if (legacy.trim()) this.db.prepare("UPDATE rules SET text='' WHERE id=1").run()
@@ -117,8 +118,8 @@ export class Rules {
   save(text: string, target: RuleTarget = 'codex'): void { this.saveTo(this.globalPair(), text, target) }
   saveProject(root: string, text: string, target: RuleTarget = 'codex'): void { this.saveTo(this.projectPair(root), text, target) }
   private saveTo(p: Pair, text: string, target: RuleTarget): void {
-    if (typeof text !== 'string') throw new Error('규칙 내용을 입력해 주세요.')
-    if (!RULE_TARGETS.includes(target)) throw new Error('저장할 규칙 파일을 골라 주세요.')
+    if (typeof text !== 'string') throw new Error(t('ai:enterRules'))
+    if (!RULE_TARGETS.includes(target)) throw new Error(t('ai:chooseRules'))
     logOpSync('rules', `save ${p.scope} ${target}`, () => {
       this.check(p.claude); this.check(p.codex)
       this.writeAll(p, saveTexts(read(p.claude), read(p.codex), p.importLine, text, target))
@@ -129,7 +130,7 @@ export class Rules {
   change(action: RuleAction): void { this.changePair(this.globalPair(), action) }
   changeProject(root: string, action: RuleAction): void { this.changePair(this.projectPair(root), action) }
   private changePair(p: Pair, action: RuleAction): void {
-    if (!RULE_ACTIONS.includes(action)) throw new Error('할 일을 골라 주세요.')
+    if (!RULE_ACTIONS.includes(action)) throw new Error(t('ai:chooseAction'))
     logOpSync('rules', `change ${p.scope} ${action}`, () => {
       this.check(p.claude); this.check(p.codex)
       // 합칠 때는 한울에만 남은 이전 전역 규칙도 파일로 옮긴다
@@ -141,7 +142,7 @@ export class Rules {
   }
   /** 처음 실행 질문의 답. 'delete' = 하나로 합치기, 'keep' = 따로 두기(이전 규칙은 두 파일에), 'skip' = 나중에 */
   merge(choice: MergeChoice): void {
-    if (!['delete', 'keep', 'skip'].includes(choice)) throw new Error('합치는 방법을 골라 주세요.')
+    if (!['delete', 'keep', 'skip'].includes(choice)) throw new Error(t('ai:chooseMerge'))
     logOpSync('rules', `first-run ${choice}`, () => {
       const p = this.globalPair()
       this.check(p.codex); this.check(p.claude)
@@ -164,8 +165,8 @@ export class Rules {
     let scope: 'global' | 'project' = 'global'
     logOpSync('rules', 'restore backup', () => {
       const row = this.db.prepare('SELECT original, backup FROM rule_backups WHERE id=?').get(id) as { original: string; backup: string } | undefined
-      if (!row) throw new Error('백업을 찾을 수 없습니다.')
-      if (!existsSync(row.backup)) throw new Error(`백업 파일이 없습니다: ${row.backup}`)
+      if (!row) throw new Error(t('ai:backupMissing'))
+      if (!existsSync(row.backup)) throw new Error(t('ai:backupFileMissing', { file: row.backup }))
       const g = this.globalPair()
       if (row.original !== g.claude && row.original !== g.codex) scope = 'project'
       this.backup(row.original)
@@ -179,8 +180,8 @@ export class Rules {
   }
   private legacy(): string { return (this.db.prepare('SELECT text FROM rules WHERE id=1').get() as { text: string }).text }
   private check(file: string): void {
-    if (!this.seen.has(file)) throw new Error('규칙 파일을 먼저 읽어 주세요(설정 화면을 다시 열어 주세요).')
-    if (this.seen.get(file) !== read(file)) throw new Error(`규칙 파일이 한울 밖에서 바뀌었습니다. 덮어쓰지 않았습니다. 다시 읽은 뒤 고쳐 주세요: ${file}`)
+    if (!this.seen.has(file)) throw new Error(t('ai:readRules'))
+    if (this.seen.get(file) !== read(file)) throw new Error(t('ai:externalChange', { file: file }))
   }
   /** 두 파일을 먼저 모두 확인한 뒤 쓴다(null은 건드리지 않음). AGENTS.md를 먼저 써서 import가 빈 파일을 가리키는 순간을 줄인다 */
   private writeAll(p: Pair, t: { claude: string | null; codex: string | null }): void {

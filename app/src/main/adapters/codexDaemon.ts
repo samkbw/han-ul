@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -74,13 +75,13 @@ async function startDaemon(acc: Account, rt: DaemonRuntime): Promise<DaemonConne
         log.info('codex', `removed confirmed stale daemon PID records: ${stale.join(', ')}; retrying once`)
         await start()
       }
-      if (!(await rt.running(acc))) throw new Error('Codex 공용 서버가 시작 명령 이후에도 응답하지 않습니다.')
+      if (!(await rt.running(acc))) throw new Error(t('ai:daemonUnresponsive'))
     }
     log.info('codex', `shared daemon done duration=${Date.now() - started}ms`)
     return { ready: true }
   } catch (error) {
     log.warn('codex', `shared daemon unavailable duration=${Date.now() - started}ms: ${String(error)}`)
-    const detail = error instanceof DaemonCommandExit ? `Codex 오류 코드 ${error.code}` : error instanceof Error ? error.message : String(error)
+    const detail = error instanceof DaemonCommandExit ? t('ai:codexCode', { code: error.code }) : error instanceof Error ? error.message : String(error)
     return { ready: false, error: detail }
   }
 }

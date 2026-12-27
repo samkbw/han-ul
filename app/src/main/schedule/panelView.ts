@@ -1,10 +1,11 @@
+import { i18n, t } from '../../shared/i18n'
 import { SCHEDULE_PREVIEW_DAYS, type Occurrence, type SchedulePanelView } from '../../shared/schedule'
 import { byDate, durationDays, localDay, occurrence, occurrenceDays, occurrenceKey, ongoingPeriod, occursOn, shiftDay, validDay } from './occurrences'
 import type { ScheduleRepository } from './repository'
 import { overlappingScheduleTitles, overlappingTitles, schedulesOn } from './overlaps'
 
 export function readSchedulePanel(repo: ScheduleRepository, date: string, month: string, includeOlder = false, now = Date.now()): SchedulePanelView {
-  if (!validDay(date) || !validDay(month) || !month.endsWith('-01')) throw new Error('조회할 날짜를 확인해 주세요.')
+  if (!validDay(date) || !validDay(month) || !month.endsWith('-01')) throw new Error(t('schedule:invalidDate'))
   const today = localDay(now)
   const settings = repo.settings()
   const cutoff = shiftDay(today, -(settings.pastDays ?? SCHEDULE_PREVIEW_DAYS))
@@ -77,16 +78,16 @@ export function readSchedulePanel(repo: ScheduleRepository, date: string, month:
 }
 
 export function searchScheduleRecords(repo: ScheduleRepository, query = '', offset = 0): Occurrence[] {
-  if (typeof query !== 'string' || query.length > 1000) throw new Error('검색어를 확인해 주세요.')
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  if (typeof query !== 'string' || query.length > 1000) throw new Error(t('schedule:invalidQuery'))
+  const terms = query.trim().toLocaleLowerCase(i18n.language).split(/\s+/).filter(Boolean)
   const states = repo.states()
   const today = localDay(Date.now())
   const results: Occurrence[] = []
   for (const schedule of repo.schedules()) {
     const matches = (row: Occurrence) => terms.every(term => [
-      row.title, row.notes, row.date, row.endDate, row.daysRemaining !== undefined ? '진행 중' : '', row.status === 'dropped' ? '드롭됨' :
-        row.status === 'cancelled' ? '취소됨' : row.completed ? '완료' : '미완료'
-    ].join(' ').toLocaleLowerCase().includes(term))
+      row.title, row.notes, row.date, row.endDate, row.daysRemaining !== undefined ? t('schedule:ongoing') : '', row.status === 'dropped' ? t('schedule:dropped') :
+        row.status === 'cancelled' ? t('schedule:cancelled') : row.completed ? t('common:done') : t('schedule:pending')
+    ].join(' ').toLocaleLowerCase(i18n.language).includes(term))
     const add = (date: string, dropped = false) => {
       const status = dropped ? 'dropped' : states.get(occurrenceKey(schedule.id, date))
       if (status === 'deleted') return
@@ -110,8 +111,8 @@ export function searchScheduleRecords(repo: ScheduleRepository, query = '', offs
 
 export function scheduleDetail(repo: ScheduleRepository, id: string, date: string): Occurrence {
   const schedule = repo.schedules().find(item => item.id === id)
-  if (!schedule) throw new Error('일정을 찾을 수 없습니다.')
+  if (!schedule) throw new Error(t('schedule:notFound'))
   const status = schedule.droppedAt && (schedule.droppedOccurrence ?? schedule.date) === date ? 'dropped' : repo.states().get(occurrenceKey(id, date))
-  if (status === 'deleted' || !status && !occursOn(schedule, date)) throw new Error('일정을 찾을 수 없습니다.')
+  if (status === 'deleted' || !status && !occursOn(schedule, date)) throw new Error(t('schedule:notFound'))
   return { ...occurrence(schedule, date, status === 'complete'), status }
 }

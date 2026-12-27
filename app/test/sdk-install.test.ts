@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cp, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'

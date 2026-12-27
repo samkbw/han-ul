@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { noticeText, noticeTitle, type ScheduleNotice } from '../../shared/schedule'
 import { logOpSync } from '../log'
 import { showNotice } from '../notify/popup'
@@ -6,6 +7,6 @@ import { showNotice } from '../notify/popup'
 export function showScheduleNotification(notice: ScheduleNotice, open: (key: string) => void): void {
   const { key } = notice
   logOpSync('schedule', `한울 일정 알림 표시 key=${key}`, () => {
-    showNotice({ title: noticeTitle(notice), body: noticeText(notice), action: '한울에서 보기' }, () => open(key))
+    showNotice({ title: noticeTitle(notice), body: noticeText(notice), action: t('common:viewInApp') }, () => open(key))
   })
 }

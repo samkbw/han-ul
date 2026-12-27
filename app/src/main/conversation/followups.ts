@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // Codex 다음 턴 대기열 (대화별 FIFO, 한울 클라이언트 쪽에서만 관리)
 // 근거: 설치된 codex app-server 0.170.0 스키마에는 다음 턴 대기열을 추가·조회·취소하는 요청이 없다.
 // thread/queue/changed 알림과 QueuedSubmission 타입만 있고, turn/start는 답하는 중에 호출하면 현재 턴에 합쳐진다(steer 성격).
@@ -52,8 +53,8 @@ export class FollowupQueue {
 
   /** 대기 글 추가. 답하는 중이 아니면 바로 보낸다. 첨부는 추가 시점의 복사본을 쓴다. */
   add(text: string, images: ImageInput[] = [], attachments: Attachment[] = []): FollowupView {
-    if (!text.trim() && !images.length && !attachments.length) throw new FollowupError('empty', '빈 글은 대기시킬 수 없습니다.')
-    if (this.items.length >= this.limit) throw new FollowupError('full', `대기 중인 메시지은 ${this.limit}개까지 가능합니다.`)
+    if (!text.trim() && !images.length && !attachments.length) throw new FollowupError('empty', t('ai:blankQueue'))
+    if (this.items.length >= this.limit) throw new FollowupError('full', t('ai:queueLimit', { limit: this.limit }))
     const versions = attachments.filter(a => a.kind === 'image' && !a.dataUrl).map(a => [a.path, imageVersion(a.path)] as const)
     const item: PendingFollowup = { id: newId(), text, images: [...images], ...(attachments.length ? { attachments: attachments.map(attachment => ({ ...attachment })) } : {}), imageVersions: new Map(versions), createdAt: (this.opts.now ?? Date.now)() }
     this.items.push(item)
@@ -111,7 +112,7 @@ export class FollowupQueue {
     this.sending = undefined
     if (end !== 'done') {
       this.paused = this.items.length > 0
-      this.error = end === 'error' && this.items.length ? '이전 답변이 오류로 끝나 대기 중인 메시지을 멈췄습니다. 이어서 보내거나 취소하세요.' : undefined
+      this.error = end === 'error' && this.items.length ? t('ai:queuePaused') : undefined
       log.info('followup', `${this.opts.conversationId} turn ${end} paused=${this.paused} pending=${this.items.length}`)
       this.emit()
       return
@@ -132,7 +133,7 @@ export class FollowupQueue {
     log.info('followup', `${this.opts.conversationId} send ${item.id} start`)
     try {
       for (const [file, version] of item.imageVersions) {
-        if (imageVersion(file) !== version) throw new Error('예약한 사진이 바뀌었습니다. 대기 중인 메시지을 취소하고 다시 첨부해 주세요.')
+        if (imageVersion(file) !== version) throw new Error(t('ai:queueImage'))
       }
       const { imageVersions: _imageVersions, ...followup } = item
       await this.opts.send(followup)
@@ -152,7 +153,7 @@ export class FollowupQueue {
       this.sending = undefined
       this.running = false
       this.paused = true
-      this.error = `대기 중인 메시지을 보내지 못했습니다: ${errMsg(e)}`
+      this.error = t('ai:queueFailed', { error: errMsg(e) })
       this.emit()
     }
   }

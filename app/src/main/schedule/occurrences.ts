@@ -138,5 +138,5 @@ export function splitPast(items: Occurrence[], now: number): { recent: Occurrenc
 }
 
 export function byDate(a: Occurrence, b: Occurrence): number {
-  return a.date.localeCompare(b.date) || (a.time ?? '24:00').localeCompare(b.time ?? '24:00') || a.id.localeCompare(b.id)
+  return a.date.localeCompare(b.date, 'en') || (a.time ?? '24:00').localeCompare(b.time ?? '24:00', 'en') || a.id.localeCompare(b.id, 'en')
 }

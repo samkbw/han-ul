@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatNumber, formatScheduleDate, formatScheduleTime } from '../../../shared/i18n/format'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pendingScheduleNoticeCount, type Occurrence, type ScheduleView } from '../../../shared/schedule'
 import type { Favorite } from '@shared/favorites'
@@ -67,9 +69,9 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, prov
   function prepare(item: Occurrence) {
     return <button className="small" onClick={() => {
       setError('')
-      try { onSuggest(`${item.date} ${item.time ?? ''} 일정 "${item.title}"을 진행하려고 해. 도와줘.`) }
+      try { onSuggest(t('schedule:preparePrompt', { date: formatScheduleDate(item.date), time: formatScheduleTime(item.time ?? ''), title: item.title })) }
       catch (e) { setError(errText(e)) }
-    }}>대화에 넣기</button>
+    }}>{t('schedule:addToChat')}</button>
   }
   const notices = sidebar ? view?.pendingNotices : view?.notices
   const queue = notices ?? []
@@ -85,11 +87,11 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, prov
   }, [open, target, targetVisible])
   return <div className={sidebar ? 'sidebar-schedule' : 'mini-schedule'}>
     {!sidebar && <div className="schedule-tools">
-      <button className="small" aria-expanded={panel === 'favorites'} onClick={() => onPanel?.(panel === 'favorites' ? null : 'favorites')}>⭐ 즐겨찾기{favorites.length > 0 && ` ${favorites.length}`}</button>
-      <button className="small" aria-expanded={open} onClick={() => onPanel?.(open ? null : 'schedule')}>📅 일정</button>
+      <button className="small" aria-expanded={panel === 'favorites'} onClick={() => onPanel?.(panel === 'favorites' ? null : 'favorites')}>{t('schedule:favorites')}{favorites.length > 0 && ` ${formatNumber(favorites.length)}`}</button>
+      <button className="small" aria-expanded={open} onClick={() => onPanel?.(open ? null : 'schedule')}>{t('schedule:schedule')}</button>
     </div>}
     {(!sidebar || open) && <>
-      {targetMissing && <p className="muted" role="status">이미 처리했거나 만료된 알림입니다.</p>}
+      {targetMissing && <p className="muted" role="status">{t('schedule:expired')}</p>}
       <ScheduleNoticeLine key={notice?.key} notice={notice} count={queue.length} next={view?.next} busy={busy} onMark={mark}
         targetRef={target && target.key === notice?.key ? setTargetRow : undefined}
         onNext={() => setSelectedNotice(queue[(queue.findIndex(item => item.key === notice?.key) + 1) % queue.length]?.key)}

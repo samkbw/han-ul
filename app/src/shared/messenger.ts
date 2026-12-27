@@ -1,4 +1,6 @@
 // 메신저(미니 모드) 방·일정 알림·설정 공용 형식(PLAN 메신저 방·설정 2026-12-13)
+import { i18n, t } from './i18n'
+import { formatDate } from './i18n/format'
 import { localDay, shiftDay } from './scheduleDate'
 
 export const MESSENGER_EVENT = 'messenger.changed'
@@ -13,12 +15,11 @@ export function formatRoomTime(timestamp: number, now = Date.now()): string {
   const day = localDay(date)
   const today = localDay(now)
   if (day === today) {
-    const hour = date.getHours()
-    return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}:${String(date.getMinutes()).padStart(2, '0')}`
+    return formatDate(date, { hour: 'numeric', minute: '2-digit', hour12: i18n.language === 'ko' ? true : undefined })
   }
-  if (day === shiftDay(today, -1)) return '어제'
-  if (date.getFullYear() === new Date(now).getFullYear()) return `${date.getMonth() + 1}월 ${date.getDate()}일`
-  return day.replaceAll('-', '.')
+  if (day === shiftDay(today, -1)) return t('messenger:yesterday')
+  if (date.getFullYear() === new Date(now).getFullYear()) return formatDate(date, { month: 'long', day: 'numeric' })
+  return i18n.language === 'ko' ? day.replaceAll('-', '.') : formatDate(date)
 }
 
 export interface MessengerRoom {
@@ -66,20 +67,26 @@ export const RECOMMENDED_MESSENGER_SETTINGS: MessengerSettings = { readOnly: tru
 /** 긴 방 안내를 띄울 사용자 메시지 수. 막지 않고 안내만 하는 단순 기준이다 */
 export const LONG_ROOM_USER_MESSAGES = 30
 
+// Official messages use stable markers. The parser also accepts Korean transcripts.
+const koreanAlertMarker = '[일정 알림] '
+const koreanReplyMarker = '[한울 일정 알림] '
+const alertMarker = '[Schedule alert] '
+const replyMarker = '[Han-ul schedule alerts] '
+
 /** 답장할 때 AI에 함께 보낼 일정 알림 머리말 */
 export function alertPrefix(alerts: readonly Pick<MessengerAlert, 'title'>[]): string {
-  return alerts.map(alert => `[일정 알림] ${alert.title}\n`).join('')
+  return alerts.map(alert => `${i18n.language === 'ko' ? koreanAlertMarker : alertMarker}${alert.title}\n`).join('')
 }
 
 /** 공식 사용자 메시지에 인용의 경계를 남긴다. 알림 제목은 줄바꿈도 보존한다. */
 export function scheduleReply(alerts: readonly Pick<MessengerAlert, 'title'>[], text: string): string {
-  return alerts.length ? `[한울 일정 알림] ${JSON.stringify(alerts.map(alert => alert.title))}\n${text}` : text
+  return alerts.length ? `${i18n.language === 'ko' ? koreanReplyMarker : replyMarker}${JSON.stringify(alerts.map(alert => alert.title))}\n${text}` : text
 }
 
 export function splitScheduleReply(text: string): { alerts: string[]; text: string } {
-  const prefix = '[한울 일정 알림] '
+  const prefix = [replyMarker, koreanReplyMarker].find(marker => text.startsWith(marker))
   const end = text.indexOf('\n')
-  if (text.startsWith(prefix) && end >= 0) {
+  if (prefix && end >= 0) {
     try {
       const alerts: unknown = JSON.parse(text.slice(prefix.length, end))
       if (Array.isArray(alerts) && alerts.length && alerts.every(alert => typeof alert === 'string'))
@@ -89,6 +96,10 @@ export function splitScheduleReply(text: string): { alerts: string[]; text: stri
   // 이전 공식 기록에 남아 있는 일정 알림 머리말도 표시한다.
   const lines = text.split('\n')
   const alerts: string[] = []
-  while (lines.length > 1 && lines[0].startsWith('[일정 알림] ')) alerts.push(lines.shift()!.slice('[일정 알림] '.length))
+  while (lines.length > 1) {
+    const marker = [alertMarker, koreanAlertMarker].find(value => lines[0].startsWith(value))
+    if (!marker) break
+    alerts.push(lines.shift()!.slice(marker.length))
+  }
   return { alerts, text: lines.join('\n') }
 }

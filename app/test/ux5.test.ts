@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 맡긴 일 진행 표시·CLI 돌아올 때 끄기·CLI에서 리드 바꾸기
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

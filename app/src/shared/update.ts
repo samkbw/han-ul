@@ -1,3 +1,4 @@
+import { t } from './i18n'
 export const UPDATE_STATE_CHANNEL = 'update.state'
 export const UPDATE_STATE_EVENT = 'update.changed'
 export const UPDATE_CHECK_CHANNEL = 'update.check'
@@ -59,6 +60,6 @@ export function updateInProgress(state: UpdateState | undefined): boolean {
 }
 
 export function updateMenuLabel(state: UpdateState | undefined): string {
-  if (updateInProgress(state)) return state?.status === 'staging' ? '업데이트 미리 설치 중…' : '업데이트 다운로드 중…'
-  return state?.settings?.mode !== 'none' && state?.status === 'ready' ? (state.installerFallback ? '설치 파일로 업데이트' : '다시 시작하여 업데이트') : '업데이트 확인…'
+  if (updateInProgress(state)) return state?.status === 'staging' ? t('update:stagingMenu') : t('update:downloadMenu')
+  return state?.settings?.mode !== 'none' && state?.status === 'ready' ? (state.installerFallback ? t('update:installer') : t('update:restartMenu')) : t('update:checkMenu')
 }

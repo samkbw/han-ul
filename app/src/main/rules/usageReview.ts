@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { createHash } from 'node:crypto'
 import type { Adapter, Account } from '../adapters/types'
 import { log } from '../log'
@@ -27,8 +28,8 @@ export function exactRuleDuplicates(body: string, sources: RuleSource[]): RuleFi
   for (const line of ruleLines(body)) {
     const rule = lineKey(line)
     const match = byRule.get(rule)
-    if (match) found.push({ rule, ...match, reason: '같은 내용이 이미 있습니다.' })
-    else byRule.set(rule, { source: '검토할 사용량 규칙', existing: rule })
+    if (match) found.push({ rule, ...match, reason: t('ai:duplicateRule') })
+    else byRule.set(rule, { source: t('ai:reviewUsage'), existing: rule })
   }
   return found
 }
@@ -36,17 +37,17 @@ export function exactRuleDuplicates(body: string, sources: RuleSource[]): RuleFi
 export function parseUsageReview(text: string): Pick<UsageReview, 'duplicates' | 'conflicts'> & { edits: Omit<RuleEdit, 'file'>[] } {
   const json = text.match(/^\x60{3}(?:json)?\s*\r?\n([\s\S]*?)\r?\n\x60{3}$/i)?.[1] ?? text
   let report: unknown
-  try { report = JSON.parse(json) } catch { throw new Error('규칙 검토 결과를 읽을 수 없습니다.') }
-  if (!report || typeof report !== 'object') throw new Error('규칙 검토 결과를 읽을 수 없습니다.')
+  try { report = JSON.parse(json) } catch { throw new Error(t('ai:invalidReview')) }
+  if (!report || typeof report !== 'object') throw new Error(t('ai:invalidReview'))
   const findings = (key: 'duplicates' | 'conflicts'): RuleFinding[] => {
     const rows = (report as Record<string, unknown>)[key]
     if (!Array.isArray(rows) || !rows.every(row => row && ['rule', 'source', 'existing', 'reason'].every(field =>
-      typeof row[field] === 'string' && row[field].trim()))) throw new Error('규칙 검토 결과를 읽을 수 없습니다.')
+      typeof row[field] === 'string' && row[field].trim()))) throw new Error(t('ai:invalidReview'))
     return rows
   }
   const rawEdits = (report as Record<string, unknown>).edits ?? []
   if (!Array.isArray(rawEdits) || !rawEdits.every(row => row && ['source', 'existing', 'reason'].every(field => typeof row[field] === 'string' && row[field].trim()) && typeof row.replacement === 'string'))
-    throw new Error('규칙 검토 결과를 읽을 수 없습니다.')
+    throw new Error(t('ai:invalidReview'))
   return { duplicates: findings('duplicates'), conflicts: findings('conflicts'), edits: rawEdits.map(({ source, existing, replacement, reason }) => ({ source, existing, replacement, reason })) }
 }
 
@@ -67,7 +68,7 @@ export function applyEdits(text: string, edits: Pick<RuleEdit, 'existing' | 'rep
   const lines = text.split(/(?<=\n)/)
   for (const edit of edits) {
     const index = lines.findIndex(line => lineKey(line) === edit.existing)
-    if (index < 0) throw new Error('고칠 규칙 줄을 찾지 못했습니다. 다시 검토해 주세요.')
+    if (index < 0) throw new Error(t('ai:missingRule'))
     const ending = /\r?\n$/.exec(lines[index])?.[0] ?? ''
     const head = /^\s*(?:[-*]|\d+[.)])\s+/.exec(lines[index])?.[0] ?? ''
     lines[index] = edit.replacement ? `${head}${edit.replacement}${ending}` : ''

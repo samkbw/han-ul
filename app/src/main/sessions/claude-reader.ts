@@ -1,3 +1,4 @@
+import { initI18n, i18n, t } from '../../shared/i18n'
 // Each request has its own environment; SDK account configuration never touches the main process.
 // Runs as a worker thread (own env copy; no new process, so the main loop is never blocked) or, as a fallback, a forked process.
 import { parentPort, workerData } from 'node:worker_threads'
@@ -7,12 +8,13 @@ import { withCompactHistory } from '../transcript/compactHistory'
 import { forkPoint } from './fork'
 import { localSdk } from '../sdk/location'
 
-export type Request = { action: 'list' | 'info' | 'read' | 'tag' | 'archive' | 'unarchive' | 'rename' | 'fork'; cwd: string; sessionId?: string; tag?: string; title?: string; messageId?: string; sdkUrl?: string }
-export async function handle(request: Request, reply: (message: { data?: unknown; error?: string }) => void,
+export type Request = { language?: string; action: 'list' | 'info' | 'read' | 'tag' | 'archive' | 'unarchive' | 'rename' | 'fork'; cwd: string; sessionId?: string; tag?: string; title?: string; messageId?: string; sdkUrl?: string }
+export async function handle(request: Request, reply: (message: { data?: unknown; error?: string; code?: string }) => void,
   load: () => Promise<typeof import('@anthropic-ai/claude-agent-sdk')> = () => import(/* @vite-ignore */ request.sdkUrl ?? localSdk())): Promise<void> {
   try {
     const sdk = await load()
-    const need = (name: string) => { if (typeof (sdk as any)[name] !== 'function') throw new Error(name === 'listSessions' ? '공식 세션 목록을 지원하지 않습니다.' : `공식 ${name}을 지원하지 않습니다.`) }
+    if (!i18n.isInitialized) await initI18n(request.language ?? 'ko')
+    const need = (name: string) => { if (typeof (sdk as any)[name] !== 'function') throw Object.assign(new Error(name === 'listSessions' ? t('ai:listUnsupported') : t('ai:unsupportedMethod', { name: name })), { code: 'UNSUPPORTED_METHOD' }) }
     let data: unknown
     if (request.action === 'list') {
       need('listSessions')
@@ -41,7 +43,7 @@ export async function handle(request: Request, reply: (message: { data?: unknown
       // 대화 되돌리기: 그 사용자 메시지 바로 앞까지를 공식 forkSession으로 새 세션에 남긴다(VS Code 확장과 같음)
       need('getSessionMessages'); need('forkSession')
       const point = forkPoint(await sdk.getSessionMessages(request.sessionId!, { dir: request.cwd }) as any[], request.messageId!)
-      if (point === null) throw new Error('되돌릴 메시지를 공식 기록에서 찾지 못했습니다.')
+      if (point === null) throw new Error(t('ai:rewindMissing'))
       data = point === undefined ? { sessionId: null } : { sessionId: (await sdk.forkSession(request.sessionId!, { dir: request.cwd, upToMessageId: point })).sessionId }
     }
     else if (request.action === 'tag') { need('tagSession'); await sdk.tagSession(request.sessionId!, request.tag ?? null, { dir: request.cwd }); data = [] }
@@ -50,7 +52,7 @@ export async function handle(request: Request, reply: (message: { data?: unknown
     else { need('renameSession'); await sdk.renameSession(request.sessionId!, request.title!, { dir: request.cwd }); data = [] }
     reply({ data })
   } catch (error) {
-    reply({ error: String(error) })
+    reply({ error: String(error), code: (error as NodeJS.ErrnoException)?.code })
   }
 }
 if (parentPort) void handle(workerData as Request, message => parentPort!.postMessage(message))

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { closingFileModels, closeTargetIds, expandedGroup, initialWorkspace, migrateWorkspace, workspaceReducer as reduce, type Action } from '../src/renderer/src/workspace/store'

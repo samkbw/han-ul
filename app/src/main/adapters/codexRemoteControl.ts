@@ -1,20 +1,21 @@
+import { t } from '../../shared/i18n'
 import type { RemoteControlState } from '../../shared/remoteControl'
 import { log, logOp } from '../log'
 
-const codexRemoteConflictHelp = 'ChatGPT 앱을 완전히 종료한 뒤 한울에서 리모트 연결을 다시 시도해 주세요. 한울에서 연결이 완료되면 ChatGPT 앱을 다시 열어도 됩니다.'
-const codexRemoteConnectionError = 'Codex 리모트 연결에 실패했습니다.'
 
 export class CodexRemoteControl {
   state: RemoteControlState = { status: 'disconnected' }
   available = false
+  private conflict = false
   private timer?: ReturnType<typeof setTimeout>
   private closed = false
   constructor(private call: (method: string, params: unknown) => Promise<any>, private changed: () => void, private unsupported: () => void = () => {}) {}
   update(value: any) {
     const status = value.status === 'disabled' ? 'disconnected' : value.status === 'errored' ? 'error' : value.status
-    const conflict = this.state.error === codexRemoteConflictHelp
+    const conflict = this.conflict
     if (status === 'connecting' && conflict) return
-    const error = status === 'error' ? (conflict ? codexRemoteConflictHelp : codexRemoteConnectionError) : undefined
+    this.conflict = status === 'error' && conflict
+    const error = status === 'error' ? (conflict ? t('ai:remoteRetry') : t('ai:remoteCodex')) : undefined
     this.state = { ...this.state, status, error, serverName: value.serverName }
     this.changed()
   }
@@ -25,15 +26,16 @@ export class CodexRemoteControl {
       const failure = event?.fields?.error
       if (event?.target !== 'codex_app_server_transport::transport::remote_control::websocket'
         || typeof failure !== 'string' || !/HTTP error:\s*409\b[^\r\n]*Remote app server already online/i.test(failure)
-        || this.state.error === codexRemoteConflictHelp) return
-      this.state = { ...this.state, status: 'error', error: codexRemoteConflictHelp }
+        || this.conflict) return
+      this.conflict = true
+      this.state = { ...this.state, status: 'error', error: t('ai:remoteRetry') }
       this.changed()
     } catch (error) { log.debug('codex', `unrecognized remote connection diagnostic: ${String(error)}`) }
   }
   private async request(method: string, params: unknown = {}) {
     try { return await logOp('codex', method, () => this.call(method, params)) }
     catch (error: any) {
-      if (/Remote app server already online/i.test(String(error))) throw new Error(codexRemoteConflictHelp, { cause: error })
+      if (/Remote app server already online/i.test(String(error))) throw new Error(t('ai:remoteRetry'), { cause: error })
       if (error?.code === -32601 || error?.code === -32602 || /unknown variant|method not found|unsupported|experimental/i.test(String(error))) { this.available = false; this.unsupported(); this.close(); this.changed(); return }
       throw error
     }

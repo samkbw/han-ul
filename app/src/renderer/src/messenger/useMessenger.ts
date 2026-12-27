@@ -1,10 +1,11 @@
 // 메신저 방 목록·알림·설정 읽기(바뀜 알림이 오면 다시 읽는다)
+import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import type { Conversation } from '@shared/ipc-types'
 import type { MessengerRoom, MessengerSettings } from '@shared/messenger'
 import { api, errText } from '../api'
 
-function useMessengerRead<T>(name: string, key: string | null, read: (key: string) => Promise<T>, onError: (m: string) => void): T | null {
+function useMessengerRead<T>(name: string, section: string, key: string | null, read: (key: string) => Promise<T>, onError: (m: string) => void): T | null {
   const [value, setValue] = useState<{ key: string; data: T } | null>(null)
   useEffect(() => {
     if (!key) { setValue(null); return }
@@ -17,7 +18,7 @@ function useMessengerRead<T>(name: string, key: string | null, read: (key: strin
         console.info(`[메신저] ${name} 읽기 완료 ${Math.round(performance.now() - started)}ms`)
       }).catch(e => {
         console.warn(`[메신저] ${name} 읽기 오류 ${Math.round(performance.now() - started)}ms`, errText(e))
-        if (alive) onError(`메신저 ${name}을(를) 읽지 못했습니다: ${errText(e)}`)
+        if (alive) onError(t('messenger:readFailed', { section, error: errText(e) }))
       })
     }
     load()
@@ -28,7 +29,7 @@ function useMessengerRead<T>(name: string, key: string | null, read: (key: strin
 }
 
 export const useMessengerRooms = (projectId: string | null, onError: (m: string) => void): MessengerRoom[] | null =>
-  useMessengerRead('방 목록', projectId, id => api.invoke('messenger.rooms', id), onError)
+  useMessengerRead('방 목록', t('messenger:rooms'), projectId, id => api.invoke('messenger.rooms', id), onError)
 
 /** 방 자체는 먼저 보이고 공식 세션 정보는 계정별로 합친다. 실패한 계정의 방은 미확인 상태로 남긴다. */
 export function useMessengerConversations(projectId: string | null, rooms: MessengerRoom[] | null, onError: (m: string) => void) {
@@ -59,7 +60,7 @@ export function useMessengerConversations(projectId: string | null, rooms: Messe
         }))
         if (alive) {
           const failed = results.find(result => result.status === 'rejected')
-          if (failed?.status === 'rejected') onError(`공식 대화를 확인하지 못했습니다: ${errText(failed.reason)}`)
+          if (failed?.status === 'rejected') onError(t('messenger:checkFailed', { error: errText(failed.reason) }))
           setState(previous => ({ ...previous, complete: previous.complete || !failed }))
         }
         console.info(`[메신저] 공식 세션 확인 완료 ${Math.round(performance.now() - started)}ms`)
@@ -80,6 +81,6 @@ export function useMessengerConversations(projectId: string | null, rooms: Messe
   return { ...current, setItems }
 }
 export const useMessengerAlerts = (roomId: string | null, onError: (m: string) => void) =>
-  useMessengerRead('일정 알림', roomId, id => api.invoke('messenger.alerts', id), onError)
+  useMessengerRead('일정 알림', t('common:scheduleAlert'), roomId, id => api.invoke('messenger.alerts', id), onError)
 export const useMessengerSettings = (onError: (m: string) => void): MessengerSettings | null =>
-  useMessengerRead('설정', 'settings', () => api.invoke('messenger.settings'), onError)
+  useMessengerRead('설정', t('common:settings'), 'settings', () => api.invoke('messenger.settings'), onError)

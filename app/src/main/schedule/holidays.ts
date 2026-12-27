@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { logOp } from '../log'
 import type { DB } from '../store/db'
 import { readSetting, saveSetting } from '../store/settings'
@@ -27,9 +28,9 @@ export class ScheduleHolidays {
     const refresh = logOp('schedule', '공휴일 조회 ' + country + ' ' + year, async () => {
       const response = await this.request('https://date.nager.at/api/v3/PublicHolidays/' + year + '/' + country,
         { signal: AbortSignal.timeout(4000), redirect: 'error' })
-      if (!response.ok) throw new Error('공휴일 API 응답 ' + response.status)
+      if (!response.ok) throw new Error(t('schedule:holidayResponse') + response.status)
       const rows: unknown = await response.json()
-      if (!Array.isArray(rows) || rows.length > 1000) throw new Error('공휴일 응답 형식 오류')
+      if (!Array.isArray(rows) || rows.length > 1000) throw new Error(t('schedule:holidayError'))
       const days: Holidays = {}
       for (const row of rows) {
         if (!row || row.countryCode !== country || row.global !== true || !validDay(row.date) ||

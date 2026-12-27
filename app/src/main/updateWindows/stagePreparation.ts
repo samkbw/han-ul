@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -74,7 +75,7 @@ export async function prepareStage(file: string, pending: StageState, installedV
   start: () => Promise<void>, probeFolder?: string): Promise<true | void> {
   const live = pending.installDir
   const next = live + '.new'
-  const busy = '교체 설치 파일이 업데이트 상태를 사용 중입니다.'
+  const busy = t('update:busy')
   const prepare = (current: StageState | null) => {
     if ((!current || current.phase === 'staging') && existsSync(live + '.old')) {
       throw new Error('Interrupted replacement requires recovery')

@@ -1,5 +1,6 @@
 // 한울 단축키 목록. 단축키를 더할 때는 여기에 한 줄을 넣고, 동작하는 화면에서 useShortcut(이름, 동작)을 부른다.
 // 키는 'Ctrl+Shift+KeyN'처럼 적고, 이어 누르는 키는 한 칸 띄워 적는다. 사용자가 바꾼 키는 설정에 따로 저장한다.
+import { t } from './i18n'
 type Shortcut = {
   label: string
   key: string
@@ -13,26 +14,26 @@ type Shortcut = {
 }
 
 export const SHORTCUTS = {
-  newConversation: { label: '새 대화', key: 'Ctrl+KeyN', terminal: false },
-  newWindow: { label: '새 창', key: 'Ctrl+Shift+KeyN' },
-  openFile: { label: '파일 열기', key: 'Ctrl+KeyO' },
-  openFolder: { label: '폴더 열기', key: 'Ctrl+KeyK Ctrl+KeyO', web: false },
-  openRecent: { label: '최근 프로젝트', key: 'Ctrl+KeyR', terminal: false, web: false },
-  findFile: { label: '이름으로 파일 찾기', key: 'Ctrl+KeyP', terminal: false },
-  save: { label: '저장', key: 'Ctrl+KeyS', web: false },
-  closeTab: { label: '탭 닫기', key: 'Ctrl+KeyW' },
-  reopenTab: { label: '닫은 탭 다시 열기', key: 'Ctrl+Shift+KeyT' },
-  nextTab: { label: '최근에 본 탭으로', key: 'Ctrl+Tab' },
-  previousTab: { label: '최근에 본 탭으로(반대 순서)', key: 'Ctrl+Shift+Tab' },
-  split: { label: '오른쪽으로 분할', key: 'Ctrl+Backslash' },
-  sidebar: { label: '사이드바 접기·열기', key: 'Ctrl+KeyB' },
-  explorer: { label: '탐색기', key: 'Ctrl+Shift+KeyE' },
-  search: { label: '검색', key: 'Ctrl+Shift+KeyF' },
+  newConversation: { get label() { return t('main:newChat') }, key: 'Ctrl+KeyN', terminal: false },
+  newWindow: { get label() { return t('main:newWindow') }, key: 'Ctrl+Shift+KeyN' },
+  openFile: { get label() { return t('main:openFile') }, key: 'Ctrl+KeyO' },
+  openFolder: { get label() { return t('main:openFolder') }, key: 'Ctrl+KeyK Ctrl+KeyO', web: false },
+  openRecent: { get label() { return t('main:recentProjects') }, key: 'Ctrl+KeyR', terminal: false, web: false },
+  findFile: { get label() { return t('main:findFile') }, key: 'Ctrl+KeyP', terminal: false },
+  save: { get label() { return t('common:save') }, key: 'Ctrl+KeyS', web: false },
+  closeTab: { get label() { return t('main:closeTab') }, key: 'Ctrl+KeyW' },
+  reopenTab: { get label() { return t('main:reopenTab') }, key: 'Ctrl+Shift+KeyT' },
+  nextTab: { get label() { return t('main:nextTab') }, key: 'Ctrl+Tab' },
+  previousTab: { get label() { return t('main:previousTab') }, key: 'Ctrl+Shift+Tab' },
+  split: { get label() { return t('main:split') }, key: 'Ctrl+Backslash' },
+  sidebar: { get label() { return t('main:sidebar') }, key: 'Ctrl+KeyB' },
+  explorer: { get label() { return t('main:explorer') }, key: 'Ctrl+Shift+KeyE' },
+  search: { get label() { return t('main:search') }, key: 'Ctrl+Shift+KeyF' },
   git: { label: 'Git', key: 'Ctrl+Shift+KeyG' },
-  terminal: { label: '터미널 보이기·숨기기', key: 'Ctrl+Backquote' },
-  build: { label: '빌드 실행', key: 'Ctrl+Shift+KeyB', terminal: false, web: false },
-  devTools: { label: '브라우저 개발자 도구', key: 'F12' },
-  stopAi: { label: 'AI 작업 중지', key: 'Escape', terminal: false, editor: false, web: false }
+  terminal: { get label() { return t('main:terminal') }, key: 'Ctrl+Backquote' },
+  build: { get label() { return t('main:build') }, key: 'Ctrl+Shift+KeyB', terminal: false, web: false },
+  devTools: { get label() { return t('main:devTools') }, key: 'F12' },
+  stopAi: { get label() { return t('main:stopAi') }, key: 'Escape', terminal: false, editor: false, web: false }
 } as const satisfies Record<string, Shortcut>
 
 export type ShortcutId = keyof typeof SHORTCUTS
@@ -72,12 +73,12 @@ const STROKE = /^(Ctrl\+)?(Alt\+)?(Shift\+)?([A-Za-z][A-Za-z0-9]*)$/
 /** 단축키로 쓸 수 없으면 그 까닭 */
 export function keyProblem(key: string): string | undefined {
   const strokes = key.split(' ')
-  if (strokes.length > 2) return '키는 두 번까지 이어 누를 수 있습니다.'
+  if (strokes.length > 2) return t('main:tooManyKeys')
   for (const stroke of strokes) {
     const [, ctrl, alt, , code] = STROKE.exec(stroke) ?? []
-    if (!code) return '쓸 수 없는 키입니다.'
-    if (FIXED.has(stroke) || code === 'Enter') return `${keyLabel(stroke)}은(는) 기본 조작에 쓰는 키입니다.`
-    if (!ctrl && !alt && !/^F\d+$/.test(code)) return 'Ctrl이나 Alt와 함께 눌러 주세요.'
+    if (!code) return t('main:invalidKey')
+    if (FIXED.has(stroke) || code === 'Enter') return t('main:reservedKey', { key: keyLabel(stroke) })
+    if (!ctrl && !alt && !/^F\d+$/.test(code)) return t('main:modifier')
   }
 }
 

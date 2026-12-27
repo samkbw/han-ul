@@ -1,4 +1,5 @@
 // 저장소 시험: 마이그레이션으로 모든 표가 생기고, 다시 열어도 그대로이며, 외래키가 켜져 있는지
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { migrations } from '../src/main/store/migrations'

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { OfficialSessions } from '../src/main/sessions'
@@ -294,7 +295,7 @@ test('picker fresh list waits beyond restore cap, and unavailable features diffe
   assert.equal(completed, false, 'restore timeout must not complete the picker request')
   release([{ sessionId: 'slow', lastModified: 1 }])
   assert.equal((await picker)?.[0].id, 'slow')
-  const absent = new OfficialSessions(new CodexAdapter(), async () => { throw new Error('공식 세션 목록을 지원하지 않습니다.') })
+  const absent = new OfficialSessions(new CodexAdapter(), async () => { throw Object.assign(new Error('공식 세션 목록을 지원하지 않습니다.'), { code: 'UNSUPPORTED_METHOD' }) })
   await assert.rejects(absent.listSessions(account, 'cwd', { fresh: true }), /공식 세션 목록을 지원하지 않습니다/)
   assert.equal(await absent.listSessions(account, 'cwd'), null, 'restore preserves history when the feature disappears')
   const failed = new OfficialSessions(new CodexAdapter(), async () => { throw new Error('network failure') })

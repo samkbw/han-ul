@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 여러 창: 창 목록·이벤트 보내기·닫기 정리(권한 창·터미널)·두 번째 실행 = 새 창
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

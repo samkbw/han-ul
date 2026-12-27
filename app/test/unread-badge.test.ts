@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 안 읽음 배지 글자, 끄는 중이 아니면 창이 없어도 알림
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

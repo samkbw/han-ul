@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 단독 사용·팀원에서 제외 (PLAN 오케스트라): 단독 판단, 단독 지시문, 단독 도구 목록, 팀원 제외 저장
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -213,7 +214,7 @@ test('팀원 제외를 저장하면 사용량을 기다리던 배정 판단에�
     await started
     accounts.setTeamExcluded('other', true)
     release()
-    await assert.rejects(dispatch, /다른 계정 팀원 제외/)
+    await assert.rejects(dispatch, /다른 계정 excluded/)
     accounts.setTeamExcluded('other', false)
     assert.equal((await orchestra.teamMode('conv')).solo, false)
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
@@ -278,7 +279,7 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
   try {
     await orchestra.launchMode('conv', leadId)
     assert.equal((orchestra as any).modes.get('conv'), true)
-    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /단독 사용/)
+    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Solo mode/)
     teammateUsage = 10
     await orchestra.teamMode('conv')
     assert.equal((orchestra as any).modes.get('conv'), false)
@@ -299,7 +300,7 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
     assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }])
     leadId = 'cx'; teammateUsage = 99
     await orchestra.teamMode('conv')
-    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /단독 사용/)
+    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Solo mode/)
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -325,8 +326,8 @@ test('리드 도구로 팀원을 하나씩 또는 모두 제외하고 다시 넣
     assert.deepEqual(rows.map(row => [row.accountId, row.teamExcluded]), [['cl', false], ['c1', true], ['c2', false]])
     assert.ok(rows.every(row => !('autoExcluded' in row)), '오케스트라일 때는 자동 제외 없음')
     await assert.rejects(set(['c2', 'missing'], true))
-    await assert.rejects(set([], true), /확인해 주세요/)
-    await assert.rejects(set(['c2'], 'yes'), /확인해 주세요/)
+    await assert.rejects(set([], true), /Check account IDs/)
+    await assert.rejects(set(['c2'], 'yes'), /Check account IDs/)
     assert.deepEqual([...accounts.teamExcludedIds()], ['c1'])
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
 })
@@ -358,19 +359,19 @@ test('팀 계속 쓰기 스위치와 도구가 대화별 값을 공유하고 끄
     accounts.usage = async id => usage(id === 'lead' ? 10 : percent)
     assert.equal(await orchestra.launchMode('conv', 'lead'), true)
     assert.equal((await orchestra.setKeepTeam('conv', true)).solo, false)
-    assert.match(await orchestra.leadNote('conv') ?? '', /팀 계속 쓰기를 허가/)
+    assert.match(await orchestra.leadNote('conv') ?? '', /authorized continued team use/)
     assert.equal((await orchestra.teamMode('other-conv')).keep, false)
     const turningOff = orchestra.setKeepTeam('conv', false)
     // 사용량 재조회가 끝나기 전부터 새 배정에는 복원된 기준을 적용한다.
     assert.equal(orchestra.keepsTeam('conv'), false)
     assert.equal(db.prepare("SELECT key FROM settings WHERE key='orchestra.keep.conv'").get(), undefined)
     assert.equal((await turningOff).solo, true)
-    assert.match(await orchestra.leadNote('conv') ?? '', /팀원 배정 기준을 적용/)
-    assert.match(await orchestra.call('conv', 'keep_team', {}) as string, /팀 계속 쓰기를 허가/)
+    assert.match(await orchestra.leadNote('conv') ?? '', /The teammate assignment threshold applies/)
+    assert.match(await orchestra.call('conv', 'keep_team', {}) as string, /authorized continued team use/)
     assert.equal((await orchestra.teamMode('conv')).keep, true)
     percent = 10
     assert.equal((await orchestra.setKeepTeam('conv', false)).solo, false)
-    assert.match(await orchestra.leadNote('conv') ?? '', /팀원 배정 기준을 적용/)
+    assert.match(await orchestra.leadNote('conv') ?? '', /The teammate assignment threshold applies/)
     assert.match(notices.at(-1) ?? '', /팀원 사용량 90% 넘어도 계속 맡기기’를 껐습니다/)
     percent = 99
     assert.equal((await orchestra.setKeepTeam('conv', true)).solo, true)
@@ -410,7 +411,7 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
     assert.equal((await orchestra.teamMode('conv')).keep, true)
     assert.equal(used('conv'), '["a"]')
     assert.equal(used('other'), undefined)
-    assert.match(await orchestra.leadNote('conv') ?? '', /팀 계속 쓰기를 허가/)
+    assert.match(await orchestra.leadNote('conv') ?? '', /authorized continued team use/)
 
     // 대화 번호가 바뀌어도 사용 여부가 함께 이동한다.
     orchestra.rekey('conv', 'renamed')
@@ -450,12 +451,12 @@ test('팀 계속 쓰기는 쓰인 뒤 모든 팀원 사용량이 기준 미만�
     assert.equal(readSetting(db, 'orchestra.keep.renamed'), undefined)
     assert.equal((await orchestra.teamMode('renamed')).keep, false)
     assert.deepEqual(notices.filter(n => n.text === automaticNotice), [{ id: 'renamed', text: automaticNotice }])
-    assert.match(await orchestra.leadNote('renamed') ?? '', /팀원 배정 기준을 적용/)
+    assert.match(await orchestra.leadNote('renamed') ?? '', /The teammate assignment threshold applies/)
     assert.equal((await orchestra.teamMode('other')).keep, true)
 
     // 직접 끄면 쓰임 표시도 없어지고, 기준 미만에서 다시 켜면 미리 켜 둔 상태가 된다.
     usages.a = usage(87)
-    assert.match(await orchestra.call('renamed', 'keep_team', {}) as string, /팀 계속 쓰기를 허가/)
+    assert.match(await orchestra.call('renamed', 'keep_team', {}) as string, /authorized continued team use/)
     assert.equal(used('renamed'), '["a"]')
     assert.equal((await orchestra.setKeepTeam('renamed', false)).keep, false)
     assert.equal(used('renamed'), undefined)

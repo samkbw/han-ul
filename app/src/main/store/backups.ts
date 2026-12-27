@@ -11,7 +11,7 @@ export function pruneBackups(dir: string, isBackup: (name: string) => boolean, s
     const files = readdirSync(dir).filter(isBackup).map(name => {
       const file = path.join(dir, name)
       return { file, time: statSync(file).mtimeMs, name }
-    }).sort((a, b) => b.time - a.time || b.name.localeCompare(a.name))
+    }).sort((a, b) => b.time - a.time || b.name.localeCompare(a.name, 'en'))
     for (const old of files.slice(keep)) {
       try { unlinkSync(old.file); removed.push(old.file) }
       catch (error) { log.warn(scope, `backup prune: could not delete ${old.file}: ${error}`) }

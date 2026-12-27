@@ -1,3 +1,5 @@
+import { formatDate } from '../../../shared/i18n/format'
+import { t } from '../../../shared/i18n'
 // 기본은 팀과 리드 버튼, 고급은 버튼 하나. 모두 같은 팀원 창을 연다.
 // 팀에 마우스를 올리거나 누르면 AI 팀 목록(계정별 별칭·이메일·사용량과 초기화까지 남은 시간·지금 하는 일·리드 전환).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -45,19 +47,19 @@ export function weeklyWarn(usage: TeamMember['usage'] | undefined, weeklyWarnPer
 export function freeAccountNote(usage: TeamMember['usage'] | undefined, freeAccountsFirst: boolean | undefined): string | undefined {
   if (!usage?.windows.length || freeAccountsFirst === undefined || usageGroup(usage.windows) !== 'free') return undefined
   const window = comparisonWindow(usage.windows), period = window && windowPeriod(window)
-  return [period && `${period} 기준`, freeAccountsFirst ? '유료 계정보다 먼저 사용' : '유료 계정 다음에 사용'].filter(Boolean).join(' · ')
+  return [period && t('ai:period', { period: period }), freeAccountsFirst ? t('ai:beforePaid') : t('ai:afterPaid')].filter(Boolean).join(' · ')
 }
 
 function AccountUsage({ member, now, loading, warnPercent, freeFirst, unlimitedFirst }: { member?: TeamMember; now: number; loading: boolean; warnPercent?: number; freeFirst?: boolean; unlimitedFirst?: boolean }) {
   const windows = usageWindows(member?.usage, now)
   const { unlimited, blocked } = member?.usage ?? {}
-  const freeNote = unlimited ? unlimitedFirst === undefined ? undefined : unlimitedFirst ? '구독 계정보다 먼저 사용' : '구독 계정 다음에 사용' : freeAccountNote(member?.usage, freeFirst)
+  const freeNote = unlimited ? unlimitedFirst === undefined ? undefined : unlimitedFirst ? t('ai:beforeSubscription') : t('ai:afterSubscription') : freeAccountNote(member?.usage, freeFirst)
   return <span className="team-usage">
     {windows.length ? windows.map(({ text, title }, index) => <span key={index} title={title}>{text}</span>)
       : <span>{loading ? TEAM_LABELS.usageLoading : unlimited ? TEAM_LABELS.usageUnlimited : TEAM_LABELS.usageUnknown}</span>}
-    {blocked && <span className="team-weekly-warn">{TEAM_LABELS.usageBlocked(blocked.reason, blocked.resetsAt ? new Date(blocked.resetsAt * 1000).toLocaleString('ko-KR') : undefined)}</span>}
+    {blocked && <span className="team-weekly-warn">{TEAM_LABELS.usageBlocked(blocked.reason, blocked.resetsAt ? formatDate(blocked.resetsAt * 1000, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }) : undefined)}</span>}
     {freeNote && <span className="team-free-note">{freeNote}</span>}
-    {weeklyWarn(member?.usage, warnPercent) && <span className="team-weekly-warn" title={`7일 사용량 ${warnPercent}% 이상`}>7일 사용량 주의</span>}
+    {warnPercent !== undefined && weeklyWarn(member?.usage, warnPercent) && <span className="team-weekly-warn" title={t('ai:weeklyTitle', { percent: warnPercent })}>{t('ai:weeklyWarning')}</span>}
   </span>
 }
 
@@ -66,7 +68,7 @@ export function teamExclusionDisplay(direct: boolean | undefined, autoExcluded?:
   return {
     checked: !!direct || automatic,
     automatic,
-    label: automatic ? `자동(단독 모드: ${autoExcluded.replace(/ 사용량 모름$/, ' 알 수 없음')})` : TEAM_LABELS.excludedState(direct, undefined),
+    label: automatic ? t('ai:automatic', { reason: autoExcluded }) : TEAM_LABELS.excludedState(direct, undefined),
   }
 }
 
@@ -187,10 +189,10 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
   const usage = (member?: TeamMember, warn = false) => <AccountUsage member={member} now={now} loading={!!member && pending.includes(member.accountId)} warnPercent={warn ? warnPercent : undefined} freeFirst={warn ? freeFirst : undefined} unlimitedFirst={warn ? unlimitedFirst : undefined} />
   return <div className="team-strip" onMouseLeave={() => { if (!combined && !pinned && open === 'team') setOpen(null) }}>
     {combined ? <button ref={setTeamBtn} type="button" className="team-lead team-combined ghost small provider-mark"
-      data-provider={lead?.provider} aria-haspopup="dialog" aria-expanded={showTeam} title="리드 변경과 팀원 현황"
+      data-provider={lead?.provider} aria-haspopup="dialog" aria-expanded={showTeam} title={t('ai:teamStatus')}
       onClick={() => setOpen(showTeam ? null : 'team')}>
-      <span className="team-combined-count">{mode?.solo ? TEAM_LABELS.solo : `팀원 ${members ? strip.count : '…'}`}</span>
-      <span className="team-combined-lead" title={leadName ?? undefined}>({checking ? TEAM_LABELS.checking : leadName ? `${leadName} 리드` : strip.lead})</span>
+      <span className="team-combined-count">{mode?.solo ? TEAM_LABELS.solo : t('ai:teammates', { total: members ? strip.count : '…' })}</span>
+      <span className="team-combined-lead" title={leadName ?? undefined}>({checking ? TEAM_LABELS.checking : leadName ? t('ai:leadName', { name: leadName }) : strip.lead})</span>
       <span className="team-combined-caret" aria-hidden="true">▾</span>
     </button> : <>
     <button ref={setTeamBtn} type="button" className="team-name ghost small" aria-haspopup="dialog" aria-expanded={open === 'team'} title={TEAM_LABELS.showTeam}
@@ -202,8 +204,8 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
       {checking ? TEAM_LABELS.checking : strip.lead} <span aria-hidden="true">▾</span>
     </button>
     </>}
-    {open === 'team' && <div ref={teamPop.ref} style={teamPop.style} className="team-pop" role="dialog" aria-label={combined ? '리드와 팀원' : TEAM_LABELS.teamDialog}>
-      <strong>팀원{members && ` ${strip.count}`}</strong>
+    {open === 'team' && <div ref={teamPop.ref} style={teamPop.style} className="team-pop" role="dialog" aria-label={combined ? t('ai:leadAndTeam') : TEAM_LABELS.teamDialog}>
+      <strong>{t('ai:teamMembers')}{members && ` ${strip.count}`}</strong>
       {mode?.solo && <p className="team-solo-reason muted small-text">{TEAM_LABELS.soloReason(mode.reasons)}</p>}
       <label className={`switch team-keep${mode?.stoppedByUsage ? ' team-keep-attention' : ''}`}
         title={TEAM_LABELS.keepTeamTitle(mode?.teammateStopPercent)}>
@@ -222,12 +224,12 @@ export function TeamStrip({ lead, conversationId, onChangeLead, disabled, refres
           {usage(m, true)}
           <div className="muted small-text">{m.email ?? TEAM_LABELS.noEmail}{(m.plan ?? m.usage?.plan) ? ` · ${m.plan ?? m.usage?.plan}` : ''}</div>
           <div className="team-member-actions">
-            <label className="switch"><input type="checkbox" role="switch" aria-label={`${m.name} 팀원 제외`}
+            <label className="switch"><input type="checkbox" role="switch" aria-label={t('ai:excludeMember', { name: m.name })}
               checked={exclusion.checked} disabled={exclusion.automatic || savingExcluded.includes(m.accountId)}
               onChange={e => void exclude(m.accountId, e.target.checked)} /><span className="switch-track" />{TEAM_LABELS.teamExcluded}</label>
             {!exclusion.automatic && exclusion.label && <small className="team-excluded-state muted">{exclusion.label}</small>}
             {m.accountId !== strip.leadAccountId && <button type="button" className="ghost small" disabled={disabled}
-              aria-label={`${m.name} 계정으로 리드 변경`} onClick={() => choose(m)}>{TEAM_LABELS.makeLead}</button>}
+              aria-label={t('ai:makeMemberLead', { name: m.name })} onClick={() => choose(m)}>{TEAM_LABELS.makeLead}</button>}
           </div>
           {exclusion.automatic && <div className="team-auto-exclusion muted small-text">{exclusion.label}</div>}
         </div>

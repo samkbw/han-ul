@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 한울 팀 도구 연결기: 실행마다 같은 stdio 설정을 쓰고 연결된 브리지와 함께 종료한다.
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -66,7 +67,7 @@ test('connector exits with Han-ul while the host keeps stdin open and a new conn
     assert.match((await io.request('tools/call', { name: 'ask_lead', arguments: {} })).result.content[0].text, /HTTP 400/, 'tools outside the role are refused by the bridge')
     assert.deepEqual(calls, ['1:task_status:a', '2:get_usage'])
     const unknown = connector(discovery, 'unknown-key')
-    try { assert.match((await unknown.request('tools/list')).error.message, /도구 연결을 찾지 못했습니다/) } finally { await unknown.close() }
+    try { assert.match((await unknown.request('tools/list')).error.message, /No Han-ul tool connection/) } finally { await unknown.close() }
   } finally { await io.close(); await bridge.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fixture, postMcp, tick, waitFor } from './fakes'
@@ -24,7 +25,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
       jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask_lead', arguments: { question } }
     })
     assert.equal(response.status, 200)
-    assert.match(await response.text(), /이번 턴을 마치고/)
+    assert.match(await response.text(), /End this turn/)
     await tick()
     assert.equal(worker.cancelCount, 0)
     assert.equal(orchestra.status(id, taskId)[0].status, 'running')
@@ -39,7 +40,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
 
     const answer = '두 번째 줄을 수정하세요.'
     primary = 90
-    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /단독 사용.*90%/)
+    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /Solo mode.*90%/)
     assert.equal((await orchestra.teamMode(id)).solo, true)
     const conversationId = service.currentId(id)
     assert.deepEqual(desktopNotices, [conversationId])
@@ -57,7 +58,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
     await orchestra.call(id, 'get_usage', {})
     assert.equal((await orchestra.teamMode(id)).solo, false)
     weekly = 90
-    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /단독 사용.*90%/)
+    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /Solo mode.*90%/)
     assert.deepEqual(desktopNotices, [conversationId, conversationId])
     await orchestra.call(id, 'continue_task', { taskId, prompt: '마지막으로 확인해 주세요.' })
     await waitFor(() => worker.sent.length === 3)
@@ -71,7 +72,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
     f.adapters.codex.sessions[1].emit({ t: 'done', text: '후속 확인 완료' })
     await waitFor(() => orchestra.status(id, overrideId)[0].status === 'done')
     weekly = 99
-    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /단독 사용.*한도/)
+    await assert.rejects(orchestra.call(id, 'dispatch_tasks', { tasks: [task] }), /Solo mode.*at limit/)
     assert.deepEqual(desktopNotices, [conversationId, conversationId])
     assert.equal(worker.cancelCount, 0)
     assert.equal(f.notifications.some(({ event }) => event.t === 'error'), false)

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 export interface HanulInfo {
   name: string
   version: string
@@ -12,9 +13,9 @@ export type UpdateCheck = { status: 'development' } | { status: 'latest' | 'down
 
 export function updateCheckMessage(result: UpdateCheck): string {
   switch (result.status) {
-    case 'development': return '개발 실행에서는 업데이트를 확인하지 않습니다'
-    case 'latest': return '최신 버전을 사용 중입니다'
-    case 'downloading': return `새 버전 ${result.version}를 받는 중입니다`
+    case 'development': return t('update:devSkip')
+    case 'latest': return t('update:latest')
+    case 'downloading': return t('update:downloading', { version: result.version })
     case 'error': return result.message
   }
 }
@@ -26,7 +27,7 @@ export function formatHanulInfo(info: HanulInfo): string {
     `Chromium: ${info.chromium}`,
     `Node: ${info.node}`,
     info.copyright,
-    `라이선스: ${info.license}`
+    t('main:license', { license: info.license })
   ].join('\n')
 }
 

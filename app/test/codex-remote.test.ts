@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash } from 'node:crypto'
@@ -223,7 +224,7 @@ for (const source of ['codex', 'claude'] as const) for (const enabled of [true, 
     if (enabled) {
       await waitFor(() => next.sent.length === 1)
       assert.equal(toggled, 1)
-      assert.match(next.sent[0], /^\d{2}\/\d{2} \d{2}:\d{2} 리드가 (Claude|Codex)로 전환되었습니다/)
+      assert.match(next.sent[0], /^\d{2}\/\d{2} \d{2}:\d{2} Lead switched to (Claude|Codex)/)
       next.emit({ t: 'done', text: '리드 전환을 완료했습니다.' })
     }
     await waitFor(() => !service.snapshot(id).switching && service.snapshot(id).account?.provider === target)

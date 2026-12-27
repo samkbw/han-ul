@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -75,14 +76,14 @@ export async function visibleLogin(acc: Account): Promise<void> {
   const key = acc.provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
   const setHome = path.resolve(acc.home).toLowerCase() === path.join(homedir(), `.${acc.provider}`).toLowerCase()
     ? `Remove-Item Env:${key} -ErrorAction SilentlyContinue` : `$env:${key}=${literal(acc.home)}`
-  const script = `${setHome}; & ${acc.provider} ${acc.provider === 'claude' ? 'auth login' : 'login'}; $code = $LASTEXITCODE; if ($code -ne 0) { Write-Host ''; Write-Host "로그인 실패(종료 코드 $code). 위 오류를 확인한 뒤 Enter를 누르면 창이 닫힙니다."; [void][Console]::ReadLine() }; exit $code`
+  const script = `${setHome}; & ${acc.provider} ${acc.provider === 'claude' ? 'auth login' : 'login'}; $code = $LASTEXITCODE; if ($code -ne 0) { Write-Host ''; Write-Host "${t('ai:loginTerminal')}"; [void][Console]::ReadLine() }; exit $code`
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   const launcher = `Start-Process powershell.exe -Wait -PassThru -ArgumentList @('-NoProfile','-EncodedCommand','${encoded}') | ForEach-Object { exit $_.ExitCode }`
   await new Promise<void>((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-Command', launcher], { windowsHide: true })
     children.set(child as ChildProcessWithoutNullStreams, () => { child.stdin?.end() })
     child.once('error', reject)
-    child.once('exit', code => { children.delete(child as ChildProcessWithoutNullStreams); log.info('adapter', `login window ${acc.provider} ${acc.id} exit code=${code} duration=${Date.now() - start}ms`); code === 0 ? resolve() : reject(new Error('로그인을 마치지 못했습니다. 다시 시도해 주세요.')) })
+    child.once('exit', code => { children.delete(child as ChildProcessWithoutNullStreams); log.info('adapter', `login window ${acc.provider} ${acc.id} exit code=${code} duration=${Date.now() - start}ms`); code === 0 ? resolve() : reject(new Error(t('ai:retryLogin'))) })
   })
 }
 

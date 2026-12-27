@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SubagentState } from '../src/main/adapters/types'
@@ -41,9 +42,9 @@ test('Claude turn-end view refreshes reuse the official history, including after
     assert.equal(reads, 2, 'idle과 이어지는 refresh는 공식 기록을 다시 읽지 않는다')
 
     await service.send(sessionId, '이어지는 질문')
-    await waitFor(() => !!adapter.sessions[1]?.sent.length)
-    assert.equal(adapter.opens[1].resumeId, sessionId)
-    adapter.sessions[1].emit({ t: 'done', text: '이어지는 답변' })
+    await waitFor(() => adapter.sessions[0].sent.length === 2)
+    assert.equal(adapter.sessions[0].sessionId, sessionId)
+    adapter.sessions[0].emit({ t: 'done', text: '이어지는 답변' })
     await waitFor(() => !service.snapshot(sessionId).active)
     const done = await service.refreshForView(sessionId, false)
     assert.ok(done.messages.some(message => message.text === '이어지는 답변'))

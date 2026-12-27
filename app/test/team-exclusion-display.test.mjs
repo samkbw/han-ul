@@ -1,3 +1,4 @@
+import './helpers/i18n.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -70,7 +71,7 @@ test('늦게 끝난 사용량 조회는 메인에서 팀 모드를 다시 계산
   const ipc = read('main/ipc.ts')
   const strip = read('renderer/src/components/TeamStrip.tsx')
   assert.match(strip, /invoke\('accounts.usage', m.accountId, conversationId\)/)
-  assert.match(ipc, /'accounts.usage': async \(id, conversationId\) => \{[\s\S]*?orchestra.usageForTeam\(conversationId, id\)/)
+  assert.match(ipc, /'accounts.usage': async \(id, conversationId, recheck\) => \{[\s\S]*?orchestra.usageForTeam\(conversationId, id\)/)
   assert.match(ipc, /onTeamModeChanged = \(conversationId, mode\) => registry.broadcast\(CHAT_EVENT, \{ conversationId, event: \{ t: 'teamModeChanged', mode \}/)
   assert.match(strip, /event.t === 'teamModeChanged'[\s\S]*?setMode\(\{ target: modeTarget, value: event.mode \}\)/)
 })

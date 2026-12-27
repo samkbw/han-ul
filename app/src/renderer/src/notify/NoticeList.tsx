@@ -1,4 +1,5 @@
 // 한울 알림 창 화면: 앱과 같은 테마 변수로 카드를 그리고, 높이를 메인에 알려 창 크기를 맞춘다.
+import { t } from '../../../shared/i18n'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import iconUrl from '../../../../build/icon.svg?url'
 import type { NoticeItem } from '@shared/notice'
@@ -18,12 +19,12 @@ function NoticeCard({ item }: { item: NoticeItem }) {
     onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={() => noticeApi.click(item.id)}>
     <img className="notice-icon" src={iconUrl} alt="" width={28} height={28} />
     <div className="notice-text">
-      <div className="notice-head"><span className="notice-app">한울</span></div>
+      <div className="notice-head"><span className="notice-app">{t('common:appName')}</span></div>
       <strong className="notice-title">{item.title}</strong>
       <p className="notice-body-text">{item.body}</p>
       {item.action && <button type="button" className="small notice-action" onClick={e => { e.stopPropagation(); noticeApi.click(item.id) }}>{item.action}</button>}
     </div>
-    <button type="button" className="icon-btn notice-close" aria-label="알림 닫기" title="닫기"
+    <button type="button" className="icon-btn notice-close" aria-label={t('common:closeNotice')} title={t('common:close')}
       onClick={e => { e.stopPropagation(); noticeApi.close(item.id) }}>×</button>
   </div>
 }

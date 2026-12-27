@@ -1,3 +1,5 @@
+import { t } from '../../../shared/i18n'
+import { formatDate, formatMonth } from '../../../shared/i18n/format'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Occurrence, ScheduleInput, SchedulePanelView } from '@shared/schedule'
 import { SCHEDULE_PREVIEW_DAYS } from '@shared/schedule'
@@ -8,8 +10,8 @@ import { ScheduleDialog, ScheduleEditor, ScheduleRemoval } from './ScheduleDialo
 import { ScheduleCalendar } from './ScheduleCalendar'
 import { positionSchedulePopover, ScheduleRecord } from './ScheduleRecord'
 
-const sectionNames = { selected: '선택한 날짜 일정', ongoing: '진행 중', upcoming: '예정 일정', tasks: '할 일 (일정 미지정)', past: '미완료 기록' }
-type Section = keyof typeof sectionNames
+const sectionLabels = () => ({ selected: t('schedule:selected'), ongoing: t('schedule:ongoing'), upcoming: t('schedule:upcoming'), tasks: t('schedule:unscheduledTasks'), past: t('schedule:incomplete') })
+type Section = keyof ReturnType<typeof sectionLabels>
 const defaults: Section[] = ['selected', 'ongoing', 'upcoming', 'tasks', 'past']
 const layoutKey = 'hanul.schedule.layout'
 type Layout = { order?: Section[]; main?: Record<string, boolean>; mini?: Record<string, boolean>; mainRows?: Partial<Record<Section, boolean>>; miniRows?: Partial<Record<Section, boolean>> }
@@ -18,6 +20,7 @@ function readLayout(): Layout {
 }
 
 export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClose?: () => void }) {
+  const sectionNames = sectionLabels()
   const today = localDay(Date.now())
   const mode = mini ? 'mini' : 'main'
   const [date, setDate] = useState(today)
@@ -126,37 +129,37 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
         onCopy={row => setEditor({ date: today, item: row })}
         onRemove={(row, action) => setConfirm({ item: row, action })}
         suggestCompletion={key === 'past' && data?.settings.notifications !== false && item.notifications !== false && item.status !== 'later' && (item.endDate ?? item.date) >= shiftDay(today, -7)} />)}
-      {!items.length && <p className="muted">표시할 항목이 없습니다.</p>}
+      {!items.length && <p className="muted">{t('schedule:empty')}</p>}
       {items.length > limit && <button className="small" onClick={() => (() => { const next = { ...expanded, [key]: !expanded[key] }; setExpanded(next); saveLayout({ [mini ? 'miniRows' : 'mainRows']: next }) })()}>
-        {expanded[key] ? '접기' : '나머지 ' + (items.length - limit) + '건 보기'}</button>}
+        {expanded[key] ? t('common:collapse') : t('schedule:remaining', { count: items.length - limit })}</button>}
     </>
   }
   const rows = { selected: data?.selected ?? [], ongoing: data?.ongoing ?? [], upcoming: data?.upcoming ?? [], tasks: data?.unscheduled ?? [], past: data?.past ?? [] }
   const monthDate = new Date(month + 'T12:00')
   const selectedDate = new Date(date + 'T12:00')
-  const fullDate = new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' }).format(selectedDate)
-  const compactDate = new Intl.DateTimeFormat('ko-KR', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(selectedDate)
-  return <section className="schedule-panel schedule-calendar-panel" aria-label="일정 목록">
-    <header className="schedule-panel-header"><strong>일정</strong><div className="schedule-header-actions">
-      <button className="small schedule-wide-action" onClick={() => setOrderDraft(order)}>순서 변경</button>
-      <button className="small schedule-wide-action" onClick={openSearch}>기록 검색</button>
-      <button ref={overflow} className="icon-btn schedule-overflow" aria-label="일정 메뉴" popoverTarget={actions}>⋯</button>
+  const fullDate = formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'long' })
+  const compactDate = formatDate(selectedDate, { month: 'numeric', day: 'numeric', weekday: 'short' })
+  return <section className="schedule-panel schedule-calendar-panel" aria-label={t('schedule:eventList')}>
+    <header className="schedule-panel-header"><strong>{t('common:schedule')}</strong><div className="schedule-header-actions">
+      <button className="small schedule-wide-action" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
+      <button className="small schedule-wide-action" onClick={openSearch}>{t('schedule:search')}</button>
+      <button ref={overflow} className="icon-btn schedule-overflow" aria-label={t('schedule:menu')} popoverTarget={actions}>⋯</button>
       <div popover="auto" id={actions} className="schedule-menu" onToggle={event => positionSchedulePopover(event.currentTarget, overflow.current)}>
-        <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={() => setOrderDraft(order)}>순서 변경</button>
-        <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={openSearch}>기록 검색</button>
+        <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
+        <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={openSearch}>{t('schedule:search')}</button>
       </div>
-      <button className="small primary" aria-label="일정 추가" title="일정 추가" onClick={() => setEditor({ date: '' })}>＋<span> 일정 추가</span></button>
-      {onClose && <button className="icon-btn" aria-label="일정 닫기" onClick={onClose}>×</button>}
+      <button className="small primary" aria-label={t('schedule:addEvent')} title={t('schedule:addEvent')} onClick={() => setEditor({ date: '' })}>＋<span>{t('schedule:addEventText')}</span></button>
+      {onClose && <button className="icon-btn" aria-label={t('schedule:close')} onClick={onClose}>×</button>}
     </div></header>
     {error && <p className="error-text" role="alert">{error}</p>}
     <section className="schedule-section">
-      <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>달력
+      <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>{t('schedule:calendar')}
         {!isOpen('calendar') && <span className="schedule-count">{compactDate}</span>}</button>
       {isOpen('calendar') && <><div className="schedule-calendar-header">
-        <button className="small" aria-label="이전 달" onClick={() => moveMonth(-1)}>‹</button>
-        <strong>{monthDate.getFullYear()}년 {monthDate.getMonth() + 1}월</strong>
-        <button className="small" aria-label="다음 달" onClick={() => moveMonth(1)}>›</button>
-        <button className="small" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>오늘</button>
+        <button className="small" aria-label={t('schedule:previousMonth')} onClick={() => moveMonth(-1)}>‹</button>
+        <strong>{formatMonth(monthDate)}</strong>
+        <button className="small" aria-label={t('schedule:nextMonth')} onClick={() => moveMonth(1)}>›</button>
+        <button className="small" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>{t('schedule:today')}</button>
       </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={setDate} /></>}
     </section>
     {order.filter(key => key === 'upcoming' ? data?.settings.showUpcoming !== false : key === 'past' ? data?.settings.showPast !== false : true).map(key => <section key={key} className={'schedule-section schedule-section-' + key + (dragOver?.section === key ? dragOver.after ? ' drop-after' : ' drop-before' : '')}
@@ -172,31 +175,31 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
       }}>
       <div className="schedule-section-head" data-dragging={!orderDraft && dragging === key ? true : undefined} draggable onDragStart={event => { moving.current = key; setDragging(key); event.dataTransfer.setData('text/plain', key) }}
         onDragEnd={() => { moving.current = undefined; setDragOver(undefined); setDragging(undefined) }}>
-        <button className="schedule-disclosure schedule-disclosure-icon" aria-label={sectionNames[key] + (isOpen(key) ? ' 접기' : ' 펼치기')}
+        <button className="schedule-disclosure schedule-disclosure-icon" aria-label={t(isOpen(key) ? 'schedule:collapse' : 'schedule:expand', { section: sectionNames[key] })}
           aria-expanded={isOpen(key)} onClick={() => toggle(key)} />
         {key === 'selected' ? <strong title={fullDate}><span className="schedule-date-full">{fullDate}</span><span className="schedule-date-compact">{compactDate}</span>
-          {date === (data?.today ?? today) && ' · 오늘'}</strong> : <strong>{sectionNames[key]}</strong>}
-        <span className="schedule-count">{key === 'past' && !older ? rows[key].length + (data?.olderPending ?? 0) : rows[key].length}건</span>
-        {key === 'selected' && <button className="small schedule-add-day" aria-label="이 날짜에 추가" title="이 날짜에 추가" onClick={() => setEditor({ date })}>＋<span> 이 날짜에 추가</span></button>}
+          {date === (data?.today ?? today) && t('schedule:todayMarker')}</strong> : <strong>{sectionNames[key]}</strong>}
+        <span className="schedule-count">{t('schedule:count', { count: key === 'past' && !older ? rows[key].length + (data?.olderPending ?? 0) : rows[key].length })}</span>
+        {key === 'selected' && <button className="small schedule-add-day" aria-label={t('schedule:addDay')} title={t('schedule:addDay')} onClick={() => setEditor({ date })}>＋<span>{t('schedule:addDayText')}</span></button>}
       </div>
       {isOpen(key) && <>{key === 'selected' && holidays[date] && <p className="schedule-holiday-name">{holidays[date]}</p>}{renderRows(key, rows[key])}
-        {key === 'past' && !!data?.olderPending && <button className="small" onClick={() => setOlder(!older)}>{older ? '최근 ' + (data.settings.pastDays ?? SCHEDULE_PREVIEW_DAYS) + '일' : '전체 보기'}</button>}</>}
+        {key === 'past' && !!data?.olderPending && <button className="small" onClick={() => setOlder(!older)}>{older ? t('schedule:recent', { count: data.settings.pastDays ?? SCHEDULE_PREVIEW_DAYS }) : t('schedule:showAll')}</button>}</>}
     </section>)}
     {editor && data && <ScheduleEditor {...editor} settings={data.settings} busy={busy} error={error}
       onSave={save} onClose={() => setEditor(undefined)} />}
-    {search && <ScheduleDialog title="기록 검색" onClose={() => setSearch(undefined)}>
-      <label>제목, 내용, 날짜 또는 상태<input type="search" autoFocus value={search.query} onChange={e => setSearch({ query: e.target.value, limit: 30 })} /></label>
+    {search && <ScheduleDialog title={t('schedule:search')} onClose={() => setSearch(undefined)}>
+      <label>{t('schedule:searchLabel')}<input type="search" autoFocus value={search.query} onChange={e => setSearch({ query: e.target.value, limit: 30 })} /></label>
       {results.map(item => <ScheduleRecord key={item.id + ':' + item.date + ':' + item.status} item={item} disabled={busy}
         onSeparate={openSeparate} onMark={mark}
         onChange={row => setEditor({ date: row.date, item: row, editing: true })}
         onRemove={(row, action) => setConfirm({ item: row, action })} />)}
-      {!results.length && <p className="muted">검색 결과가 없습니다.</p>}
-      {results.length >= search.limit && <button className="small" onClick={() => setSearch({ ...search, limit: search.limit + 30 })}>더 보기</button>}
+      {!results.length && <p className="muted">{t('schedule:noResults')}</p>}
+      {results.length >= search.limit && <button className="small" onClick={() => setSearch({ ...search, limit: search.limit + 30 })}>{t('schedule:more')}</button>}
     </ScheduleDialog>}
     {confirm && <ScheduleRemoval {...confirm} busy={busy} onClose={() => setConfirm(undefined)}
       run={work => void run(work, () => setConfirm(undefined))} />}
-    {orderDraft && <ScheduleDialog title="표시 순서" onClose={() => setOrderDraft(undefined)}>
-      <p className="muted">손잡이를 끌어 순서를 바꿉니다.</p>
+    {orderDraft && <ScheduleDialog title={t('schedule:order')} onClose={() => setOrderDraft(undefined)}>
+      <p className="muted">{t('schedule:drag')}</p>
       {orderDraft.map((key, index) => <div key={key} className="schedule-order-row" onDragOver={event => event.preventDefault()} onDrop={event => {
         event.preventDefault()
         const source = event.dataTransfer.getData('text/plain') as Section
@@ -205,11 +208,11 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
         <span draggable className="schedule-order-grip" data-dragging={dragging === key ? true : undefined} onDragEnd={() => setDragging(undefined)}
           onDragStart={event => { setDragging(key); event.dataTransfer.setData('text/plain', key) }}>⠿</span>
         <span>{sectionNames[key]}</span>
-        <button className="small" disabled={!index} aria-label={sectionNames[key] + ' 위로'} onClick={() => setOrderDraft(relocate(orderDraft, key, orderDraft[index - 1], false))}>↑</button>
-        <button className="small" disabled={index === orderDraft.length - 1} aria-label={sectionNames[key] + ' 아래로'} onClick={() => setOrderDraft(relocate(orderDraft, key, orderDraft[index + 1], true))}>↓</button>
+        <button className="small" disabled={!index} aria-label={t('schedule:moveUp', { section: sectionNames[key] })} onClick={() => setOrderDraft(relocate(orderDraft, key, orderDraft[index - 1], false))}>↑</button>
+        <button className="small" disabled={index === orderDraft.length - 1} aria-label={t('schedule:moveDown', { section: sectionNames[key] })} onClick={() => setOrderDraft(relocate(orderDraft, key, orderDraft[index + 1], true))}>↓</button>
       </div>)}
-      <div className="schedule-actions"><button className="small" onClick={() => setOrderDraft(defaults)}>기본 순서</button>
-        <button className="small primary" onClick={() => { saveLayout({ order: orderDraft }); setOrderDraft(undefined) }}>저장</button></div>
+      <div className="schedule-actions"><button className="small" onClick={() => setOrderDraft(defaults)}>{t('schedule:defaultOrder')}</button>
+        <button className="small primary" onClick={() => { saveLayout({ order: orderDraft }); setOrderDraft(undefined) }}>{t('common:save')}</button></div>
     </ScheduleDialog>}
   </section>
 }

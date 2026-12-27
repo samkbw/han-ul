@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { CodexPlugins } from '../src/main/codexPlugins'

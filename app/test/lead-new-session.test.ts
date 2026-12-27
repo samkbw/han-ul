@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseHandoff } from '../src/main/conversation/handoff'
@@ -342,7 +343,7 @@ for (const questioned of [false, true]) test(`worker ${questioned ? 'question' :
         jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask_lead', arguments: { question: 'Which file?' } }
       })
       assert.equal(response.status, 200)
-      assert.match(await response.text(), /이번 턴을 마치고/)
+      assert.match(await response.text(), /End this turn/)
     }
     worker.emit({ t: 'tool', name: 'worker after handoff', phase: 'start' })
     worker.emit({ t: 'done', text: 'worker done' })

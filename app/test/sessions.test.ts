@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { migrations } from '../src/main/store/migrations'

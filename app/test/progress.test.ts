@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 서브에이전트 이벤트·진행 카드 상태·화면 모드 시험 (가짜 CLI 프로세스, AI 호출 없음).
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

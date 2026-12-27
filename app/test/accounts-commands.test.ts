@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 계정·명령·크기: 로그인 정보 읽기·가리기, 연결 끊기·계정 지우기(가짜 도구), '/' 명령 목록, 칸 폭
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 한도 없는 계정과 한도에 막힌 계정(0.1.24): 공식 값만으로 가르고, 배정 순서·제외·풀림을 확인한다
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

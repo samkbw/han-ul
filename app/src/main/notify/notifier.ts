@@ -1,4 +1,5 @@
 // 알림 규칙: 언제·무엇을 알릴지만 정한다 (실제 Electron 연결은 electron.ts)
+import { t } from '../../shared/i18n'
 import { events } from '../events'
 import { log } from '../log'
 import { permissionRequester } from '../../shared/ipc-types'
@@ -54,18 +55,18 @@ export class Notifier {
     this.off.push(
       events.on('turn.finished', e => {
         if (e.status === 'cancelled') this.drop(e.conversationId)
-        else if (e.status === 'done') this.push({ conversationId: e.conversationId, text: '답이 왔습니다' })
+        else if (e.status === 'done') this.push({ conversationId: e.conversationId, text: t('notify:reply') })
       }),
       events.on('task.finished', e => {
-        const who = WORKER_NAME[e.provider ?? ''] ?? 'AI 팀'
-        if (e.status === 'done') this.push({ conversationId: e.conversationId, text: `${who} 작업 끝: ${e.title ?? ''}` })
-        else if (e.status === 'error') this.push({ conversationId: e.conversationId, text: `${who} 작업 실패: ${e.title ?? ''}`, urgent: 'failure' })
-        else if (e.status === 'question') this.push({ conversationId: e.conversationId, text: `팀원 질문: ${e.question ?? e.title ?? ''}`, urgent: 'question' })
+        const who = WORKER_NAME[e.provider ?? ''] ?? t('notify:team')
+        if (e.status === 'done') this.push({ conversationId: e.conversationId, text: t('notify:taskDone', { worker: who, task: e.title ?? '' }) })
+        else if (e.status === 'error') this.push({ conversationId: e.conversationId, text: t('notify:taskFailed', { worker: who, task: e.title ?? '' }), urgent: 'failure' })
+        else if (e.status === 'question') this.push({ conversationId: e.conversationId, text: t('notify:question', { question: e.question ?? e.title ?? '' }), urgent: 'question' })
       }),
       events.on('permission.requested', r => {
         this.permissions.add(r.id)
         this.push({ conversationId: r.conversationId ?? this.deps.conversationOfSession(r.sessionId),
-          text: `권한 요청 · ${permissionRequester(r)} · ${r.tool}`, urgent: 'permission', permissionId: r.id, tabScoped: r.tabScoped })
+          text: t('notify:permission', { requester: permissionRequester(r), tool: r.tool }), urgent: 'permission', permissionId: r.id, tabScoped: r.tabScoped })
       }),
       events.on('permission.answered', r => {
         this.permissions.delete(r.id)
@@ -84,8 +85,8 @@ export class Notifier {
   usageSolo(conversationId: string, teammateStopPercent: number): void {
     try {
       if (!this.deps.enabled()) return
-      const title = '한울 팀 · 단독 사용으로 전환'
-      const body = `팀원 사용량이 팀원 배정 기준에 도달했습니다. 원하면 팀 영역의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’ 스위치를 켜세요.`
+      const title = t('notify:solo')
+      const body = t('notify:limit', { percent: teammateStopPercent })
       if (this.deps.show({ title, body }, () => this.deps.open(conversationId))) {
         log.info('notify', `shown usage solo conversation=${conversationId}`)
       }
@@ -128,7 +129,7 @@ export class Notifier {
       if (!this.deps.enabled() || this.seen(item)) return
       const { leads, workers, questions, queued } = this.deps.activity()
       const permissions = this.permissions.size
-      const counts = [leads && `리드 ${leads}`, workers && `팀원 ${workers}`, queued && `대기열 ${queued}`].filter(Boolean)
+      const counts = [leads && t('notify:lead', { status: leads }), workers && t('notify:worker', { status: workers }), queued && t('notify:queue', { status: queued })].filter(Boolean)
       // 보내기 전에 이미 답한 질문·권한 요청은 알리지 않는다
       if ((item.urgent === 'question' && !questions) || (item.permissionId && !this.permissions.has(item.permissionId))) {
         log.info('notify', `skip answered ${item.urgent} conversation=${item.conversationId ?? '-'}`)
@@ -137,8 +138,8 @@ export class Notifier {
       // 메신저 방 대화는 작업 카드 대신 메시지 카드(방 제목·답 미리보기), 누르면 그 방을 연다
       const room = item.conversationId && !item.tabScoped ? this.deps.room?.(item.conversationId) : undefined
       if (room) {
-        const body = item.urgent === 'failure' ? '답을 받지 못했습니다'
-          : item.urgent === 'question' || item.urgent === 'permission' ? '확인이 필요합니다' : short(room.preview() ?? item.text)
+        const body = item.urgent === 'failure' ? t('notify:noReply')
+          : item.urgent === 'question' || item.urgent === 'permission' ? t('notify:attention') : short(room.preview() ?? item.text)
         if (this.deps.show({ title: room.title, body, urgent: !!item.urgent }, () => room.open())) {
           slot.last = this.deps.now()
           log.info('notify', `shown room message conversation=${item.conversationId} urgent=${item.urgent ?? '-'}`)
@@ -152,8 +153,8 @@ export class Notifier {
         log.info('notify', `skip still running conversation=${item.conversationId ?? '-'} ${counts.join(' · ')}`)
         return
       }
-      const title = waiting ? '❗ 확인 필요'
-        : item.urgent === 'failure' ? '⚠️ 작업 실패' : '✅ 모두 끝남'
+      const title = waiting ? t('notify:attentionIcon')
+        : item.urgent === 'failure' ? t('notify:failedIcon') : t('notify:doneIcon')
       const body = short(item.conversationId ? `${this.deps.conversationTitle(item.conversationId)}: ${item.text}` : item.text)
       if (this.deps.show({ title, body, urgent: !!item.urgent || waiting }, () => this.deps.open(item.conversationId))) {
         slot.last = this.deps.now()

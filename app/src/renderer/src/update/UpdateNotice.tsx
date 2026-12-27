@@ -1,3 +1,5 @@
+import { i18n, t } from '../../../shared/i18n'
+import { formatNumber } from '../../../shared/i18n/format'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useBackdropDismiss } from '../useBackdropDismiss'
@@ -39,15 +41,15 @@ function ReleaseNotesDialog({ state }: { state: UpdateState }) {
   const notes = state.releaseNotes!
   const html = /<\/?(?:p|div|ul|ol|li|h[1-6]|br|a|strong|em|pre|code)\b/i.test(notes.notes)
   const fullText = html ? new DOMParser().parseFromString(notes.notes.replace(/<\/(?:p|div|li|h[1-6]|pre)>|<br\s*\/?>/gi, '$&\n'), 'text/html').body.textContent ?? '' : notes.notes
-  const text = releaseNotesFor(fullText, navigator.language)
+  const text = releaseNotesFor(fullText, i18n.language)
   return <dialog ref={dialog} className="modal update-dialog" aria-modal="true" aria-labelledby="release-title" {...backdrop}
     onCancel={event => { event.preventDefault(); request() }}>
     <main className="update-window">
-      <DialogHead onClose={close}><h2 id="release-title">한울 {notes.version}의 새로운 기능</h2></DialogHead>
-      <div className="update-release-notes">{!text.trim() ? <p>GitHub 릴리스 노트에서 변경 내용을 확인해 주세요.</p> : html ? <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p> : <Markdown skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}>{text}</Markdown>}</div>
-      <button type="button" className="update-release" onClick={() => void api.openUpdateRelease().catch(e => setError(errText(e)))}>GitHub 릴리스 노트 보기</button>
+      <DialogHead onClose={close}><h2 id="release-title">{t('update:notes', { version: notes.version })}</h2></DialogHead>
+      <div className="update-release-notes">{!text.trim() ? <p>{t('update:notesHint')}</p> : html ? <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p> : <Markdown skipHtml components={{ a: ({ children }) => <span>{children}</span>, img: () => null }}>{text}</Markdown>}</div>
+      <button type="button" className="update-release" onClick={() => void api.openUpdateRelease().catch(e => setError(errText(e)))}>{t('update:viewNotes')}</button>
       {error && <p role="alert" className="update-error">{error}</p>}
-      <div className="update-actions"><button ref={closeButton} type="button" onClick={close}>닫기</button></div>
+      <div className="update-actions"><button ref={closeButton} type="button" onClick={close}>{t('common:close')}</button></div>
     </main>
   </dialog>
 }
@@ -82,33 +84,33 @@ function UpdateDialog({ state }: { state: UpdateState }) {
   return <dialog ref={dialog} className="modal update-dialog" aria-modal="true" aria-labelledby="update-title" {...backdrop}
     onCancel={event => { event.preventDefault(); request() }}>
     <main className="update-window">
-    <DialogHead onClose={() => run(api.closeUpdateWindow)} disabled={restarting}><h2 id="update-title">{ready ? (state.installerFallback ? '한울 미리 설치 실패' : '한울 업데이트 준비 완료') : '한울 업데이트 확인'}</h2></DialogHead>
+    <DialogHead onClose={() => run(api.closeUpdateWindow)} disabled={restarting}><h2 id="update-title">{ready ? (state.installerFallback ? t('update:stageFailed') : t('update:ready')) : t('update:check')}</h2></DialogHead>
     {ready ? <>
-      <p className="update-versions">버전 {state.currentVersion} → {state.version}</p>
-      <p>{state.installerFallback ? '설치 파일로 업데이트할 수 있습니다.' : '한울을 다시 시작하면 새 버전이 설치됩니다.'}</p>
+      <p className="update-versions">{t('update:version', { current: state.currentVersion, next: state.version ?? '' })}</p>
+      <p>{state.installerFallback ? t('update:useInstaller') : t('update:restartHint')}</p>
     </> : <>
-      <p className="update-versions">현재 버전 {state?.currentVersion ?? '…'}</p>
-      {state?.version && <p>새 버전 {state.version}</p>}
+      <p className="update-versions">{t('update:current', { version: state?.currentVersion ?? '…' })}</p>
+      {state?.version && <p>{t('update:newVersion', { version: state.version })}</p>}
       <div role="status" aria-live="polite">
-        {(!state || state.status === 'idle' || state.status === 'checking') && <p>업데이트 확인 중…</p>}
-        {state?.status === 'development' && <p>개발 버전에서는 업데이트를 사용할 수 없습니다.</p>}
-        {state?.status === 'latest' && <p>최신 버전을 사용 중입니다</p>}
-        {state.status === 'staging' && <p>미리 설치 중…</p>}
+        {(!state || state.status === 'idle' || state.status === 'checking') && <p>{t('update:checking')}</p>}
+        {state?.status === 'development' && <p>{t('update:development')}</p>}
+        {state?.status === 'latest' && <p>{t('update:latest')}</p>}
+        {state.status === 'staging' && <p>{t('update:staging')}</p>}
         {downloading && <div className="update-progress">
-          <p>새 버전 다운로드 중… {state.percent === undefined ? '' : `${Math.floor(state.percent)}%`}</p>
-          <progress max={100} value={state.percent} aria-label="다운로드 진행률" />
+          <p>{t('update:download', { progress: state.percent === undefined ? '' : `${formatNumber(Math.floor(state.percent))}%` })}</p>
+          <progress max={100} value={state.percent} aria-label={t('update:progress')} />
         </div>}
       </div>
     </>}
-    {state?.version && <button type="button" className="update-release" onClick={() => run(api.openUpdateRelease)}>변경 내용 보기</button>}
+    {state?.version && <button type="button" className="update-release" onClick={() => run(api.openUpdateRelease)}>{t('update:changes')}</button>}
     {state?.message && <p className="update-error" role="alert">{state.message}</p>}
     {error && <p className="update-error" role="alert">{error}</p>}
-    {restarting && <p role="status">업데이트 준비 중…</p>}
+    {restarting && <p role="status">{t('update:preparing')}</p>}
     <div className="update-actions">
       {ready ? <>
-        <button ref={closeButton} type="button" disabled={restarting} onClick={() => run(api.deferUpdate)}>나중에</button>
-        <button type="button" className="update-primary" disabled={restarting} onClick={restart}>{state.installerFallback ? '설치 파일로 업데이트' : '지금 다시 시작'}</button>
-      </> : <button ref={closeButton} type="button" onClick={() => run(api.closeUpdateWindow)}>닫기</button>}
+        <button ref={closeButton} type="button" disabled={restarting} onClick={() => run(api.deferUpdate)}>{t('update:later')}</button>
+        <button type="button" className="update-primary" disabled={restarting} onClick={restart}>{state.installerFallback ? t('update:installer') : t('update:restart')}</button>
+      </> : <button ref={closeButton} type="button" onClick={() => run(api.closeUpdateWindow)}>{t('common:close')}</button>}
     </div>
     </main>
   </dialog>

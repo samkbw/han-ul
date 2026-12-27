@@ -1,4 +1,5 @@
 // 앱 설정(키-값).
+import { t } from '../../shared/i18n'
 import type { DB } from './db'
 import type { PaneWidths, TerminalLayout } from '../../shared/ipc-types'
 import { clampTerminal } from '../../shared/terminalLayout'
@@ -37,7 +38,7 @@ export function getPaneWidths(db: DB): PaneWidths {
   try { return clampPanes(JSON.parse(readSetting(db, 'paneWidths') ?? 'null')) } catch { return clampPanes(null) }
 }
 export function setPaneWidths(db: DB, widths: PaneWidths): PaneWidths {
-  if (!widths || typeof widths !== 'object') throw new Error('칸 폭을 확인해 주세요.')
+  if (!widths || typeof widths !== 'object') throw new Error(t('main:invalidWidth'))
   const clamped = clampPanes(widths)
   saveSetting(db, 'paneWidths', JSON.stringify(clamped))
   return clamped
@@ -48,7 +49,7 @@ export function getTerminalLayout(db: DB): TerminalLayout {
   try { return clampTerminal(JSON.parse(readSetting(db, 'terminal.layout') ?? 'null')) } catch { return clampTerminal(null) }
 }
 export function setTerminalLayout(db: DB, layout: TerminalLayout): TerminalLayout {
-  if (!layout || typeof layout !== 'object') throw new Error('터미널 위치를 확인해 주세요.')
+  if (!layout || typeof layout !== 'object') throw new Error(t('main:invalidTerminal'))
   const clamped = clampTerminal(layout)
   saveSetting(db, 'terminal.layout', JSON.stringify(clamped))
   return clamped

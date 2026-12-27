@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { ClaudeRemoteControl } from './claudeRemoteControl'
 import { remoteControlAutoEnable } from '../../shared/remoteControl'
 import { ClaudeMods } from './claudeMods'
@@ -36,10 +37,10 @@ export function claudeWithoutPlan(account: any): boolean {
 }
 /** 오류로 끝난 턴이 한도에 막힌 것인지. 공식 SDKAssistantMessageError와 SDKRateLimitInfo만 보고, 잠깐 몰린 경우(rejected 없음)는 막힘이 아니다 */
 export function claudeBlock(error: unknown, limit: any): UsageBlock | undefined {
-  if (error === 'billing_error') return { reason: '결제·크레딧 문제' }
-  if (error === 'account_on_hold') return { reason: '계정 사용 정지' }
+  if (error === 'billing_error') return { reason: t('ai:billing') }
+  if (error === 'account_on_hold') return { reason: t('ai:suspended') }
   if (error !== 'rate_limit' || limit?.status !== 'rejected') return
-  return { reason: '사용 한도', ...(typeof limit.resetsAt === 'number' ? { resetsAt: limit.resetsAt } : {}) }
+  return { reason: t('ai:usageLimit'), ...(typeof limit.resetsAt === 'number' ? { resetsAt: limit.resetsAt } : {}) }
 }
 
 export function claudeSettings(value: any): ProgramSettings {
@@ -121,7 +122,7 @@ export class ClaudeAdapter implements Adapter {
       write(child, { type: 'control_request', request_id: id, request })
     })
     try {
-      const info = await ask({ subtype: 'initialize' }, 120000, 'Claude 시작 정보를 제때 받지 못했습니다.')
+      const info = await ask({ subtype: 'initialize' }, 120000, t('ai:claudeStartup'))
       installed = { installed: true, version: info.claude_code_version ? `${info.claude_code_version} (Claude Code)` : undefined }
       this.installed = Promise.resolve(installed)
       const modelInfo = claudeModelInfo(info.models)
@@ -207,7 +208,7 @@ export class ClaudeAdapter implements Adapter {
     const id = crypto.randomUUID()
     try {
       return await new Promise<SlashCommand[]>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Claude 명령 목록을 제때 받지 못했습니다.')), 30000)
+        const timer = setTimeout(() => reject(new Error(t('ai:claudeCommands'))), 30000)
         child.once('exit', code => { clearTimeout(timer); reject(new Error(`Claude process exited (${code})`)) })
         lines(child, m => { if (m.type === 'control_response' && m.response?.request_id === id) { clearTimeout(timer); resolve(claudeCommands(m.response.response ?? {})) } })
         write(child, { type: 'control_request', request_id: id, request: { subtype: 'initialize' } })
@@ -219,7 +220,7 @@ export class ClaudeAdapter implements Adapter {
   /** From the initialize answer of check(); runs check once when nothing was read yet. */
   async listModelInfo(acc: Account): Promise<ModelInfo[]> {
     const info = await (this.modelInfo.get(accountKey(acc)) ?? this.check(acc).then(r => r.modelInfo ?? []))
-    if (!info.length) throw new Error('Claude 모델 목록을 읽지 못했습니다.')
+    if (!info.length) throw new Error(t('ai:claudeModels'))
     return info
   }
   async listModels(acc: Account): Promise<string[]> { return (await this.listModelInfo(acc)).map(m => m.value) }
@@ -232,7 +233,7 @@ export class ClaudeAdapter implements Adapter {
     const help = this.helpEfforts ??= command(this.spawnFn, 'claude', ['--help']).then(help => {
       const index = help.search(/--effort\b/)
       const line = index < 0 ? undefined : help.slice(index).split(/\n(?=\s*--)/)[0]
-      if (!line) { log.info('claude', '설치된 Claude는 생각 깊이 선택을 지원하지 않습니다. AI 기본값을 따릅니다.'); return ['default'] }
+      if (!line) { log.info('claude', t('ai:effortDefault')); return ['default'] }
       const values = ['low', 'medium', 'high', 'xhigh', 'max'].filter(value => new RegExp(`\\b${value}\\b`).test(line))
       return ['default', ...values]
     })
@@ -260,14 +261,14 @@ export class ClaudeAdapter implements Adapter {
         const read = this.usage.get(acc.id)
         if (read && read !== cached) return read
       }
-      if (this.withoutPlan.get(acc.id) || this.usage.get(acc.id)?.unlimited) throw new Error('사용량을 읽지 못했습니다.')
+      if (this.withoutPlan.get(acc.id) || this.usage.get(acc.id)?.unlimited) throw new Error(t('ai:usageFailed'))
       const session = await this.open({ acc, cwd: acc.home, role: 'worker', instructions: '' })
       const timer = setTimeout(() => { void session.close() }, 60000)
       try {
         for await (const event of session.send('Reply with just: ok')) if (event.t === 'error') throw new Error(event.message)
         await this.planReads.get(acc.id)
         const result = this.usage.get(acc.id)
-        if (!result?.windows.length || result === cached) throw new Error('사용량을 읽지 못했습니다.')
+        if (!result?.windows.length || result === cached) throw new Error(t('ai:usageFailed'))
         return result
       } finally { clearTimeout(timer); await session.close() }
     })()
@@ -465,7 +466,7 @@ export class ClaudeAdapter implements Adapter {
         lastRemoteStatus = remote.state.status
       }
       remoteChanged()
-    }, text => noticeHandler?.({ t: 'notice', kind: 'remote-control', label: text, text: '' }))
+    }, text => noticeHandler?.({ t: 'notice', kind: remote.state.status === 'connected' ? 'remote-control/active' : 'remote-control', label: text, text: '' }))
     const mods = new ClaudeMods(control, () => this.onModsChanged?.(session.sessionId))
     let composerOptions: import('../../shared/ipc-types').ClaudeComposerOptions = {}
     let composerSupported = true
@@ -499,7 +500,7 @@ export class ClaudeAdapter implements Adapter {
         if (!composerSupported) return { agents: composerOptions.agents }
         try {
           if (outputStyle !== undefined) {
-            if (!composerOptions.outputStyles?.includes(outputStyle)) throw new Error('Claude가 제공하지 않은 출력 스타일입니다.')
+            if (!composerOptions.outputStyles?.includes(outputStyle)) throw new Error(t('ai:outputStyle'))
             await control({ subtype: 'update_settings', source: 'localSettings', settings: { outputStyle } })
           }
           if (composerOptions.outputStyles) {
@@ -564,7 +565,7 @@ export class ClaudeAdapter implements Adapter {
         }
       },
       async enqueue(prompt, options?: Parameters<ActiveInputSession['enqueue']>[1] & SyntheticInput) {
-        if (dead || !queue && !unsolicited) throw new ClaudeFollowupTurnEnded('Claude가 답변 중이 아닙니다.')
+        if (dead || !queue && !unsolicited) throw new ClaudeFollowupTurnEnded(t('ai:claudeIdle'))
         // 공식 대조(2026-12-15): VS Code Claude extension.js:2873 — interrupt와 같은 채널에서 이후 io_message도 전달한다.
         writeUser(prompt, options?.images, options?.userMessageId, options?.synthetic)
         log.info('claude', 'queued input on running process')
@@ -591,10 +592,10 @@ export class ClaudeAdapter implements Adapter {
             control({ subtype: 'interrupt', send_now: true, message_uuid: id }))
           if (receipt.send_now === 'delivering' || receipt.send_now === 'stopped') {
             delivering = !!queue
-            return '지금 보내는 중입니다.'
+            return t('ai:sending')
           }
-          if (receipt.send_now === 'nothing_waiting') return '이미 Claude에 전달된 메시지입니다.'
-          throw new Error('Claude의 지금 보내기 응답을 확인할 수 없습니다.')
+          if (receipt.send_now === 'nothing_waiting') return t('ai:alreadySent')
+          throw new Error(t('ai:sendUnknown'))
         } catch (error) {
           if (!unsupportedComposerCall(error)) throw error
           canSendNow = false
@@ -639,7 +640,7 @@ export class ClaudeAdapter implements Adapter {
       onPermission(h) { handler = h },
       async readPermissionMode() { return permissionState() },
       async setPermissionMode(mode) {
-        if (!chatPermissionModes.claude.includes(mode) || hiddenModes.has(mode)) throw new Error('이 권한 모드는 지금 대화에서 쓸 수 없습니다.')
+        if (!chatPermissionModes.claude.includes(mode) || hiddenModes.has(mode)) throw new Error(t('ai:permissionMode'))
         if (mode === permissionMode) return permissionState()
         const started = Date.now()
         log.info('claude', `permission mode ${permissionMode} -> ${mode} requested`)
@@ -647,7 +648,7 @@ export class ClaudeAdapter implements Adapter {
           const message = e instanceof Error ? e.message : String(e)
           for (const hidden of unsupportedChatModes(mode, message)) hiddenModes.add(hidden)
           log.error('claude', `permission mode ${mode} refused in ${Date.now() - started}ms: ${message}`)
-          throw new Error('이 권한 모드는 지금 대화에서 쓸 수 없습니다.')
+          throw new Error(t('ai:permissionMode'))
         }
         permissionMode = mode; session.permissionModeFromEvent = false
         log.info('claude', `permission mode set to ${mode} in ${Date.now() - started}ms`)
@@ -655,7 +656,7 @@ export class ClaudeAdapter implements Adapter {
       },
       onPromptSuggestion(h) { suggest = h },
       async *send(prompt, sendOpts) {
-        if (queue) throw new Error('이미 답변 중입니다.')
+        if (queue) throw new Error(t('ai:replying'))
         if (dead) { yield aiError('Claude process exited'); return }
         note = opts.role === 'lead' ? sendOpts?.note ?? '' : ''
         timing = turnTiming.getStore()
@@ -784,7 +785,7 @@ export class ClaudeAdapter implements Adapter {
             markReady()
             if (remoteControlAutoEnable(m.response.response ?? {})) void remote.toggle(true)
           }
-          if (initId && m.response?.request_id === initId && m.response.subtype === 'error') failReady(new Error(m.response.error ?? 'Claude 시작 실패'))
+          if (initId && m.response?.request_id === initId && m.response.subtype === 'error') failReady(new Error(m.response.error ?? t('ai:claudeFailed')))
           break
         }
         case 'control_request': {
@@ -1135,7 +1136,7 @@ export class ClaudeAdapter implements Adapter {
             if (opts.role === 'lead' && Array.isArray(m.mcp_servers)) {
               const count = m.mcp_servers.filter((server: any) => server?.status === 'needs-auth').length
               if (count) {
-                const notice = { t: 'notice' as const, kind: 'mcp/status', label: 'MCP', text: `인증이 필요한 MCP 서버가 ${count}개 있습니다. /mcp에서 확인하세요.` }
+                const notice = { t: 'notice' as const, kind: 'mcp/status', label: 'MCP', text: t('ai:mcpAuth', { count: count }) }
                 if (queue) queue.push(notice)
                 else startupMcpNotice = notice
               }
@@ -1210,16 +1211,16 @@ export class ClaudeAdapter implements Adapter {
           }
           else if (m.subtype === 'compact_boundary') {
             noticeHandler?.({ t: 'notice', kind: 'compaction/status', label: '', text: '' })
-            queue?.push({ t: 'notice', kind: 'compact_boundary', label: '대화 압축', text: officialFields(m.compact_metadata, ['trigger', 'pre_tokens', 'post_tokens', 'duration_ms']) })
+            queue?.push({ t: 'notice', kind: 'compact_boundary', label: t('ai:compact'), text: officialFields(m.compact_metadata, ['trigger', 'pre_tokens', 'post_tokens', 'duration_ms']) })
           }
-          else if (m.subtype === 'api_retry') queue?.push({ t: 'notice', kind: 'api_retry', label: '다시 시도', text: officialFields(m, ['error', 'error_status']), detail: officialFields(m, ['attempt', 'max_retries', 'retry_delay_ms']) })
+          else if (m.subtype === 'api_retry') queue?.push({ t: 'notice', kind: 'api_retry', label: t('ai:retry'), text: officialFields(m, ['error', 'error_status']), detail: officialFields(m, ['attempt', 'max_retries', 'retry_delay_ms']) })
           else log.debug('claude', `skip system/${m.subtype ?? ''}`)
           break
         default: log.debug('claude', `skip ${m.type}/${m.subtype ?? ''}`)
       }
     })
     this.pluginSessions.add({ account: opts.acc, cwd: opts.cwd, session, mods, reloadFailed: () => {
-      if (!dead && opts.role === 'lead') noticeHandler?.({ t: 'notice', kind: 'reload_plugins', label: '플러그인', text: '변경은 저장됐지만 이 대화에 다시 불러오지 못했습니다.' })
+      if (!dead && opts.role === 'lead') noticeHandler?.({ t: 'notice', kind: 'reload_plugins', label: t('ai:plugins'), text: t('ai:reloadFailed') })
     } })
     child.once('exit', () => { for (const entry of this.pluginSessions) if (entry.session === session) this.pluginSessions.delete(entry) })
     return session

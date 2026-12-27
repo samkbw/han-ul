@@ -1,9 +1,10 @@
 // 앱 시작·종료, 창 만들기(여러 창)
+import { t } from '../shared/i18n'
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell, screen, dialog, powerMonitor } from 'electron'
 import { join } from 'node:path'
 import { WindowRoles, FRAME_OPTIONS, launchRole, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
 import { registerIpc, registerLanguageIpc } from './ipc'
-import { initAppLanguage } from './i18n'
+import { initAppLanguage, initStartupLanguage } from './i18n'
 import { readStage, launchReplacement } from './updateWindows/staged'
 import { startUpdates, quitWithUpdate, readUpdateSettings } from './update'
 import { closeUpdateProgress, isUpdateWindow, showUpdateProgress } from './updateWindows/windows'
@@ -152,7 +153,7 @@ function bringWindow(role: WindowRole, via: string): BrowserWindow {
 
 /** 머리줄의 열기 요청은 대상 창이 표시되거나 표시 실패를 알리면 끝난다. */
 async function openFromHeader(role: WindowRole): Promise<void> {
-  if (exiting) throw new Error('한울을 종료하는 중입니다.')
+  if (exiting) throw new Error(t('main:exiting'))
   const win = bringWindow(role, 'header')
   if (win.isVisible()) return
   const contents = win.webContents
@@ -167,15 +168,15 @@ async function openFromHeader(role: WindowRole): Promise<void> {
       else resolve()
     }
     const shown = () => finish()
-    const closed = () => finish(new Error('표시하기 전에 창이 닫혔습니다.'))
+    const closed = () => finish(new Error(t('main:closedEarly')))
     const unresponsive = () => {
       log.warn('window', `header ${role} window ${win.id} unresponsive before show`)
-      finish(new Error('창이 응답하지 않습니다.'))
+      finish(new Error(t('main:unresponsive')))
     }
     const failed = (_event: unknown, _code: number, description: string, _url: string, isMainFrame: boolean) => {
       if (isMainFrame) finish(new Error(description))
     }
-    const crashed = () => finish(new Error('창을 표시할 수 없습니다.'))
+    const crashed = () => finish(new Error(t('main:cannotShow')))
     win.once('show', shown)
     win.once('closed', closed)
     win.once('unresponsive', unresponsive)
@@ -230,10 +231,10 @@ async function updateBadge(total: number): Promise<void> {
     if (exiting || revision !== badgeRevision) return
     if (tray) {
       tray.setImage(images?.tray ?? nativeImage.createFromPath(ICON))
-      tray.setToolTip(text ? `한울 · 안 읽음 ${total}` : '한울')
+      tray.setToolTip(text ? t('common:trayUnread', { count: total }) : t('common:appName'))
     }
     const mini = miniWindow()
-    if (mini && process.platform === 'win32') mini.setOverlayIcon(images?.overlay ?? null, text ? `안 읽음 ${total}` : '')
+    if (mini && process.platform === 'win32') mini.setOverlayIcon(images?.overlay ?? null, text ? t('common:unread', { count: total }) : '')
     log.info('notify', `안 읽음 배지 ${total} ${Math.round(performance.now() - t0)}ms`)
   } catch (e) { log.error('notify', `안 읽음 배지 오류 ${Math.round(performance.now() - t0)}ms: ${errMsg(e)}`) }
 }
@@ -242,7 +243,7 @@ async function updateBadge(total: number): Promise<void> {
 function trayNotice(): void {
   if (!db || readSetting(db, 'window.trayNoticeShown') === '1') return
   saveSetting(db, 'window.trayNoticeShown', '1')
-  try { tray?.displayBalloon({ title: '한울', content: '한울은 트레이에서 계속 실행 중입니다. 알림을 받을 수 있고, 트레이 아이콘을 누르면 미니 창이 열립니다.' }) } catch (err) { log.warn('tray', `notice: ${errMsg(err)}`) }
+  try { tray?.displayBalloon({ title: t('common:appName'), content: t('main:trayHint') }) } catch (err) { log.warn('tray', `notice: ${errMsg(err)}`) }
 }
 
 /** 창 주소: 같은 화면을 쓰고 query로 설정 창·방 창을 고른다 */
@@ -312,12 +313,12 @@ function openScheduleDetail(id: string, date: string): void {
   if (exiting) return
   const started = performance.now()
   const win = new BrowserWindow({ width: 440, height: 260, minWidth: 280, minHeight: 120,
-    title: '일정 상세', icon: ICON, autoHideMenuBar: true, ...FRAME_OPTIONS, show: false, webPreferences: WEB_PREFERENCES })
+    title: t('schedule:detail'), icon: ICON, autoHideMenuBar: true, ...FRAME_OPTIONS, show: false, webPreferences: WEB_PREFERENCES })
   registry.add(win, false, true)
   wireWindow(win)
   win.webContents.ipc.handle('schedule.fitDetail', (event, height: unknown) => {
     if (event.senderFrame !== win.webContents.mainFrame || typeof height !== 'number' ||
-      !Number.isSafeInteger(height) || height <= 0) return { ok: false, error: '일정 상세 창 높이를 확인해 주세요.' }
+      !Number.isSafeInteger(height) || height <= 0) return { ok: false, error: t('schedule:invalidHeight') }
     if (!win.isMaximized() && !win.isFullScreen()) {
       const bounds = win.getBounds()
       const [width, currentHeight] = win.getContentSize()
@@ -341,7 +342,7 @@ function openSettingsWindow(target?: Parameters<IpcChannels['team.mode']>[0]): v
   if (target) settingsTeamTarget = target
   if (settingsWindow && !settingsWindow.isDestroyed()) { registry.focus(settingsWindow); log.info('window', `settings window ${settingsWindow.id} brought to front`); return }
   const t0 = performance.now()
-  const win = new BrowserWindow({ width: 900, height: 680, minWidth: 560, minHeight: 480, title: '한울 설정', icon: ICON, autoHideMenuBar: true, ...FRAME_OPTIONS, show: false, webPreferences: WEB_PREFERENCES })
+  const win = new BrowserWindow({ width: 900, height: 680, minWidth: 560, minHeight: 480, title: t('main:settingsTitle'), icon: ICON, autoHideMenuBar: true, ...FRAME_OPTIONS, show: false, webPreferences: WEB_PREFERENCES })
   settingsWindow = win
   registry.add(win, false, true)
   win.once('ready-to-show', () => { win.show(); log.info('window', `settings window ${win.id} shown ${Math.round(performance.now() - t0)}ms`) })
@@ -377,7 +378,7 @@ function newAppWindow(profile: SpareProfile): BrowserWindow {
   const win = new BrowserWindow({
     width: 1400,
     height: 900,
-    title: '한울',
+    title: t('common:appName'),
     icon: ICON,
     autoHideMenuBar: true,
     ...FRAME_OPTIONS,
@@ -450,6 +451,7 @@ function createWindow(kind: WindowKind, roomId?: string, hidden = false): Browse
 app.whenReady().then(async () => {
   if (!primary) return
   nativeTheme.themeSource = 'system'
+  await initStartupLanguage()
   try {
     db = openDb(join(app.getPath('userData'), 'han-ul.db'))
   } catch (e) {
@@ -465,7 +467,7 @@ app.whenReady().then(async () => {
   const showStartupProgress = () => {
     if (showingStartupProgress) return
     showingStartupProgress = true
-    void showUpdateProgress('한울 시작 중…', ICON)
+    void showUpdateProgress('starting', ICON)
   }
   if (updatedLaunch) showStartupProgress()
   let stagedUpdate = await readStage(showStartupProgress)
@@ -481,7 +483,7 @@ app.whenReady().then(async () => {
       stagedUpdate = undefined
     } catch (error) {
       log.error('update', errMsg(error))
-      dialog.showErrorBox('한울 업데이트 실패', errMsg(error))
+      dialog.showErrorBox(t('update:failed'), errMsg(error))
       stagedUpdate = await readStage(showStartupProgress)
     }
   }
@@ -543,8 +545,7 @@ app.whenReady().then(async () => {
   } catch (e) {
     // 트레이는 한울의 창구라 없으면 실행할 수 없다
     log.error('tray', `create failed, quitting: ${errMsg(e)}`)
-    dialog.showErrorBox('한울을 시작하지 못했습니다', `트레이 아이콘을 만들지 못해 한울을 끕니다.
-${errMsg(e)}`)
+    dialog.showErrorBox(t('main:startupFailed'), t('main:trayFailed', { error: errMsg(e) }))
     closeUpdateProgress()
     app.quit()
     return
@@ -558,7 +559,7 @@ ${errMsg(e)}`)
 }).catch(e => {
   // 시작 중 오류: 창 없이 프로세스만 남지 않게 알리고 끝낸다
   log.error('app', `startup failed, quitting: ${e instanceof Error && e.stack ? e.stack : errMsg(e)}`)
-  dialog.showErrorBox('한울을 시작하지 못했습니다', errMsg(e))
+  dialog.showErrorBox(t('main:startupFailed'), errMsg(e))
   exiting = true
   app.exit(1)
 })

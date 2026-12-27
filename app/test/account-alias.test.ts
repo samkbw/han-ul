@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 계정 별칭: 다듬기·중복 확인(앞뒤 공백·대소문자 무시), 추가·이름 바꾸기, 기존 기본 이름 갱신 마이그레이션
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

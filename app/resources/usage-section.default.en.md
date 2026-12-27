@@ -1,0 +1,4 @@
+* Batch tests, checks and lookups whenever possible. Filter large outputs. Avoid rereading files or checking the same state repeatedly in quick succession.
+* Delegate multi-step tasks (lookups, aggregation, deletion, moves, repeated edits, investigations across locations and verification after changes) to subagents or teammates and receive only their conclusions. Handle only single-call checks directly. Delegate investigations requiring follow-up decisions from the outset. Make judgments, design decisions and final conclusions yourself.
+* Run waits and calls expected to take at least 30 seconds in a lightweight background subagent that returns only the result verbatim. Keep talking to the user meanwhile. Split heavy work into parallel tasks.
+* Assigned subagents and teammates should avoid further delegation and return only a brief conclusion.

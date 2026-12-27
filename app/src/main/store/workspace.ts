@@ -1,4 +1,5 @@
 // 프로젝트 다루기 설정: 고급 모드 마지막 프로젝트, 기본 모드 작업 폴더(숨은 프로젝트), 마지막에 쓴 총괄 AI.
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -41,7 +42,7 @@ export function ensureWorkspace(db: DB, home: string, mkdir: (dir: string) => vo
 }
 
 export function setWorkspace(db: DB, dir: string, home: string, mkdir?: (dir: string) => void): BasicWorkspace {
-  if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error('작업 폴더를 확인해 주세요.')
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw new Error(t('main:invalidFolder'))
   saveSetting(db, WORKSPACE, path.resolve(dir))
   return ensureWorkspace(db, home, mkdir)
 }

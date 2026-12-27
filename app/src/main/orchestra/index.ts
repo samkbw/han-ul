@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { syncSessionPermission } from '../accounts/permissions'
 import { codexExecControl } from '../adapters/codexExec'
 import { claudeTaskActivity, onClaudeBackgroundChanged } from '../adapters/claude'
@@ -49,7 +50,7 @@ export class Orchestra {
     drop(id: string, date?: string): unknown; mark(id: string, date: string, state: import('../schedule/repository').OccurrenceState | 'pending'): unknown
   }
   favoriteTools?: { propose(id: string, input: unknown): unknown; list(): unknown }
-  switchLead: (id: string, provider: Provider, model?: string, accountId?: string) => unknown = () => { throw new Error('리드 변경을 사용할 수 없습니다.') }
+  switchLead: (id: string, provider: Provider, model?: string, accountId?: string) => unknown = () => { throw new Error(t('ai:switchUnavailable')) }
   requestId: (id: string) => string | undefined = () => undefined
   workerImages: (id: string, prompt: string) => Attachment[] = () => []
   openResult?: (id: string, name: 'open_url' | 'open_preview', input: unknown, external: boolean, projectId?: string | null) => Promise<unknown>
@@ -87,7 +88,7 @@ export class Orchestra {
     const ids = this.interrupted
     this.interrupted = []
     if (ids.length) log.info('orchestra', `interrupted tasks notice: ${ids.length} conversation(s)`)
-    for (const id of ids) this.notice(id, '앱이 종료되어 진행 중이던 작업을 멈췄습니다. 자동으로 다시 실행하지 않습니다.')
+    for (const id of ids) this.notice(id, t('ai:tasksStopped'))
   }
   /** 열린 대화의 폴더·리드 계정·프로젝트(Conversations가 알려 준다). 대화 번호 = 리드 세션 id */
   lookup: (id: string) => { cwd: string; leadId: string; projectId: string; sessionId?: string | null } | undefined = () => undefined
@@ -97,7 +98,7 @@ export class Orchestra {
     if (open) return open
     // 열려 있지 않은 대화(앱을 다시 켠 뒤 결과 읽기 등): 그 대화 작업에 남긴 프로젝트·리드 계정
     const row = this.db.prepare('SELECT p.path AS cwd, t.lead_account_id AS leadId, t.project_id AS projectId FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.conversation_id=? LIMIT 1').get(id) as { cwd: string; leadId: string; projectId: string } | undefined
-    if (!row) throw new Error('대화를 찾을 수 없습니다.')
+    if (!row) throw new Error(t('ai:chatMissing'))
     return row
   }
   /**
@@ -191,12 +192,12 @@ export class Orchestra {
     return accounts.map(row => ({ ...row, account: { ...row.account, teamExcluded: excluded.has(row.account.id) } }))
   }
   /** 이 대화의 단독/오케스트라 판단. 바뀌면 로그(이유 포함) */
-  async teamMode(id: string, leadId?: string, confirmed?: ConfirmedTeamUsage): Promise<TeamMode> {
+  async teamMode(id: string, leadId?: string, confirmed?: ConfirmedTeamUsage, forAI = false): Promise<TeamMode> {
     id = this.resolve(id)
     const lead = leadId ?? this.context(id).leadId
     const keepVersion = confirmed ? confirmed.keepVersion : this.keepReadVersion(id)
     const accounts = await this.teamAccounts(lead, { fresh: keepVersion !== undefined, confirmed })
-    return this.updateTeamMode(id, leadId ?? this.lookup(this.resolve(id))?.leadId ?? lead, accounts, { keepVersion, useCached: true })
+    return this.updateTeamMode(id, leadId ?? this.lookup(this.resolve(id))?.leadId ?? lead, accounts, { keepVersion, useCached: true, forAI })
   }
   /** 팀 화면의 늦은 사용량 조회도 완료한 원본 값을 재사용해 메인에서 모드를 갱신한다. */
   async usageForTeam(id: string, accountId: string): Promise<Usage | null> {
@@ -205,7 +206,7 @@ export class Orchestra {
     void this.teamMode(id, undefined, { accountId, usage, keepVersion }).catch(e => log.warn('orchestra', `usage team mode ${id}: ${String(e)}`))
     return usage
   }
-  private updateTeamMode(id: string, lead: string, accounts: TeamAccount[], { requestedKeep = false, separate = false, keepVersion, useCached = false }: { requestedKeep?: boolean; separate?: boolean; keepVersion?: number; useCached?: boolean } = {}): TeamMode {
+  private updateTeamMode(id: string, lead: string, accounts: TeamAccount[], { requestedKeep = false, separate = false, keepVersion, useCached = false, forAI = false }: { requestedKeep?: boolean; separate?: boolean; keepVersion?: number; useCached?: boolean; forAI?: boolean } = {}): TeamMode {
     if (!separate) id = this.resolve(id)
     const { teammateStopPercent } = readWorkerRules(this.userData)
     let keep = this.keepsTeam(id)
@@ -250,7 +251,7 @@ export class Orchestra {
       const known = row.login === 'ok' && !row.account.teamExcluded ? this.accounts.knownUsage(row.account.id) : null
       return !row.usage && known && useCached ? { ...row, usage: known } : row
     })
-    const mode = teamMode(accounts, lead, keep, teammateStopPercent)
+    const mode = teamMode(accounts, lead, keep, teammateStopPercent, 'screen')
     // 팀 화면이 세션보다 먼저 열려도 복귀 알림은 같은 기준으로 판단한다.
     const sessionId = this.lookup(id)?.sessionId
     const before = this.modes.get(id) ?? (sessionId && !separate ? this.savedMode(lead, sessionId)?.solo : undefined)
@@ -260,20 +261,20 @@ export class Orchestra {
       log.info('orchestra', `team mode switch ${id} -> ${mode.solo ? 'solo' : 'orchestra'}${mode.reasons.length ? ` (${mode.reasons.join(', ')})` : ''}`)
       if (!id.startsWith('draft:')) {
         if (mode.solo) {
-          const keepNote = mode.stoppedByUsage ? ` 팀 영역의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’ 스위치를 켜면 계속 맡길 수 있습니다.` : ''
-          this.notice(id, `맡을 수 있는 팀원이 없어 단독 사용으로 바꿨습니다(${mode.reasons.map(reason => reason.replace(/ 사용량 모름$/, ' 알 수 없음')).join(', ')}).${keepNote}`)
+          const keepNote = mode.stoppedByUsage ? t('ai:keepTip', { label: t('ai:keepTeam', { percent: teammateStopPercent }) }) : ''
+          this.notice(id, t('ai:soloSwitch', { reasons: mode.reasons.join(', '), tip: keepNote }))
           if (mode.stoppedByUsage) this.onUsageSolo(id, teammateStopPercent)
         } else if (!autoCleared) {
-          this.notice(id, requestedKeep ? `사용자 요청으로 이 대화의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’를 켰습니다.` : '팀원이 다시 일을 맡을 수 있어 팀 모드로 돌아왔습니다.')
+          this.notice(id, requestedKeep ? t('ai:keepRequested', { label: t('ai:keepTeam', { percent: teammateStopPercent }) }) : t('ai:teamRestored'))
         }
       }
     }
     if (autoCleared) {
-      const restored = before === true && !mode.solo ? ' 팀 모드로 돌아왔습니다.' : ''
-      this.notice(id, `사용량이 초기화되어 팀원 배정 기준(${teammateStopPercent}%)을 다시 적용합니다${restored}`)
+      const restored = before === true && !mode.solo ? t('ai:restored') : ''
+      this.notice(id, t('ai:thresholdReset', { percent: teammateStopPercent, restored: restored }))
     }
     if (!separate) this.onTeamModeChanged(id, mode)
-    return mode
+    return forAI ? teamMode(accounts, lead, keep, teammateStopPercent, 'ai') : mode
   }
   /** 복귀 시 화면은 직전 모드와 비교하고, Claude는 이전 지시를 유지한다. */
   async launchMode(id: string, leadId: string, separate = false, resume?: { provider: Provider; sessionId: string }): Promise<boolean> {
@@ -297,14 +298,14 @@ export class Orchestra {
   }
   /** 사용자가 말로 요청한 팀원 제외(팀원 창 스위치와 같은 값). 잘못된 계정이 있으면 하나도 바꾸지 않는다 */
   private async setTeamExcluded(id: string, accountIds: unknown, excluded: unknown) {
-    if (!Array.isArray(accountIds) || !accountIds.length || typeof excluded !== 'boolean') throw new Error('계정과 팀원 제외 값을 확인해 주세요.')
+    if (!Array.isArray(accountIds) || !accountIds.length || typeof excluded !== 'boolean') throw new Error('Check account IDs and excluded.')
     for (const accountId of accountIds) this.accounts.get(accountId)
     for (const accountId of accountIds) this.accounts.setTeamExcluded(accountId, excluded)
-    const { solo, reasons } = await this.teamMode(id)
+    const { solo, reasons } = await this.teamMode(id, undefined, undefined, true)
     return { solo, reasons, excludedAccountIds: [...this.accounts.teamExcludedIds()] }
   }
-  async setKeepTeam(id: string, keep: boolean): Promise<TeamMode> {
-    if (typeof keep !== 'boolean') throw new Error(`‘팀원 사용량 ${readWorkerRules(this.userData).teammateStopPercent}% 넘어도 계속 맡기기’ 값을 확인해 주세요.`)
+  async setKeepTeam(id: string, keep: boolean, forAI = false): Promise<TeamMode> {
+    if (typeof keep !== 'boolean') throw new Error(`Check the keep-team setting.`)
     id = this.resolve(id)
     return logOp('orchestra', `keep team ${id}=${keep}`, async () => {
       const { leadId } = this.context(id)
@@ -318,7 +319,7 @@ export class Orchestra {
         const accounts = await this.teamAccounts(leadId, { fresh: true })
         id = this.resolve(id)
         const before = this.modes.get(id)
-        const mode = this.updateTeamMode(id, this.context(id).leadId, accounts, { requestedKeep: keep && this.keepsTeam(id), keepVersion })
+        const mode = this.updateTeamMode(id, this.context(id).leadId, accounts, { requestedKeep: keep && this.keepsTeam(id), keepVersion, forAI })
         switched = before !== undefined && before !== mode.solo
         return mode
       } finally {
@@ -326,16 +327,16 @@ export class Orchestra {
         id = this.resolve(id)
         if (changed && !switched && this.keepsTeam(id) === keep) {
           const { teammateStopPercent } = readWorkerRules(this.userData)
-          this.notice(id, `이 대화의 ‘팀원 사용량 ${teammateStopPercent}% 넘어도 계속 맡기기’를 ${keep ? '켰습니다(팀원 배정 기준 적용 해제).' : '껐습니다(팀원 배정 기준 다시 적용).'}`)
+          this.notice(id, t('ai:keepChanged', { label: t('ai:keepTeam', { percent: teammateStopPercent }), state: keep ? t('ai:keepOn') : t('ai:keepOff') }))
         }
       }
     })
   }
   private async keepTeam(id: string): Promise<string> {
-    const mode = await this.setKeepTeam(id, true)
+    const mode = await this.setKeepTeam(id, true, true)
     this.announce(id, this.context(id).leadId, { solo: mode.solo, keep: mode.keep })
     if (!mode.keep) return modeSwitchNote(this.userData, mode.solo, false, false)
-    if (mode.solo) return `맡을 수 있는 팀원이 없습니다(${mode.reasons.join(', ')}). 지금은 혼자 처리하세요. ${keepTeamInstruction(mode.teammateStopPercent)}`
+    if (mode.solo) return `No teammates available (${mode.reasons.join(', ')}). Work alone for now. ${keepTeamInstruction(mode.teammateStopPercent)}`
     return modeSwitchNote(this.userData, false, mode.keep)
   }
   /** 새로 맡길 후보에만 팀원 배정 중단 기준을 적용한다. */
@@ -368,7 +369,7 @@ export class Orchestra {
       else confirm()
     }
     const known = this.accounts.cachedUsage()
-    if (known.length && known.every(candidate => headroom(candidate.usage) < 0)) this.notice(id, '모든 계정이 사용 한도에 가깝습니다.')
+    if (known.length && known.every(candidate => headroom(candidate.usage) < 0)) this.notice(id, t('ai:nearLimit'))
     if (mode.solo) return switched
     const { teammateStopPercent, weeklyWarnPercent } = readWorkerRules(this.userData)
     const candidates = this.assignable(id, this.candidatesWithUsage(accounts), leadId, teammateStopPercent)
@@ -411,7 +412,7 @@ export class Orchestra {
   }
   async call(id: string, name: string, args: any, workerProjectId?: string | null): Promise<unknown> {
     id = this.resolve(id)
-    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
+    if (this.stopped) throw new Error(t('ai:shuttingDown'))
     if (this.scheduleTools) {
       if (name === 'set_schedule_notifications') return this.scheduleTools.setNotifications(args.id, args.enabled)
       if (name === 'add_schedule') return this.scheduleTools.add(args)
@@ -432,11 +433,11 @@ export class Orchestra {
       const { leadId } = this.context(id)
       const keepVersion = this.keepReadVersion(id)
       const accounts = await this.teamAccounts(leadId, { fresh: true })
-      const mode = this.updateTeamMode(id, leadId, accounts, { keepVersion })
+      const mode = this.updateTeamMode(id, leadId, accounts, { keepVersion, forAI: true })
       if (mode.solo) {
         log.info('orchestra', `dispatch refused ${id}: solo keep=${mode.keep} (${mode.reasons.join(', ')})`)
-        const guidance = mode.keep ? keepTeamInstruction(readWorkerRules(this.userData).teammateStopPercent) : '사용자가 팀원 배정 기준을 넘어도 팀을 계속 쓰자고 하면 keep_team을 부르세요.'
-        throw new Error(`지금은 단독 사용입니다(${mode.reasons.join(', ')}). 직접 처리하세요. ${guidance}`)
+        const guidance = mode.keep ? keepTeamInstruction(readWorkerRules(this.userData).teammateStopPercent) : 'Call keep_team if the user asks to keep using the team past the assignment threshold.'
+        throw new Error(`Solo mode (${mode.reasons.join(', ')}). Handle this yourself. ${guidance}`)
       }
       return this.dispatch(id, args.tasks, this.candidatesWithUsage(accounts))
     }
@@ -453,7 +454,7 @@ export class Orchestra {
     if (name === 'cancel_task') { await this.cancel(id, args.taskId); return { cancelled: true } }
     if (name === 'set_team_excluded') return this.setTeamExcluded(id, args.accountIds, args.excluded)
     if (name === 'get_usage') {
-      const { autoExcluded } = await this.teamMode(id)
+      const { autoExcluded } = await this.teamMode(id, undefined, undefined, true)
       return Promise.all((await this.accounts.list()).map(async row => ({
         accountId: row.account.id, provider: row.account.provider, name: row.account.name, login: row.login, teamExcluded: this.accounts.teamExcludedIds().has(row.account.id),
         ...(autoExcluded[row.account.id] ? { autoExcluded: autoExcluded[row.account.id] } : {}),
@@ -463,20 +464,20 @@ export class Orchestra {
     if (name === 'list_addons') return []
     if (name === 'create_addon') return 'not available yet'
     if (name === 'view_browser' || name === 'use_browser') {
-      if (!this.useBrowser) throw new Error('한울 브라우저를 쓸 수 없습니다.')
+      if (!this.useBrowser) throw new Error('The Han-ul browser is unavailable.')
       return this.useBrowser(id, name, args, workerProjectId)
     }
     if (name === 'open_url' || name === 'open_preview') {
       if (this.openResult) return this.openResult(id, name, name === 'open_url' ? args.url : args.path, args.external === true, workerProjectId)
       if (name === 'open_url' && args.external === true) {
         const url = new URL(args.url)
-        if (!['http:', 'https:'].includes(url.protocol)) throw new Error('http 또는 https 주소만 열 수 있습니다.')
+        if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP and HTTPS URLs are supported.')
         await this.openUrl(url.href)
         return { opened: true, kind: 'external', url: url.href }
       }
-      throw new Error('한울에서 결과를 열 수 없습니다.')
+      throw new Error('Cannot open this result in Han-ul.')
     }
-    throw new Error('알 수 없는 도구입니다.')
+    throw new Error('Unknown tool.')
   }
   status(id: string, taskId?: string): Task[] {
     id = this.resolve(id)
@@ -504,7 +505,7 @@ export class Orchestra {
   async workerHistory(id: string, taskId: string): Promise<WorkerHistory> {
     return logOp('worker-view', `read ${taskId}`, async () => {
       const [task] = this.status(id, taskId)
-      if (!task) throw new Error('작업을 찾을 수 없습니다.')
+      if (!task) throw new Error(t('ai:taskMissing'))
       const row = this.db.prepare(`SELECT s.provider_session_id, a.id, a.provider, a.name, a.home
         FROM sessions s JOIN accounts a ON a.id=s.account_id
         WHERE s.id=? AND s.account_id=? AND s.conversation_id=? AND s.role='worker' AND s.cleaned_at IS NULL`)
@@ -579,10 +580,10 @@ export class Orchestra {
   }
   /** 기다려서 받기: 끝남·오류·중지·질문까지 기다렸다가 상태와 결과(또는 질문)를 돌려준다. 시간이 다 되면 지금 상태만 돌려준다. */
   async wait(id: string, taskId: string, timeoutSeconds?: number): Promise<{ taskId: string; title: string; status: Task['status']; result?: string; question?: string; timedOut?: boolean; undeclaredFiles?: string[] }> {
-    if (typeof taskId !== 'string' || !taskId) throw new Error('작업 번호를 입력해 주세요.')
+    if (typeof taskId !== 'string' || !taskId) throw new Error('Provide the task ID.')
     const seconds = Math.min(Math.max(Number.isFinite(timeoutSeconds) ? Number(timeoutSeconds) : 600, 1), 1800)
     const started = Date.now()
-    const current = () => { const t = this.status(id, taskId)[0]; if (!t) throw new Error('작업을 찾을 수 없습니다.'); return t }
+    const current = () => { const t = this.status(id, taskId)[0]; if (!t) throw new Error('Task not found.'); return t }
     let task = current()
     const settled = (t: Task) => t.status !== 'running' && !this.workers.get(t.id)?.busy
     if (!settled(task)) {
@@ -603,8 +604,8 @@ export class Orchestra {
   }
   dispatch(id: string, tasks: TaskInput[], candidates?: Candidate[]): { taskIds: string[] } {
     id = this.resolve(id)
-    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
-    if (!Array.isArray(tasks) || !tasks.length) throw new Error('맡길 일을 입력해 주세요.')
+    if (this.stopped) throw new Error(t('ai:shuttingDown'))
+    if (!Array.isArray(tasks) || !tasks.length) throw new Error('Provide tasks to assign.')
     const { cwd, projectId, leadId } = this.context(id)
     const paths = new Map<string, string>()
     const prompts = new Set([...this.workers.values()].filter(w => (w.busy || w.task.status === 'question') && w.task.conversation_id === id).map(w => w.prompt))
@@ -613,26 +614,26 @@ export class Orchestra {
     for (const task of tasks) {
       if (!task || typeof task.title !== 'string' || !task.title.trim() || /[\r\n]/.test(task.title) || typeof task.prompt !== 'string' || !task.prompt.trim()
         || !Array.isArray(task.files) || !task.files.every(f => typeof f === 'string' && f.trim())
-        || (task.worker !== undefined && typeof task.worker !== 'string') || (task.model !== undefined && typeof task.model !== 'string') || (task.effort !== undefined && typeof task.effort !== 'string')) throw new Error('제목·지시·파일 목록을 확인해 주세요.')
+        || (task.worker !== undefined && typeof task.worker !== 'string') || (task.model !== undefined && typeof task.model !== 'string') || (task.effort !== undefined && typeof task.effort !== 'string')) throw new Error('Check the title, prompt and files.')
       // 도구 입력에 없는 키(예: provider)는 조용히 무시되면 자동 배정으로 엉뚱한 계정이 맡으므로 거부한다
       const unknown = Object.keys(task).filter(key => !DISPATCH_KEYS.has(key))
       if (unknown.length) {
         log.warn('orchestra', `dispatch rejected unknown keys: ${unknown.join(',')}`)
-        throw new Error(`알 수 없는 항목입니다: ${unknown.join(', ')}. 팀원 지정은 worker(Claude, Codex 또는 계정 ID)로 하세요.`)
+        throw new Error(`Unknown fields: ${unknown.join(', ')}. Use worker to specify Claude, Codex or an account ID.`)
       }
-      if (!task.files.length && !/read.only|읽기.?전용|조회만/i.test(task.prompt)) throw new Error('파일 목록이 비면 읽기 전용임을 지시에 적어 주세요.')
+      if (!task.files.length && !/\bread[- ]only\b/i.test(task.prompt) && !/읽기.?전용|조회만/.test(task.prompt)) throw new Error('If files is empty, specify read-only in prompt.')
       const selected = task.worker?.trim()
       if (task.worker !== undefined && (!selected || (!['codex', 'claude'].includes(selected.toLowerCase()) &&
         !this.db.prepare('SELECT 1 FROM accounts WHERE id=?').get(selected)))) {
-        throw new Error('팀원은 Claude, Codex 또는 등록된 계정 ID로 지정해 주세요. 자동으로 고르려면 worker를 생략하세요.')
+        throw new Error('Use Claude, Codex or a registered account ID for worker. Omit worker for automatic selection.')
       }
       const prompt = normalizePrompt(task.prompt)
       for (const file of new Set(task.files)) {
         const absolute = realAbsolute(path.resolve(cwd, file)).toLowerCase()
-        if (paths.has(absolute)) throw new Error(`이미 맡긴 파일입니다: ${file} (작업: ${paths.get(absolute)})`)
+        if (paths.has(absolute)) throw new Error(`File already assigned: ${file} (task: ${paths.get(absolute)})`)
         paths.set(absolute, task.title)
       }
-      if (prompts.has(prompt)) throw new Error('같은 요청을 처리 중입니다. 진행 중인 작업을 기다려 주세요.')
+      if (prompts.has(prompt)) throw new Error('This request is already running. Wait for the current task.')
       prompts.add(prompt)
     }
     const workers = this.db.transaction(() => tasks.map(input => {
@@ -655,21 +656,21 @@ export class Orchestra {
   }
   continue(id: string, taskId: string, prompt: string): { taskId: string } {
     id = this.resolve(id)
-    if (this.stopped) throw new Error('앱을 종료하고 있습니다.')
-    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('후속 지시를 입력해 주세요.')
+    if (this.stopped) throw new Error(t('ai:shuttingDown'))
+    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('Provide a follow-up prompt.')
     const task = this.status(id, taskId)[0]
-    if (!task) throw new Error('작업을 찾을 수 없습니다.')
+    if (!task) throw new Error('Task not found.')
     let worker = this.workers.get(taskId)
-    if (worker?.busy || task.status === 'running') throw new Error('이미 작업 중입니다.')
-    if (codexExecControl(worker?.session)?.processPending()) throw new Error('이전 Codex 작업이 아직 종료되지 않았습니다.')
+    if (worker?.busy || task.status === 'running') throw new Error('Task already running.')
+    if (codexExecControl(worker?.session)?.processPending()) throw new Error('The previous Codex task is still running.')
     // Reacquire file ownership before a follow-up, including tasks resumed after an app restart.
     const { cwd } = this.context(id)
     const files: string[] = JSON.parse(task.files)
     const busy = this.db.prepare("SELECT t.files, p.path AS cwd FROM tasks t JOIN projects p ON p.id=t.project_id WHERE t.status IN ('running','question') AND t.id<>?").all(taskId) as { files: string; cwd: string }[]
-    if (busy.some(t => (JSON.parse(t.files) as string[]).some(f => files.some(file => realAbsolute(path.resolve(cwd, file)).toLowerCase() === realAbsolute(path.resolve(t.cwd, f)).toLowerCase())))) throw new Error('다른 팀원이 맡은 파일입니다.')
+    if (busy.some(t => (JSON.parse(t.files) as string[]).some(f => files.some(file => realAbsolute(path.resolve(cwd, file)).toLowerCase() === realAbsolute(path.resolve(t.cwd, f)).toLowerCase())))) throw new Error('Another teammate has this file.')
     if (!worker) {
       const session = task.session_id ? this.db.prepare('SELECT * FROM sessions WHERE id=? AND cleaned_at IS NULL').get(task.session_id) as { id: string; provider_session_id: string; model: string } | undefined : undefined
-      if (!session || !task.worker_account_id) throw new Error('이 작업의 세션을 이어 할 수 없습니다.')
+      if (!session || !task.worker_account_id) throw new Error('Cannot resume this task session.')
       worker = { task, account: this.accounts.get(task.worker_account_id), rowId: session.id, providerId: session.provider_session_id, model: session.model, busy: false, cancelled: false }
       this.workers.set(taskId, worker)
     }
@@ -743,10 +744,10 @@ export class Orchestra {
           const leadId = this.context(task.conversation_id).leadId
           const available = candidates ?? await this.candidates(leadId, true)
           const picked = chooseWorker(this.assignable(task.conversation_id, available, leadId, teammateStopPercent), leadId, requested, leadMarginPercent, freeAccountsFirst, unlimitedAccountsFirst)
-          if (!picked) { this.notice(task.conversation_id, '일을 맡을 수 있는 AI 팀원이 없습니다. 계정의 로그인과 사용 한도를 확인해 주세요.'); throw new Error(requested ? `지정한 팀원(${requested})를 배정할 수 없습니다. 로그인과 사용 한도를 확인해 주세요.` : '일을 맡을 수 있는 계정이 없습니다.') }
+          if (!picked) { this.notice(task.conversation_id, t('ai:unavailableTeam')); throw new Error(requested ? `Cannot assign ${requested}. Check sign-in and usage limits.` : 'No eligible account.') }
           worker.account = picked.account; worker.model = model ?? picked.account.workerModel; worker.effort = effort ?? this.accounts.get(picked.account.id).workerEffort
-          if (worker.effort !== 'default' && !(await this.adapters[worker.account.provider].listEfforts?.(worker.account) ?? ['default']).includes(worker.effort!)) throw new Error('일을 맡은 AI의 생각 깊이를 확인해 주세요.')
-          if (worker.model !== 'default' && !(await this.adapters[worker.account.provider].listModels(worker.account)).includes(worker.model!)) throw new Error(`이 계정에서 쓸 수 없는 모델입니다: ${worker.model}`)
+          if (worker.effort !== 'default' && !(await this.adapters[worker.account.provider].listEfforts?.(worker.account) ?? ['default']).includes(worker.effort!)) throw new Error('Check the reasoning effort for the assigned AI.')
+          if (worker.model !== 'default' && !(await this.adapters[worker.account.provider].listModels(worker.account)).includes(worker.model!)) throw new Error(`This account cannot use model ${worker.model}.`)
           this.db.prepare('UPDATE tasks SET worker_account_id=? WHERE id=?').run(worker.account.id, worker.task.id)
           worker.task.worker_account_id = worker.account.id
         }
@@ -755,10 +756,10 @@ export class Orchestra {
           this.progress(worker, { t: 'task', status: 'running' })
           if (!worker.endpoint) worker.endpoint = await this.bridge.endpoint('worker', async (name, args) => {
             if (name === 'ask_lead') {
-              if (typeof args.question !== 'string' || !args.question.trim()) throw new Error('질문을 입력해 주세요.')
+              if (typeof args.question !== 'string' || !args.question.trim()) throw new Error('Enter a question.')
               worker.question = args.question
               log.info('orchestra', `task ${worker.task.id} question received`)
-              return '질문을 보냈습니다. 이번 턴을 마치고 리드의 답변을 기다리세요.'
+              return 'Question sent. End this turn and wait for the lead to reply.'
             }
             if (name === 'open_url' || name === 'open_preview' || name === 'view_browser' || name === 'use_browser') {
               const project = this.db.prepare('SELECT project_id AS projectId FROM tasks WHERE id=?').get(task.id) as { projectId: string | null } | undefined
@@ -792,14 +793,14 @@ export class Orchestra {
           // Codex CLI treats commas as image separators, even inside one argv value.
           const id = this.resolve(task.conversation_id)
           const directory = path.join(this.userData, 'attachments', id)
-          if (directory.includes(',')) throw new Error('Codex에 사진을 전달하려면 첨부 저장 경로에 쉼표가 없어야 합니다.')
+          if (directory.includes(',')) throw new Error(t('ai:imageComma'))
           mkdirSync(directory, { recursive: true })
           this.db.prepare('INSERT OR IGNORE INTO attachment_roots VALUES(?,?)').run(id, id)
           const file = path.join(directory, randomUUID() + path.extname(image.path))
           copyFileSync(image.path, file)
           return { ...image, path: file }
         })
-        const instruction = `작업: ${worker.task.title}\n수정할 파일: ${worker.task.files}\n${prompt}`
+        const instruction = `Task: ${worker.task.title}\nFiles to edit: ${worker.task.files}\n${prompt}`
         const input = images?.length ? (() => {
           const existing = attachmentsFrom(instruction)
           const other = existing.attachments?.filter(file => !attached.some(image => image.path === file.path)) ?? []
@@ -819,7 +820,7 @@ export class Orchestra {
           if (event.t === 'error') {
             const blocked = event.blocked ?? await this.adapters[worker.account.provider].failureBlock?.(worker.account, worker.session.sessionId)
             if (blocked) this.accounts.block(worker.account.id, blocked)
-            throw new Error(blocked ? `${worker.account.name} 계정이 한도에 막혔습니다(${blocked.reason}). ${event.message}` : event.message)
+            throw new Error(blocked ? t('ai:blockedAccount', { name: worker.account.name, reason: blocked.reason, message: event.message }) : event.message)
           }
           if (event.t === 'file') changes!.add(event.path, event.change)
           if (event.t === 'tool') events.emit('tool.used', { conversationId: task.conversation_id, name: event.name, phase: event.phase })
@@ -874,7 +875,7 @@ export class Orchestra {
       const otherFiles = [...JSON.parse(other.files) as string[], ...(this.results.get(other.id)?.files ?? []).map(f => f.path)]
       const keys = new Set(otherFiles.map(f => realAbsolute(path.resolve(other.cwd, f)).toLowerCase()))
       const overlap = actual.filter(f => keys.has(f.key))
-      if (overlap.length) this.notice(task.conversation_id, `두 작업이 같은 파일을 고쳤습니다: ${overlap.map(f => f.file).join(', ')} (작업: ${task.title}, ${other.title})`)
+      if (overlap.length) this.notice(task.conversation_id, t('ai:overlap', { files: overlap.map(f => f.file).join(', '), first: task.title, second: other.title }))
     }
     return outside
   }
@@ -895,7 +896,7 @@ export class Orchestra {
   }
   async cancel(id: string, taskId: string): Promise<void> {
     const task = this.status(id, taskId)[0]
-    if (!task) throw new Error('작업을 찾을 수 없습니다.')
+    if (!task) throw new Error('Task not found.')
     if (!['running', 'question'].includes(task.status)) return
     const worker = this.workers.get(taskId)
     if (worker) {
@@ -954,7 +955,7 @@ export class Orchestra {
     await this.bridge.close()
   }
   async closeForCleanup(): Promise<void> {
-    if ([...this.workers.values()].some(w => w.busy)) throw new Error('맡긴 일을 끝내거나 중지한 뒤 정리해 주세요.')
+    if ([...this.workers.values()].some(w => w.busy)) throw new Error(t('ai:cleanupTasks'))
     for (const worker of this.workers.values()) { clearTimeout(worker.timer); await this.closeProcess(worker, 'cleanup') }
     this.workers.clear()
   }

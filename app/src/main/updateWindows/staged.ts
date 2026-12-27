@@ -1,4 +1,5 @@
 /// <reference types="electron-vite/node" />
+import { t } from '../../shared/i18n'
 import { app } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, unlinkSync } from 'node:fs'
@@ -60,7 +61,7 @@ export async function stageUpdate(installer: string, version: string): Promise<b
   const registryKey = result.stdout.trim()
   if (!registryKey) return false
   if (registryKey.includes('\n')) throw new Error('Multiple uninstall registrations')
-  if (!await supportsReplacement(installer)) throw new Error('설치 파일이 교체 프로토콜 2를 지원하지 않습니다.')
+  if (!await supportsReplacement(installer)) throw new Error(t('update:unsupported'))
   const next = installDir() + '.new'
   const pending: StageState = { installDir: installDir(), registryKey, version, installerPath: installer, phase: 'staging', reason: '' }
   const start = performance.now()
@@ -74,7 +75,7 @@ export async function stageUpdate(installer: string, version: string): Promise<b
       saveStage(pending)
       return true
     })
-    if (!saved) throw new Error('교체 설치 파일이 업데이트 상태를 사용 중입니다.')
+    if (!saved) throw new Error(t('update:busy'))
   }
   try {
     const preparation = await prepareStage(stateFile(), pending, app.getVersion(), () => {
@@ -128,10 +129,10 @@ export async function launchReplacement(restart: boolean, folder = directory(), 
   let state: StageState | undefined
   try {
     const expected = await readLockedStage(journal, probe ? folder : undefined)
-    if (!expected) throw new Error('교체 상태가 없습니다.')
+    if (!expected) throw new Error(t('update:missingState'))
     state = expected
     const installer = expected.installerPath
-    if (!installer || !existsSync(installer)) throw new Error('교체에 쓸 설치 파일이 없습니다.')
+    if (!installer || !existsSync(installer)) throw new Error(t('update:missingReplacement'))
     const unchanged = (current: StageState) => JSON.stringify(current) === JSON.stringify(expected)
     if (!await supportsReplacement(installer)) {
       const discarded = withJournalLock(() => {
@@ -140,13 +141,13 @@ export async function launchReplacement(restart: boolean, folder = directory(), 
         if (!unchanged(current) ||
             current.installDir.toLowerCase() !== live.toLowerCase() ||
             current.phase !== 'ready' || existsSync(live + '.old')) {
-          throw new Error('교체 상태를 정리할 수 없습니다.')
+          throw new Error(t('update:cleanupFailed'))
         }
         rmSync(live + '.new', { recursive: true, force: true })
         unlinkSync(journal)
         return true
       }, probe ? folder : undefined)
-      if (!discarded) throw new Error('교체 설치 파일이 업데이트 상태를 사용 중입니다.')
+      if (!discarded) throw new Error(t('update:busy'))
       log.warn('update', '교체 프로토콜 2 미지원: 미리 설치를 정리하고 일반 업데이트로 전환 ' +
         expected.version + ' ' + Math.round(performance.now() - start) + 'ms')
       return false
@@ -159,11 +160,11 @@ export async function launchReplacement(restart: boolean, folder = directory(), 
     if (probe) args.push('--probe')
     // 경로에 공백·한글이 있어도 NSIS GetOptions가 읽도록 값만 따옴표로 묶어 그대로 넘긴다.
     const child = withJournalLock(() => {
-      if (!unchanged(readJournal(journal))) throw new Error('설치 파일 확인 중 교체 상태가 바뀌었습니다.')
+      if (!unchanged(readJournal(journal))) throw new Error(t('update:stateChanged'))
       return spawn(installer, args,
         { detached: true, stdio: 'ignore', windowsVerbatimArguments: true, argv0: quote(installer) })
     }, probe ? folder : undefined)
-    if (!child) throw new Error('교체 설치 파일이 업데이트 상태를 사용 중입니다.')
+    if (!child) throw new Error(t('update:busy'))
     await new Promise<void>((resolve, reject) => {
       child.once('error', reject)
       child.once('spawn', resolve)

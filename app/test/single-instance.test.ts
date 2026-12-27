@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { claimSingleInstance, LOCK_NOT_ACQUIRED_EXIT } from '../src/main/singleInstance'

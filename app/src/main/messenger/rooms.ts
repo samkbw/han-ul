@@ -1,4 +1,5 @@
 // 메신저 방 저장소: 방(대화·일정)과 일정 알림 메시지, 완료·자동 정리, 메신저 설정(PLAN 메신저 방·설정 2026-12-13)
+import { t } from '../../shared/i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { localDay } from '../../shared/scheduleDate'
 import type { DB } from '../store/db'
@@ -29,9 +30,9 @@ export class MessengerRooms {
     }
   }
   saveSettings(patch: Partial<MessengerSettings>): MessengerSettings {
-    if (!patch || typeof patch !== 'object') throw new Error('메신저 설정을 확인해 주세요.')
+    if (!patch || typeof patch !== 'object') throw new Error(t('messenger:invalidSettings'))
     if (patch.autoTidyDays !== undefined && (!Number.isSafeInteger(patch.autoTidyDays) || patch.autoTidyDays < 0 || patch.autoTidyDays > 3650))
-      throw new Error('자동 정리 기간은 0~3650일로 입력해 주세요.')
+      throw new Error(t('messenger:invalidTidyDays'))
     if (patch.readOnly !== undefined) saveSetting(this.db, 'messenger.readOnly', patch.readOnly ? '1' : '0')
     if (patch.autoTidyDays !== undefined) saveSetting(this.db, 'messenger.autoTidyDays', String(patch.autoTidyDays))
     if (patch.longHint !== undefined) saveSetting(this.db, 'messenger.longHint', patch.longHint ? '1' : '0')
@@ -42,7 +43,7 @@ export class MessengerRooms {
 
   room(id: string): MessengerRoom {
     const row = this.db.prepare(`SELECT ${ROOM_COLUMNS} FROM messenger_rooms WHERE id=?`).get(id) as RoomRow | undefined
-    if (!row) throw new Error('메신저 방을 찾을 수 없습니다.')
+    if (!row) throw new Error(t('messenger:roomMissing'))
     return toRoom(row)
   }
   /** 목록을 읽을 때 자동 정리도 한다 */
@@ -71,7 +72,7 @@ export class MessengerRooms {
   }
 
   createChat(projectId: string, conversationId: string, now = Date.now()): MessengerRoom {
-    if (!projectId || !conversationId) throw new Error('메신저 방을 만들 대화를 확인해 주세요.')
+    if (!projectId || !conversationId) throw new Error(t('messenger:invalidChat'))
     const found = this.db.prepare('SELECT id FROM messenger_rooms WHERE conversation_id=?').get(conversationId) as { id: string } | undefined
     if (found) return this.room(found.id)
     const id = randomUUID()
@@ -171,7 +172,7 @@ export class MessengerRooms {
     return this.room(roomId)
   }
   reopen(roomId: string, now = Date.now()): MessengerRoom {
-    if (this.room(roomId).supersededBy) throw new Error('새 일정 안내가 도착했습니다.')
+    if (this.room(roomId).supersededBy) throw new Error(t('messenger:newSummary'))
     this.db.prepare('UPDATE messenger_rooms SET completed_at=NULL, auto_done=0, reopened=1, last_active_at=? WHERE id=?').run(now, roomId)
     log.info('messenger', `방 다시 열기 room=${roomId}`)
     return this.room(roomId)
@@ -181,7 +182,7 @@ export class MessengerRooms {
     const room = this.room(roomId)
     const last = this.db.prepare('SELECT title FROM messenger_alerts WHERE room_id=? ORDER BY created_at DESC LIMIT 1').get(roomId) as { title: string } | undefined
     const title = last?.title ?? room.title
-    return { projectId: room.projectId, carry: title ? `이전 작업: ${title}\n` : '' }
+    return { projectId: room.projectId, carry: title ? t('messenger:previousTask', { title }) : '' }
   }
   /** 정한 날 수 동안 손대지 않은 방을 완료 칸으로(자동 정리 표시, 일정 회차는 완료로 기록하지 않음) */
   autoTidy(now = Date.now()): number {

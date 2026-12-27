@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { modTree } from '../../shared/modTree'
 import type { ModAction, ModRender, ModSnapshot, PluginPane } from '../../shared/claudePlugins'
 import { log, logOp } from '../log'
@@ -60,7 +61,7 @@ export class ClaudeMods {
     this.state.focusedId = typeof r.focused_id === 'string' ? r.focused_id : null
     this.state.focusRequestedId = typeof r.focus_requested_id === 'string' ? r.focus_requested_id : null
   }
-  reloaded(r: any) { if (r?.error_count === 0) this.pluginErrors = []; else if (typeof r?.error_count === 'number' && r.error_count > 0 && !this.pluginErrors.length) this.pluginErrors = [`플러그인 로드 오류 ${r.error_count}개`]; this.disabled = false; this.state.revision++; this.changed() }
+  reloaded(r: any) { if (r?.error_count === 0) this.pluginErrors = []; else if (typeof r?.error_count === 'number' && r.error_count > 0 && !this.pluginErrors.length) this.pluginErrors = [t('ai:pluginErrors', { count: r.error_count })]; this.disabled = false; this.state.revision++; this.changed() }
   async detach(): Promise<void> {
     if (!this.attached) return
     this.attachEpoch++; this.attached = false; this.state.available = false

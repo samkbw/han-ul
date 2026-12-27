@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { Account, Usage } from '../adapters/types'
 import { comparisonWindow, usageGroup, usageKnown, usageWindowKind, windowPeriod, type UsageGroup } from '../../shared/usageWindows'
 import { DEFAULT_FREE_ACCOUNTS_FIRST, DEFAULT_LEAD_MARGIN_PERCENT, DEFAULT_TEAMMATE_STOP_PERCENT, DEFAULT_UNLIMITED_ACCOUNTS_FIRST, DEFAULT_WEEKLY_WARN_PERCENT } from './workerRules'
@@ -40,7 +41,7 @@ export function chooseWorker(candidates: Candidate[], leadId: string, worker?: s
 }
 export function delegationNote(candidates: Candidate[], weeklyWarnPercent = DEFAULT_WEEKLY_WARN_PERCENT): string | undefined {
   // 맡길 곳은 dispatch_tasks에서 worker를 비우면 chooseWorker가 규칙대로 고른다. 여기서는 7일 경고만 알린다.
-  const warnings = candidates.flatMap(c => { const p = weeklyWarning(c.usage, weeklyWarnPercent); return p === undefined ? [] : [`${c.account.name} 7일 사용량 주의(${p}%)`] })
+  const warnings = candidates.flatMap(c => { const p = weeklyWarning(c.usage, weeklyWarnPercent); return p === undefined ? [] : [`${c.account.name} seven-day usage warning (${p}%)`] })
   return warnings.join(', ') || undefined
 }
 
@@ -52,25 +53,25 @@ export function atTeammateStop(usage: Usage, teammateStopPercent: number): boole
   return usage.windows.some(w => w.percent >= teammateStopPercent)
 }
 /** 팀 계속 쓰기를 요청한 대화에서는 배정 중단 기준을 넘은 팀원도 맡을 수 있다. */
-export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean, teammateStopPercent = DEFAULT_TEAMMATE_STOP_PERCENT): TeamMode {
+export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean, teammateStopPercent = DEFAULT_TEAMMATE_STOP_PERCENT, audience: 'screen' | 'ai' | 'summary' = 'summary'): TeamMode {
   const reasons: string[] = [], auto: Record<string, string> = {}
   let available = false, stopped = false
   for (const { account, login, usage } of accounts) {
     if (account.id === leadId) continue
-    const reason = account.teamExcluded ? '팀원 제외' : login !== 'ok' ? '로그인 안 됨' : !usageKnown(usage) ? '사용량 모름'
-      : usage.blocked ? `한도에 막힘(${usage.blocked.reason})`
-      : headroom(usage) < 0 ? '한도' : undefined
+    const reason = account.teamExcluded ? (audience === 'ai' ? 'excluded' : t('ai:excluded')) : login !== 'ok' ? (audience === 'ai' ? 'signed out' : t('ai:loggedOut')) : !usageKnown(usage) ? (audience === 'ai' ? 'usage unknown' : audience === 'screen' ? t('ai:unknown') : t('ai:unknownUsage'))
+      : usage.blocked ? (audience === 'ai' ? 'blocked' : t('ai:blocked', { reason: usage.blocked.reason }))
+      : headroom(usage) < 0 ? (audience === 'ai' ? 'at limit' : t('ai:limit')) : undefined
     if (reason) {
       reasons.push(`${account.name} ${reason}`)
       if (!account.teamExcluded) auto[account.id] = reasons[reasons.length - 1]
     }
     else if (usage && !keep && atTeammateStop(usage, teammateStopPercent)) {
       stopped = true
-      reasons.push(`${account.name} 사용량 ${teammateStopPercent}% 이상`)
+      reasons.push(audience === 'ai' ? `${account.name} usage at or above ${teammateStopPercent}%` : t('ai:overThreshold', { name: account.name, percent: teammateStopPercent }))
       auto[account.id] = reasons[reasons.length - 1]
     }
     else available = true
   }
-  if (!available && !reasons.length) reasons.push('다른 계정 없음')
+  if (!available && !reasons.length) reasons.push(audience === 'ai' ? 'no other accounts' : t('ai:noOther'))
   return { solo: !available, reasons: available ? [] : reasons, keep, teammateStopPercent, stoppedByUsage: !available && stopped, autoExcluded: available ? {} : auto }
 }

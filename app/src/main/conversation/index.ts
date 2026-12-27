@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { accountForHome, findSession, handoffInstructions, officialSessionExists, readChain, sessionLocation, sessionService, type LeadRef, type PreviousLookup } from '../transcript/sessions'
 import { MessengerRooms } from '../messenger/rooms'
 import { echoMessages } from '../transcript'
@@ -40,7 +41,7 @@ import type { RewindMode, RewindOutcome, RewindPreview } from '../../shared/ipc-
 import { LEAD_USAGE_THRESHOLD, leadLimitWindows, liveUsageWindows, type ComposerSendResult, type LeadUsageChoice, type LeadUsageNotice } from '../../shared/leadUsage'
 
 export function defaultAccount(db: DB, provider: Provider): Account {
-  if (provider !== 'claude' && provider !== 'codex') throw new Error('AI를 골라 주세요.')
+  if (provider !== 'claude' && provider !== 'codex') throw new Error(t('ai:chooseAI'))
   const home = path.join(homedir(), `.${provider}`)
   const found = db.prepare('SELECT * FROM accounts WHERE provider = ? AND home = ?').get(provider, home) as Account | undefined
   if (found) return found
@@ -111,7 +112,7 @@ type Prestart = { draftId: string; projectId: string; account: Account; model: s
   /** 새 대화 화면에서 고른 모델·생각 깊이 저장(순서대로). 대화로 넘길 때 이것이 끝난 뒤 첫 턴이 설정을 읽는다 */
   settingsWrite: Promise<void> }
 /** 한울 알림: 공식 기록이 아니므로 저장하지 않고, 생길 때 화면의 마지막 메시지 공식 ID(afterId) 뒤에 고정한다 */
-type ChatNotice = Message & { afterId: string | null }
+type ChatNotice = Message & { source: string; afterId: string | null }
 type Lead = { account: Account; cwd: string; model: string; providerSessionId: string | null }
 /**
  * 열린 대화(메모리에만): 공식 목록에서 고르거나 새로 만든 리드 세션. DB에 두지 않는다(목록은 공식 세션 목록).
@@ -164,7 +165,7 @@ export class Conversations {
   private notify = (id: string, event: Notice, version: number) => this.notifyRaw(this.aliases.resolve(id), event, version)
   constructor(private db: DB, private userData: string, private permissions: PermissionQueue,
     private notifyRaw: (id: string, event: Notice | Extract<import('../../shared/ipc-types').ChatEvent['event'], { t: 'rekeyed' }>, version: number) => void,
-    adapters?: Record<Provider, Adapter>, accounts?: Accounts, openUrl: (url: string) => Promise<void> = async () => { throw new Error('브라우저를 열 수 없습니다.') }) {
+    adapters?: Record<Provider, Adapter>, accounts?: Accounts, openUrl: (url: string) => Promise<void> = async () => { throw new Error(t('ai:browserFailed')) }) {
     this.adapters = adapters ?? { claude: new ClaudeAdapter(), codex: new CodexAdapter() }
     this.accounts = accounts ?? new Accounts(db, userData, this.adapters)
     this.orchestra = new Orchestra(db, userData, this.adapters, this.accounts, permissions,
@@ -190,7 +191,7 @@ export class Conversations {
       if (this.deleting.has(id)) { state.pendingLead = undefined; return }
       state.pendingLead = { provider, model: model || 'default', accountId }
       if (!state.active && !state.cli) setImmediate(() => this.finishLeadRequest(id))
-      return '현재 턴이 끝나면 리드를 바꿉니다. 이번 답변을 마무리하세요.'
+      return 'The lead will switch after this turn. Finish your current reply.'
     }
     this.orchestra.requestId = id => this.requestId(id)
     this.orchestra.workerImages = (id, prompt) => [...this.runningFor(id)?.workerImageAttachments?.values() ?? []]
@@ -199,7 +200,7 @@ export class Conversations {
     this.orchestra.lookup = id => { const ref = this.refs.get(id); return ref ? { cwd: ref.cwd, leadId: ref.account.id, projectId: ref.projectId, sessionId: ref.sessionId } : undefined }
     this.orchestra.delivered = (id, message) => this.markDelivered(id, message)
     this.orchestra.onDispatch = (id, title, taskId) => {
-      this.addNotice(id, null, `팀에 맡김 · ${title}`, 'task-dispatch', false, { kind: 'task_dispatch', taskId, taskTitle: title })
+      this.addNotice(id, null, t('ai:dispatched', { title: title }), 'task-dispatch', false, { kind: 'task_dispatch', taskId, taskTitle: title })
       this.notify(id, { t: 'refresh' }, ++this.state(id).version)
     }
     // 목록의 다른 대화가 바뀌어도 열린 기록을 다시 읽지 않는다.
@@ -322,7 +323,7 @@ export class Conversations {
           const { models, efforts, modelInfo, ...result } = await adapter.check(state.account)
           const available = !this.stopping && result.installed && result.login === 'ok'
           return { ...state, ...result, checking: false,
-            models: available ? models ? modelList(models, modelInfo) : { models: ['default'], note: '모델 목록을 읽지 못해 기본 모델만 고를 수 있습니다.' } : undefined,
+            models: available ? models ? modelList(models, modelInfo) : { models: ['default'], note: t('ai:modelsMissing') } : undefined,
             efforts: available ? efforts ?? ['default'] : undefined }
         }
         const [installed, login] = await Promise.all([
@@ -361,8 +362,8 @@ export class Conversations {
     await this.checks.get(provider)
     const state = this.providerStates.get(provider)
     if (!state || state.checking) return
-    if (!state.installed) return `${providerName(provider)}가 설치되지 않았습니다. 설정 › 계정에서 설치 안내를 확인해 주세요.`
-    if (state.login !== 'ok') return '로그인이 풀렸습니다. 다시 로그인한 뒤 메시지를 보내 주세요.'
+    if (!state.installed) return t('ai:installMissing', { provider: providerName(provider) })
+    if (state.login !== 'ok') return t('ai:loginExpired')
   }
   async waitForProvider(provider: Provider): Promise<void> {
     await this.checks.get(provider)
@@ -374,8 +375,8 @@ export class Conversations {
       state = this.providerStates.get(provider)
     }
     if (!state || state.checking) return
-    if (!state.installed) throw new Error(`${providerName(provider)}가 설치되지 않았습니다. 설정 › 계정에서 설치 안내를 확인해 주세요.`)
-    if (state.login !== 'ok') throw new Error('로그인이 풀렸습니다. 다시 로그인한 뒤 메시지를 보내 주세요.')
+    if (!state.installed) throw new Error(t('ai:installMissing', { provider: providerName(provider) }))
+    if (state.login !== 'ok') throw new Error(t('ai:loginExpired'))
   }
   /** 이 계정이 쓸 수 있는 모델만. 못 읽으면 'default'만 쉬운 안내와 함께. */
   async models(provider: Provider): Promise<ModelList> {
@@ -393,23 +394,23 @@ export class Conversations {
       return { models: normalizeModels(await logOp('conversation', `models ${provider}`, () => adapter.listModels(account))) }
     } catch (e) {
       log.warn('conversation', `models ${provider} fallback to default: ${errMsg(e)}`)
-      return { models: ['default'], note: '모델 목록을 읽지 못해 기본 모델만 고를 수 있습니다.' }
+      return { models: ['default'], note: t('ai:modelsMissing') }
     }
   }
   async checkModel(provider: Provider, model: string, account?: Account): Promise<void> {
-    if (typeof model !== 'string' || !model) throw new Error('모델을 골라 주세요.')
+    if (typeof model !== 'string' || !model) throw new Error(t('ai:chooseModel'))
     // 기본 모델은 목록이 필요 없어 시작 확인을 기다리지 않는다.
     if (model === 'default') { await this.readyForChat(provider, account); return }
     const additional = account && !isDefaultHome(account)
     if (!additional) await this.waitForProvider(provider)
     const models = additional ? await this.adapters[provider].listModels(account) : (await this.models(provider)).models
-    if (!models.includes(model)) throw new Error(`이 계정에서 쓸 수 없는 모델입니다: ${model}`)
+    if (!models.includes(model)) throw new Error(t('ai:modelUnavailable', { model: model }))
   }
   accountForLead(provider: Provider, accountId?: string): Account {
     if (accountId === undefined) return defaultAccount(this.db, provider)
-    if (typeof accountId !== 'string' || !accountId) throw new Error('계정을 골라 주세요.')
+    if (typeof accountId !== 'string' || !accountId) throw new Error(t('ai:chooseAccount'))
     const account = this.accounts.get(accountId)
-    if (account.provider !== provider) throw new Error('선택한 AI의 계정이 아닙니다.')
+    if (account.provider !== provider) throw new Error(t('ai:wrongAccount'))
     return account
   }
   create(projectId: string, title: string, provider: Provider, model = 'default', draftId?: string, accountId?: string) {
@@ -419,10 +420,10 @@ export class Conversations {
       && draft.projectId === projectId && draft.account.id === account.id
     if (draftId && draft?.draftId === draftId && !reuse) void this.stopPrestart(draftId)
     const project = this.db.prepare('SELECT path FROM projects WHERE id=?').get(projectId) as { path: string } | undefined
-    if (!project) throw new Error('프로젝트를 찾을 수 없습니다.')
+    if (!project) throw new Error(t('ai:projectMissing'))
     // 아직 AI가 세션 번호를 주지 않은 새 대화: 임시 번호로 열고, 번호를 받으면 그 번호로 바꾼다(rekey)
     const now = Date.now()
-    const ref: Ref = { id: reuse ? draftId! : randomUUID(), projectId, cwd: project.path, account, sessionId: null, title: title.trim() || '새 대화', createdAt: now, updatedAt: now, needsTag: false }
+    const ref: Ref = { id: reuse ? draftId! : randomUUID(), projectId, cwd: project.path, account, sessionId: null, title: title.trim() || t('ai:newChat'), createdAt: now, updatedAt: now, needsTag: false }
     this.refs.set(ref.id, ref)
     const conversation = this.toConversation(ref)
     const created = this.state(ref.id)
@@ -457,15 +458,15 @@ export class Conversations {
    * 같은 조건이면 있는 것을 그대로 돌려주고, 다르면 있던 것을 멈추고 새로 띄운다. 준비되면 draftId로 { t: 'ready' }를 알린다.
    */
   prestart(projectId: string, provider: Provider, model = 'default', accountId?: string, scope = 'advanced'): { draftId: string; ready: boolean } {
-    if (this.stopping) throw new Error('앱을 종료하고 있습니다.')
-    if (provider !== 'claude' && provider !== 'codex') throw new Error('AI를 골라 주세요.')
-    if (typeof model !== 'string' || !model) throw new Error('모델을 골라 주세요.')
+    if (this.stopping) throw new Error(t('ai:shuttingDown'))
+    if (provider !== 'claude' && provider !== 'codex') throw new Error(t('ai:chooseAI'))
+    if (typeof model !== 'string' || !model) throw new Error(t('ai:chooseModel'))
     const account = this.accountForLead(provider, accountId)
     const current = this.drafts.get(scope)
     if (current && !current.stopped && current.projectId === projectId && current.account.id === account.id) return { draftId: current.draftId, ready: current.ready }
     if (current) void this.stopPrestart(current.draftId)
     const project = this.db.prepare('SELECT path FROM projects WHERE id=?').get(projectId) as { path: string } | undefined
-    if (!project) throw new Error('프로젝트를 찾을 수 없습니다.')
+    if (!project) throw new Error(t('ai:projectMissing'))
     const draftId = randomUUID()
     const draft: Prestart = { draftId, projectId, account, model, ready: false, stopped: false, startedAt: Date.now(), opening: Promise.resolve(undefined), settingsWrite: Promise.resolve() }
     draft.opening = logOp('conversation', `prestart ${draftId} ${provider}:${account.id} (${model})`, async () => {
@@ -565,7 +566,7 @@ export class Conversations {
   /** 실행 중 콜백은 목록에서 이전 공식 세션을 열어도 실행을 시작한 곳을 따라간다. */
   sessionRoute(id: string): string {
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다. 대화 목록에서 다시 골라 주세요.')
+    if (!ref) throw new Error(t('ai:selectChatAgain'))
     let route = this.sessionRoutes.get(ref)
     if (!route) {
       route = randomUUID()
@@ -583,7 +584,7 @@ export class Conversations {
   async list(projectId: string, includeArchived = false): Promise<Conversation[]> {
     return logOp('conversation', `list ${projectId}`, async () => {
       const project = this.db.prepare('SELECT path FROM projects WHERE id=?').get(projectId) as { path: string } | undefined
-      if (!project) throw new Error('프로젝트를 찾을 수 없습니다.')
+      if (!project) throw new Error(t('ai:projectMissing'))
       const accounts = this.db.prepare('SELECT id, provider, name, home FROM accounts').all() as Account[]
       await this.processPendingTags()
       const service = sessionService(this.db)
@@ -592,7 +593,7 @@ export class Conversations {
         try { return { account, list: (await service.listSessions(account, project.path, { includeArchived })) ?? await service.listSessions(account, project.path, { fresh: true, includeArchived }) } }
         catch (e) { log.warn('conversation', `list ${account.provider} ${account.id}: ${errMsg(e)}`); return { account, list: null } }
       }))
-      if (accounts.length && lists.every(l => !l.list)) throw new Error('지금 읽지 못했습니다 · 다시 시도')
+      if (accounts.length && lists.every(l => !l.list)) throw new Error(t('ai:retryRead'))
       const out = new Map<string, Conversation>()
       for (const { account, list } of lists) for (const session of list ?? []) {
         if (out.has(session.id) || (!includeArchived && session.archived)) continue
@@ -607,15 +608,15 @@ export class Conversations {
   async messengerConversations(projectId: string, accountId: string, ids: string[]): Promise<Conversation[]> {
     return logOp('conversation', `messenger list ${projectId} ${accountId}`, async () => {
       const project = this.db.prepare('SELECT path FROM projects WHERE id=?').get(projectId) as { path: string } | undefined
-      if (!project) throw new Error('프로젝트를 찾을 수 없습니다.')
+      if (!project) throw new Error(t('ai:projectMissing'))
       const account = this.accounts.get(accountId)
       const service = sessionService(this.db)
       const titleVersion = this.titleVersion
       // Claude의 공식 목록은 한 번에 빠르게 읽고, Codex는 방에 필요한 ID만 조회한다.
       // 계정별 호출이므로 다른 AI의 응답을 기다리지 않는다.
       const list = account.provider === 'claude' && ids.length > 1 ? await service.listSessions(account, project.path, { fresh: true, includeArchived: true }) : undefined
-      if (list === null) throw new Error('공식 대화 목록을 읽지 못했습니다.')
-      if (!list && !service.findSession) throw new Error('공식 세션 조회를 지원하지 않습니다.')
+      if (list === null) throw new Error(t('ai:listFailed'))
+      if (!list && !service.findSession) throw new Error(t('ai:lookupUnsupported'))
       const found = await Promise.all(ids.map(async id => {
         const known = this.refs.getExact(id)
         if (known && known.account.id !== accountId) return null
@@ -654,7 +655,7 @@ export class Conversations {
       const service = sessionService(this.db)
       const fromList = async () => {
         const list = await service.listSessions(account, project.path, { fresh: true, includeArchived: true })
-        if (!list) throw new Error('탭의 공식 세션을 확인하지 못했습니다.')
+        if (!list) throw new Error(t('ai:tabSessionFailed'))
         return list.find(session => session.id === id) ?? null
       }
       const session = service.findSession ? await service.findSession(account, project.path, id, true).catch(error => {
@@ -682,7 +683,7 @@ export class Conversations {
       const service = sessionService(this.db)
       if (!service.findSession || last?.id !== id || !last.accountId || !last.provider) return fallback()
       const project = this.db.prepare('SELECT path FROM projects WHERE id=?').get(projectId) as { path: string } | undefined
-      if (!project) throw new Error('프로젝트를 찾을 수 없습니다.')
+      if (!project) throw new Error(t('ai:projectMissing'))
       const account = this.db.prepare('SELECT id, provider, name, home FROM accounts WHERE id=? AND provider=?').get(last.accountId, last.provider) as Account | undefined
       if (!account) return fallback()
       let session: SessionInfo | null
@@ -694,7 +695,7 @@ export class Conversations {
   private listedConversation(projectId: string, cwd: string, account: Account, session: SessionInfo, titleVersion = this.titleVersion): Conversation {
     const known = this.refs.get(session.id)
     const ref = known?.sessionId === session.id ? known
-      : { id: session.id, projectId, cwd, account, sessionId: session.id, title: session.title || '대화', createdAt: session.createdAt ?? session.lastModified, updatedAt: session.lastModified, needsTag: false }
+      : { id: session.id, projectId, cwd, account, sessionId: session.id, title: session.title || t('ai:chat'), createdAt: session.createdAt ?? session.lastModified, updatedAt: session.lastModified, needsTag: false }
     if (!ref.handoffTitle && session.title && (ref.titleVersion ?? 0) <= titleVersion) ref.title = session.title
     ref.archived = session.archived === true
     ref.updatedAt = this.running.has(ref) ? Math.max(ref.updatedAt, session.lastModified) : session.lastModified
@@ -707,7 +708,7 @@ export class Conversations {
   }
   private info(id: string): Lead {
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다. 대화 목록에서 다시 골라 주세요.')
+    if (!ref) throw new Error(t('ai:selectChatAgain'))
     return { account: ref.account, cwd: ref.cwd, model: this.programSettings.get(ref.account.id)?.model ?? 'default', providerSessionId: ref.sessionId }
   }
   /**
@@ -740,7 +741,7 @@ export class Conversations {
     const other = this.refs.getExact(to)
     const existing = other && this.running.get(other)
     if (existing && (existing.session || existing.opening || existing.work || existing.cli))
-      throw new Error('이 세션은 이미 열려 있습니다.')
+      throw new Error(t('ai:sessionOpen'))
     this.db.transaction(() => {
       this.db.prepare('UPDATE attachment_roots SET session_id=? WHERE session_id=?').run(to, from)
       this.db.prepare('UPDATE tasks SET project_id=?,lead_account_id=? WHERE conversation_id=?').run(ref.projectId, ref.account.id, to)
@@ -805,11 +806,11 @@ export class Conversations {
       for (const row of rows) {
         const account = accountForHome(this.db, row.provider, row.home)
         try {
-          if (!service.tagLead) throw new Error('공식 tagSession을 지원하지 않습니다.')
+          if (!service.tagLead) throw Object.assign(new Error(t('ai:unsupportedMethod', { name: 'tagSession' })), { code: 'UNSUPPORTED_METHOD' })
           await service.tagLead(account, row.sessionId, row.cwd); tagged++
           done(row)
         } catch (e) {
-          if (/not found|찾을 수 없/i.test(errMsg(e))) { skipped++; done(row) }
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT' || /not found/i.test(errMsg(e))) { skipped++; done(row) }
           else { failed++; log.warn('migrate', `tag ${row.sessionId}: ${errMsg(e)}`) }
         }
       }
@@ -825,7 +826,7 @@ export class Conversations {
   }
   private state(id: string): Running {
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다. 대화 목록에서 다시 골라 주세요.')
+    if (!ref) throw new Error(t('ai:selectChatAgain'))
     let state = this.running.get(ref)
     if (!state) {
       state = { active: false, switching: false, cancelled: false, thinking: '', progress: '', version: 0, items: [] }
@@ -861,7 +862,7 @@ export class Conversations {
       while (!this.stopping && Date.now() < until && this.state(id).session?.remoteControl?.state.status !== 'connected') await new Promise(resolve => setTimeout(resolve, 500))
       const state = this.state(id)
       if (this.stopping || state.active || state.switching || state.cli) { log.info('conversation', `restart message ${id}: skipped, conversation in use`); return }
-      if (!state.session) throw new Error('리드가 시작되지 않았습니다.')
+      if (!state.session) throw new Error(t('ai:leadNotStarted'))
       await this.send(id, text)
     })
   }
@@ -944,7 +945,7 @@ export class Conversations {
   }
   async followUpSettings(mode?: FollowUpMode) {
     if (mode !== undefined) {
-      if (!followUpModes.includes(mode)) throw new Error('후속 입력 방식을 확인해 주세요.')
+      if (!followUpModes.includes(mode)) throw new Error(t('ai:followupMode'))
       logOpSync('followup', `setting ${mode}`, () => saveSetting(this.db, 'codexFollowUpMode', mode))
       for (const [id, state] of this.runningEntries()) this.notify(id, { t: 'refresh' }, ++state.version)
     }
@@ -992,17 +993,17 @@ export class Conversations {
     const current = this.info(id).account
     const activeCodex = current.provider === 'codex' && this.runningFor(id)?.active
     if (!choice && notice?.target) return { id, sent: false, notice }
-    if (choice && choice.notice.accountId !== current.id) throw new Error('리드가 바뀌었습니다. 메시지를 다시 보내 주세요.')
+    if (choice && choice.notice.accountId !== current.id) throw new Error(t('ai:leadChanged'))
     if (choice?.action === 'switch') {
       if (!notice?.target || notice.target.id !== choice.notice.target?.id)
-        throw new Error('진행 중인 작업이나 계정 상태가 바뀌었습니다. 메시지를 다시 보내 주세요.')
+        throw new Error(t('ai:stateChanged'))
       id = (await this.switchLead(id, notice.target.provider, 'default', notice.target.id, true))!
-      if (this.info(id).account.id !== notice.target.id) throw new Error('리드가 다시 바뀌었습니다. 메시지를 다시 보내 주세요.')
+      if (this.info(id).account.id !== notice.target.id) throw new Error(t('ai:leadChangedAgain'))
       this.busy(id)
     } else {
       if (choice?.action === 'mute' && notice) this.leadUsageMuted.set(notice.accountId, notice.muteUntil)
       if (!activeCodex) await this.readyForChat(current.provider, current)
-      if (choice && this.info(id).account.id !== current.id) throw new Error('리드가 바뀌었습니다. 메시지를 다시 보내 주세요.')
+      if (choice && this.info(id).account.id !== current.id) throw new Error(t('ai:leadChanged'))
     }
     const { account } = this.info(id)
     const context = account.provider === 'codex' ? ideContext : undefined
@@ -1012,14 +1013,14 @@ export class Conversations {
   }
 
   async followup(id: string, text: string, attachments: Attachment[] = [], invert = false, ideContext?: CodexIdeContext) {
-    if (!text.trim() && !attachments.length) throw new Error('보낼 말을 입력해 주세요.')
+    if (!text.trim() && !attachments.length) throw new Error(t('ai:enterMessage'))
     const state = this.state(id)
     if (this.info(id).account.provider !== 'codex' || (!state.active && !state.work)) return this.send(id, text, attachments, undefined, ideContext)
     return this.sendActive(id, text, attachments, state, invert, undefined, ideContext)
   }
   async queueFollowup(id: string, text: string, attachments: Attachment[] = []) {
     const state = this.state(id)
-    if (!state.active) throw new Error('추가하려던 답변이 끝났습니다. 내용을 다시 보내 주세요.')
+    if (!state.active) throw new Error(t('ai:replyFinished'))
     await this.sendActive(id, text, attachments, state, false, 'queue')
     return this.runningFor(id)?.session?.followups?.() ?? { items: [], paused: false }
   }
@@ -1032,7 +1033,7 @@ export class Conversations {
     if (session.cancelInput) {
       if (itemId === state.firstUserEchoId) return
       const outcome = await session.cancelInput(itemId)
-      if (outcome === 'started') throw new Error('이미 Claude에 전달된 메시지입니다.')
+      if (outcome === 'started') throw new Error(t('ai:alreadySent'))
       if (edit && outcome === 'cancelled') restored = original
     } else {
       restored = await session.deleteFollowup?.(itemId, edit)
@@ -1106,28 +1107,28 @@ export class Conversations {
   /** 같은 요청 겹치기 막기: 답변 중이거나 총괄을 바꾸는 중이면 거절 */
   private ensureWritable(id: string): void {
     const ref = this.refs.get(id)
-    if (ref?.changingArchive) throw new Error('대화의 완료 상태를 바꾸는 중입니다.')
-    if (ref?.archived) throw new Error('완료한 대화는 다시 연 뒤에 쓸 수 있습니다.')
+    if (ref?.changingArchive) throw new Error(t('ai:changingCompletion'))
+    if (ref?.archived) throw new Error(t('ai:reopenChat'))
   }
   private busy(id: string): void {
     this.ensureWritable(id)
-    if (this.stopping) throw new Error('앱을 종료하고 있습니다.')
+    if (this.stopping) throw new Error(t('ai:shuttingDown'))
     const state = this.runningFor(id)
     if (state?.rewinding) {
-      const message = '되돌리는 중입니다. 끝난 뒤 다시 보내거나 되돌려 주세요.'
+      const message = t('ai:rewinding')
       log.warn('conversation', `${id}: ${message}`)
       throw new Error(message)
     }
-    if (state?.permissionChanging) throw new Error('권한 모드를 바꾸는 중입니다. 잠시 뒤 다시 시도해 주세요.')
-    if (state?.switching) throw new Error('리드를 바꾸는 중입니다. 끝난 뒤 다시 해 주세요.')
-    if (state?.active) throw new Error('이미 답변 중입니다.')
-    if (state?.cli) throw new Error('CLI 화면이 이 대화를 이어 쓰고 있습니다. CLI 화면을 닫은 뒤 다시 해 주세요.')
+    if (state?.permissionChanging) throw new Error(t('ai:changingPermissions'))
+    if (state?.switching) throw new Error(t('ai:changingLead'))
+    if (state?.active) throw new Error(t('ai:replying'))
+    if (state?.cli) throw new Error(t('ai:cliActive'))
   }
   send(id: string, text: string, items: Attachment[] = [], onStart?: (error?: Error) => void, ideContext?: CodexIdeContext): void | Promise<void> {
-    if (this.stopping) throw new Error('앱을 종료하고 있습니다.')
-    if (this.deleting.has(id)) throw new Error('이 대화는 닫는 중입니다.')
+    if (this.stopping) throw new Error(t('ai:shuttingDown'))
+    if (this.deleting.has(id)) throw new Error(t('ai:closingChat'))
     this.ensureWritable(id)
-    if (typeof text !== 'string' || (!text.trim() && !items.length)) throw new Error('보낼 말을 입력해 주세요.')
+    if (typeof text !== 'string' || (!text.trim() && !items.length)) throw new Error(t('ai:enterMessage'))
     const running = this.state(id)
     if (running.rewinding) this.busy(id)
     const claude = this.info(id).account.provider === 'claude'
@@ -1226,7 +1227,7 @@ export class Conversations {
     const sessionBefore = state.session
     let codex = false
     let prepared: ReturnType<typeof prepareAttachments> | undefined
-    const turnChanged = () => new Error('추가하려던 답변이 끝났습니다. 내용을 다시 보내 주세요.')
+    const turnChanged = () => new Error(t('ai:replyFinished'))
     const blocked = () => (codex && state.cancelled) || state.cli || state.switching || this.stopping || this.deleting.has(id)
     const sendNext = async () => {
       if (forcedMode || (!text.trim() && !items.length)) throw turnChanged()
@@ -1249,7 +1250,7 @@ export class Conversations {
       await ready
       checkTurn()
       const session = state.session as (Session & ActiveInputSession) | undefined
-      if (!session || !('enqueue' in session)) throw new Error('진행 중 입력을 지원하지 않습니다.')
+      if (!session || !('enqueue' in session)) throw new Error(t('ai:inputUnsupported'))
       const info = this.info(id)
       prepared = this.prepareSendAttachments(id, items, info.cwd)
       const delivery = imageDelivery(attachmentBlock(text, prepared.attachments, info.cwd), prepared.images,
@@ -1303,7 +1304,7 @@ export class Conversations {
     const activeTask = this.db.prepare(`SELECT p.path FROM tasks t JOIN projects p ON p.id=t.project_id
       WHERE t.conversation_id<>? AND t.status IN ('running','question')`).all(this.aliases.resolve(id)) as { path: string }[]
     if (!activeTurn && !activeTask.some(p => realAbsolute(p.path).toLowerCase() === cwd)) return
-    this.addNotice(id, null, '같은 프로젝트에서 다른 대화가 작업 중입니다. 파일 변경이 겹칠 수 있습니다.', 'project-conflict')
+    this.addNotice(id, null, t('ai:projectConflict'), 'project-conflict')
     this.notify(id, { t: 'refresh' }, ++this.state(id).version)
   }
   private track(id: string, work: Promise<void>): void {
@@ -1392,7 +1393,7 @@ export class Conversations {
     await state.opening
     this.busy(id)
     const session = state.session
-    if (!session?.setPermissionMode) throw new Error('이 대화에서는 권한 모드를 바꿀 수 없습니다.')
+    if (!session?.setPermissionMode) throw new Error(t('ai:permissionUnavailable'))
     state.permissionChanging = true
     try {
       const account = this.info(id).account
@@ -1442,8 +1443,8 @@ export class Conversations {
     this.notify(id, { t: 'refresh' }, ++this.state(id).version)
   }
   async setModel(id: string, model: string): Promise<void> {
-    if (this.stopping) throw new Error('앱을 종료하고 있습니다.')
-    if (this.runningFor(id)?.switching) throw new Error('리드를 바꾸는 중입니다. 끝난 뒤 다시 해 주세요.')
+    if (this.stopping) throw new Error(t('ai:shuttingDown'))
+    if (this.runningFor(id)?.switching) throw new Error(t('ai:changingLead'))
     const info = this.info(id)
     await this.checkModel(info.account.provider, model, info.account)
     await this.writeSettings(id, 'model', model)
@@ -1456,9 +1457,9 @@ export class Conversations {
   }
   async setEffort(id: string, effort: string): Promise<void> {
     const info = this.info(id)
-    if (!(await this.efforts(info.account.provider)).includes(effort)) throw new Error('지원하지 않는 생각 깊이입니다.')
+    if (!(await this.efforts(info.account.provider)).includes(effort)) throw new Error(t('ai:unsupportedEffort'))
     const model = this.providerStates.get(info.account.provider)?.models?.info?.find(m => m.value === info.model)
-    if (model && effort !== 'default' && !model.efforts.includes(effort)) throw new Error(`이 모델은 지원하지 않는 생각 깊이입니다: ${effort}`)
+    if (model && effort !== 'default' && !model.efforts.includes(effort)) throw new Error(t('ai:modelEffort', { effort: effort }))
     await this.writeSettings(id, 'effort', effort)
   }
   private touch(id: string): void {
@@ -1472,8 +1473,8 @@ export class Conversations {
     const notices = this.notices.get(id) ?? []
     const afterId = this.chatMessages(id).at(-1)?.id ?? null
     const notice: ChatNotice = { id: randomUUID(), role: asClaude ? 'lead' : 'system', accountId, provider: asClaude ? 'claude' : accountId ? (this.db.prepare('SELECT provider FROM accounts WHERE id=?').get(accountId) as Account | undefined)?.provider ?? null : null,
-      text, kind: null, ...dispatch, createdAt: Date.now(), afterId }
-    const duplicate = notices.some(existing => existing.text === text)
+      text, source, kind: null, ...dispatch, createdAt: Date.now(), afterId }
+    const duplicate = notices.some(existing => existing.source === source && existing.accountId === accountId && existing.afterId === afterId)
     notices.push(notice)
     this.notices.set(id, notices)
     this.touch(id)
@@ -1489,7 +1490,7 @@ export class Conversations {
   }> {
     this.busy(id)
     const lead = this.info(id)
-    if (!lead.providerSessionId) throw new Error('이어서 열 AI 세션이 아직 없습니다. 한 번 대화한 뒤 이어서 열거나 "새로 열기"를 골라 주세요.')
+    if (!lead.providerSessionId) throw new Error(t('ai:noSession'))
     const state = this.state(id)
     const route = randomUUID()
     this.aliases.link(route, this.currentId(id))
@@ -1567,7 +1568,7 @@ export class Conversations {
   private registerCliResume(source: Ref, sessionId: string): Ref {
     const now = Date.now()
     const ref: Ref = { id: sessionId, sessionId, projectId: source.projectId, cwd: source.cwd, account: source.account,
-      title: '대화', needsTag: false, createdAt: now, updatedAt: now }
+      title: t('ai:chat'), needsTag: false, createdAt: now, updatedAt: now }
     this.aliases.redirect(sessionId, this.currentId(sessionId))
     this.aliases.unlink(sessionId)
     this.refs.set(sessionId, ref)
@@ -1682,8 +1683,8 @@ export class Conversations {
           .catch(e => log.warn('conversation', `close ended elsewhere ${conversationId}: ${errMsg(e)}`))
         return
       }
-      if (event.kind === 'remote-control') {
-        this.addNotice(conversationId, null, noticeLine(event), event.kind, event.label.startsWith('Remote Control is active'))
+      if (event.kind === 'remote-control' || event.kind === 'remote-control/active') {
+        this.addNotice(conversationId, null, noticeLine(event), event.kind, event.kind === 'remote-control/active')
         this.notify(conversationId, { t: 'refresh' }, ++state.version)
         return
       }
@@ -1911,7 +1912,7 @@ export class Conversations {
           if (event.t === 'thinking') state.thinking = (state.thinking + (event.section && state.thinking ? '\n\n' : '') + event.delta).slice(-20000)
           if (event.t === 'toolOutput' || event.t === 'diff' || event.t === 'todos' || event.t === 'subagent') continue
           if (event.t === 'tool') {
-            state.progress = event.phase === 'start' ? `작업 중: ${event.name}` : ''
+            state.progress = event.phase === 'start' ? t('ai:working', { name: event.name }) : ''
             events.emit('tool.used', { conversationId: this.currentId(id), name: event.name, phase: event.phase })
           }
           // 진행 알림(압축·재시도·모델 변경·경고): '생각 중' 대신 진행 줄에 AI가 준 값 그대로 보인다
@@ -1920,7 +1921,7 @@ export class Conversations {
             if (!liveClaude()) state.pendingSends = []
             // 사용자가 멈춘 답의 끝은 오류가 아니다
             if (state.cancelled) break
-            status = 'error'; errorMessage = event.code === 'not_logged_in' ? '로그인이 풀렸습니다. 다시 로그인한 뒤 메시지를 보내 주세요.' : event.message
+            status = 'error'; errorMessage = event.code === 'not_logged_in' ? t('ai:loginExpired') : event.message
             if (event.code !== 'not_logged_in' && checkedLate) {
               const problem = await this.providerProblem(info.account.provider).catch(() => undefined)
               if (problem) { log.info('conversation', `turn ${id} failed before startup check finished; check says: ${problem}`); errorMessage = problem }
@@ -1939,7 +1940,7 @@ export class Conversations {
       if (!liveClaude()) state.pendingSends = []
       status = 'error'; errorMessage = e instanceof Error ? e.message : String(e)
       const event = aiError(errorMessage)
-      if (event.code === 'not_logged_in') errorMessage = '로그인이 풀렸습니다. 다시 로그인한 뒤 메시지를 보내 주세요.'
+      if (event.code === 'not_logged_in') errorMessage = t('ai:loginExpired')
       else if (checkedLate) {
         const problem = await this.providerProblem(info.account.provider).catch(() => undefined)
         if (problem) { log.info('conversation', `turn ${id} failed before startup check finished; check says: ${problem}`); errorMessage = problem }
@@ -1948,7 +1949,7 @@ export class Conversations {
     } finally {
       state.leadTurnEnded = true
       this.publishLeadWork(id, state)
-      onStart?.(new Error(errorMessage || '다음 턴을 시작하지 못했습니다.'))
+      onStart?.(new Error(errorMessage || t('ai:turnFailed')))
       const finish = async (step: string, fn: () => unknown) => {
         try { await fn() } catch (e) { log.error('conversation', `finish ${id} ${step}: ${String(e)}`) }
       }
@@ -2026,15 +2027,15 @@ export class Conversations {
   }
   private switchTarget(id: string, provider: Provider, accountId?: string): Account {
     const to = this.accountForLead(provider, accountId)
-    if (to.id === this.refs.get(id)?.account.id) throw new Error(`이미 ${accountId ? to.name : providerName(provider)}가 리드입니다. 모델만 바꾸려면 모델을 고르세요.`)
+    if (to.id === this.refs.get(id)?.account.id) throw new Error(t('ai:sameLead', { name: accountId ? to.name : providerName(provider) }))
     return to
   }
   switchLead(id: string, provider: Provider, model: string, accountId?: string, waitForSwitch = false): Promise<string> | void {
-    if (this.stopping) throw new Error('앱을 종료하고 있습니다.')
+    if (this.stopping) throw new Error(t('ai:shuttingDown'))
     const current = this.runningFor(id)
-    if (current?.active && !current.switching) throw new Error('답변 중입니다. 답변이 끝나기를 기다리거나 중지한 뒤 바꿔 주세요.')
+    if (current?.active && !current.switching) throw new Error(t('ai:waitReply'))
     this.busy(id)
-    if (typeof model !== 'string' || !model) throw new Error('모델을 골라 주세요.')
+    if (typeof model !== 'string' || !model) throw new Error(t('ai:chooseModel'))
     const to = this.switchTarget(id, provider, accountId)
     if (!this.hasLead(id)) return this.adoptLead(id, to, model, waitForSwitch)
     this.logRemoteSnapshot(`switchLead ${id} start`)
@@ -2054,47 +2055,48 @@ export class Conversations {
           await logOp('conversation', `switch lead ${id} check model`, () => this.checkModel(provider, model, to))
           await logOp('conversation', `switch lead ${id} close previous`, () => this.closeLead(route, state, 'switch lead'))
           const previous = await logOp('conversation', `switch lead ${id} read previous`, () => this.readPrevious(this.info(route)))
-          if (state.cancelled || this.stopping) throw new Error('리드 변경을 멈췄습니다.')
-          const transitionTitle = (now: Date) => {
+          if (state.cancelled || this.stopping) throw new Error(t('ai:switchStopped'))
+          const transitionTime = (now: Date) => {
             const [month, day, hour, minute] = [now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes()]
               .map(value => String(value).padStart(2, '0'))
-            return `${month}/${day} ${hour}:${minute} 리드가 ${providerName(provider)}로 전환되었습니다.`
+            return `${month}/${day} ${hour}:${minute}`
           }
-          const title = remoteEnabled && provider === 'claude' ? transitionTitle(new Date()) : undefined
+          const stamp = remoteEnabled && provider === 'claude' ? transitionTime(new Date()) : undefined
+          const title = stamp ? t('ai:transition', { stamp, provider: providerName(provider) }) : undefined
           await this.handoff(route, from, { account: to, cwd: from.cwd, model, title }, previous, state, cutoff)
           state = this.state(route)
           state.remoteBeforeCli = false
-          if (queuedCount) this.addNotice(this.currentId(route), null, `대기 메시지 ${queuedCount}개는 이전 Codex 스레드에 남아 있습니다.`, 'lead-switch')
+          if (queuedCount) this.addNotice(this.currentId(route), null, t('ai:queuedPrevious', { count: queuedCount }), 'lead-switch')
           const remote = state.session?.remoteControl
           let remoteStatus: 'connected' | 'connecting' | undefined
           if (remoteEnabled) {
             try {
-              if (!remote || remote.available === false) throw new Error('새 리드의 Remote Control을 사용할 수 없습니다.')
+              if (!remote || remote.available === false) throw new Error(t('ai:remoteUnavailable'))
               if (!['connected', 'connecting'].includes(remote.state.status)) await logOp('conversation', `handoff ${this.currentId(route)} remote control`, () => remote.toggle())
-              if (!['connected', 'connecting'].includes(remote.state.status)) throw new Error(remote.state.error || 'Remote Control 연결 실패')
+              if (!['connected', 'connecting'].includes(remote.state.status)) throw new Error(remote.state.error || t('ai:remoteFailed'))
               const nextId = this.currentId(route)
               const now = new Date()
-              const notice = `${title ?? transitionTitle(now)} 전환이 끝났다고 한 줄로 알려 주세요.`
+              const notice = `${stamp ?? transitionTime(now)} Lead switched to ${providerName(provider)}. Confirm the switch in one line.`
               state.startedAt = now.getTime()
               const userMessageId = provider === 'claude' ? randomUUID() : undefined
               state.pendingSends = [{ text: notice, userMessageId }]
               await turnTiming.run(new TurnTiming(`${provider} lead ${nextId} remote handoff`), () => this.turn(nextId, notice, this.info(nextId), state, [], undefined, undefined, userMessageId))
               const status = remote.state.status
-              if (status !== 'connected' && status !== 'connecting') throw new Error(remote.state.error || 'Remote Control 연결 실패')
+              if (status !== 'connected' && status !== 'connecting') throw new Error(remote.state.error || t('ai:remoteFailed'))
               remoteStatus = status
             } catch (error) {
               log.warn('conversation', `handoff ${this.currentId(route)} remote control: ${errMsg(error)}`)
               this.addNotice(this.currentId(route), null, `Remote Control: ${errMsg(error)}`, 'remote-handoff')
             }
           }
-          this.addNotice(this.currentId(route), null, accountId ? `새 리드: ${targetName}` : `리드를 ${targetName}로 바꿨습니다.`, 'lead-switch')
+          this.addNotice(this.currentId(route), null, accountId ? t('ai:newLead', { name: targetName }) : t('ai:switched', { name: targetName }), 'lead-switch')
           // 원격이 켜진 채 바꿨을 때: 폰에서 이어지는 곳과 이전 대화에서 이어 갈 때의 충돌 주의
-          if (remoteStatus === 'connected') this.addNotice(this.currentId(route), null, `Remote Control이 켜져 있어 폰에서도 이 대화(리드 ${providerName(provider)})로 이어집니다.`
-            + (from.account.provider === 'codex' ? ' 이전 Codex 대화는 폰·Codex 앱에 따로 남아 있고, 거기서 이어 쓴 내용은 한울 화면에 나오지 않습니다. 그 대화에서 같은 작업을 이어 하면 파일을 함께 고쳐 충돌할 수 있으니 주의하세요.' : ''), 'remote-handoff')
-          if (remoteStatus === 'connecting') this.addNotice(this.currentId(route), null, '새 리드의 Remote Control을 연결하는 중입니다.', 'remote-handoff')
+          if (remoteStatus === 'connected') this.addNotice(this.currentId(route), null, t('ai:remoteContinues', { provider: providerName(provider) })
+            + (from.account.provider === 'codex' ? t('ai:remotePrevious') : ''), 'remote-handoff')
+          if (remoteStatus === 'connecting') this.addNotice(this.currentId(route), null, t('ai:remoteConnecting'), 'remote-handoff')
         })
       } catch (e) {
-        const message = `리드를 바꾸지 못했습니다. 지금 리드(${providerName(from.account.provider)})를 그대로 씁니다: ${errMsg(e)}`
+        const message = t('ai:switchFailed', { provider: providerName(from.account.provider), error: errMsg(e) })
         failure = message
         this.addNotice(route, null, message, 'lead-switch')
         this.notify(route, { t: 'error', code: 'other', message }, ++state.version)
@@ -2116,7 +2118,7 @@ export class Conversations {
   /** 리드 계정이 지워진 대화: 새 리드에게는 계정이 지워졌다는 것만 알린다(직전 기록은 그 설정 폴더가 남아 있으면 화면에서 계속 읽힌다) */
   private adoptLead(id: string, to: Account, model: string, waitForSwitch: boolean): Promise<string> | void {
     const row = this.refs.get(id)
-    if (!row) throw new Error('대화를 찾을 수 없습니다.')
+    if (!row) throw new Error(t('ai:chatMissing'))
     const { provider } = to
     const route = randomUUID()
     this.aliases.link(route, this.currentId(id))
@@ -2132,7 +2134,7 @@ export class Conversations {
           await this.handoff(route, null, { account: to, cwd: row.cwd, model }, previous, state)
         })
       } catch (e) {
-        const message = `새 리드를 정하지 못했습니다. 기존 리드(${providerName(row.account.provider)})는 그대로입니다: ${errMsg(e)}`
+        const message = t('ai:replacementFailed', { provider: providerName(row.account.provider), error: errMsg(e) })
         failure = message
         this.addNotice(route, null, message, 'lead-adopt')
         this.notify(route, { t: 'error', code: 'other', message }, ++state.version)
@@ -2151,7 +2153,7 @@ export class Conversations {
   private async readPrevious(from: Lead): Promise<Previous> {
     if (!from.providerSessionId) return { lead: null, lastSessionId: null }
     const found = await findSession(this.db, from.account, from.cwd, from.providerSessionId)
-    if (found === undefined) throw new Error('지금 리드의 공식 세션을 읽지 못했습니다. 잠시 뒤 다시 해 주세요.')
+    if (found === undefined) throw new Error(t('ai:leadSessionFailed'))
     if (!found && !readHandoffInstructions(this.userData, from.account, from.providerSessionId)) { log.info('conversation', `switch lead: ${from.providerSessionId} has no official history yet, no previous conversation`); return { lead: null, lastSessionId: null } }
     const location = sessionLocation(from.account, from.cwd, from.providerSessionId, found?.path)
     return { lead: { provider: from.account.provider, sessions: [location], accountRemoved: false }, lastSessionId: from.providerSessionId,
@@ -2207,10 +2209,10 @@ export class Conversations {
     let providerSessionId = ''
     try {
       session.onPermission(async request => this.permissions.deny(request, 'lead handoff', this.currentId(id)))
-      await logOp('conversation', `handoff ${this.currentId(id)} wait ready`, () => withTimeout(Promise.resolve(session.ready), this.handoffTimeoutMs, () => { void session.close() }, '새 리드가 제때 준비되지 않았습니다.'))
+      await logOp('conversation', `handoff ${this.currentId(id)} wait ready`, () => withTimeout(Promise.resolve(session.ready), this.handoffTimeoutMs, () => { void session.close() }, t('ai:leadTimeout')))
       providerSessionId = session.sessionId
-      if (!providerSessionId) throw new Error('새 리드 세션 번호를 받지 못했습니다.')
-      if (state.cancelled || this.stopping) throw new Error('리드 변경을 멈췄습니다.')
+      if (!providerSessionId) throw new Error(t('ai:missingLeadId'))
+      if (state.cancelled || this.stopping) throw new Error(t('ai:switchStopped'))
       this.orchestra.saveLaunchMode(id, to.account.id, providerSessionId)
       this.permissions.denySession(session.sessionId)
       saveHandoffInstructions(this.userData, to.account, providerSessionId, instructions)
@@ -2230,7 +2232,7 @@ export class Conversations {
     try { await logOp('conversation', `handoff ${providerSessionId} read history`, () => this.refreshHistory(id, providerSessionId, false, previous.lookup)) }
     catch (e) {
       log.warn('conversation', `lead changed ${id}, history read failed: ${errMsg(e)}`)
-      this.addNotice(id, null, '리드가 바뀌었습니다. 대화 기록을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'lead-switch')
+      this.addNotice(id, null, t('ai:switchedHistoryFailed'), 'lead-switch')
     }
     try { await logOp('conversation', `handoff ${providerSessionId} tag`, () => this.tagIfNeeded(id)) } catch (e) { log.warn('conversation', `lead changed ${id}, tag failed: ${errMsg(e)}`) }
     log.info('conversation', `lead changed ${this.currentId(id)} ${from?.account.provider ?? 'removed account'} -> ${to.account.provider} session ${providerSessionId}, previous ${previous.lastSessionId ?? '-'}`)
@@ -2270,12 +2272,12 @@ export class Conversations {
   /** 되돌리기에 쓸 이 대화의 Claude 리드 세션(쉬는 중이면 이어 연다) */
   private async rewindSession(id: string): Promise<Session> {
     const ref = this.refs.get(id)
-    if (!ref || ref.account.provider !== 'claude') throw new Error('Claude 대화에서만 되돌릴 수 있습니다.')
-    if (!ref.sessionId) throw new Error('첫 메시지를 보낸 뒤 되돌릴 수 있습니다.')
+    if (!ref || ref.account.provider !== 'claude') throw new Error(t('ai:rewindClaude'))
+    if (!ref.sessionId) throw new Error(t('ai:rewindFirst'))
     const state = this.state(id)
     if (!state.session && !state.opening) this.warm(id)
     await state.opening
-    if (!state.session) throw new Error('Claude를 열지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+    if (!state.session) throw new Error(t('ai:openClaudeFailed'))
     await state.session.ready
     return state.session
   }
@@ -2296,11 +2298,11 @@ export class Conversations {
    * conversation·both: 그 메시지 바로 앞까지 공식 forkSession으로 새 대화를 만들고 그 메시지 글을 돌려준다(입력창에 다시 넣는다).
    */
   async rewind(id: string, userMessageId: string, mode: RewindMode): Promise<RewindOutcome> {
-    if (mode !== 'both' && mode !== 'conversation' && mode !== 'code') throw new Error('되돌릴 대상을 골라 주세요.')
+    if (mode !== 'both' && mode !== 'conversation' && mode !== 'code') throw new Error(t('ai:chooseRewind'))
     return this.withRewind(id, `rewind ${mode} ${id} ${userMessageId}`, async () => {
       const ref = this.refs.get(id)
-      if (!ref || ref.account.provider !== 'claude') throw new Error('Claude 대화에서만 되돌릴 수 있습니다.')
-      if (!ref.sessionId) throw new Error('첫 메시지를 보낸 뒤 되돌릴 수 있습니다.')
+      if (!ref || ref.account.provider !== 'claude') throw new Error(t('ai:rewindClaude'))
+      if (!ref.sessionId) throw new Error(t('ai:rewindFirst'))
       const prompt = this.chatMessages(id).find(m => m.role === 'user' && (m.id === userMessageId || m.sourceIds?.includes(userMessageId)))?.text ?? null
       let codeRewound = false, skippedLinks: number | undefined
       if (mode !== 'conversation') {
@@ -2310,9 +2312,9 @@ export class Conversations {
         try { result = await session.rewindFiles(userMessageId, false) }
         catch (e) {
           if (rewindUnsupported(e)) { log.warn('conversation', `rewind code unsupported, hidden: ${errMsg(e)}`); return { unsupported: 'code', codeRewound, conversation: null, prompt: null } }
-          throw new Error(`코드를 되돌리지 못했습니다: ${errMsg(e)}`)
+          throw new Error(t('ai:rewindError', { error: errMsg(e) }))
         }
-        if (!result.canRewind) throw new Error(result.error ? `코드를 되돌리지 못했습니다: ${result.error}` : '코드를 되돌리지 못했습니다.')
+        if (!result.canRewind) throw new Error(result.error ? t('ai:rewindError', { error: result.error }) : t('ai:rewindFailed'))
         codeRewound = true; skippedLinks = result.skippedLinks
         this.addNotice(id, ref.account.id, codeRewindNotice(result.skippedLinks), 'rewind')
         this.notify(id, { t: 'refresh' }, ++this.state(id).version)
@@ -2324,7 +2326,7 @@ export class Conversations {
       try { forked = await service.forkBefore(ref.account, ref.sessionId, ref.cwd, userMessageId) }
       catch (e) {
         if (rewindUnsupported(e)) { log.warn('conversation', `rewind conversation unsupported, hidden: ${errMsg(e)}`); return { unsupported: 'conversation', codeRewound, conversation: null, prompt: null } }
-        throw new Error(`${codeRewound ? '코드는 되돌렸지만 ' : ''}대화를 되돌리지 못했습니다: ${errMsg(e)}`)
+        throw new Error(t('ai:chatRewindError', { prefix: codeRewound ? t('ai:codeRewound') : '', error: errMsg(e) }))
       }
       // 첫 메시지: 앞이 없으므로 새 대화에서 그 글로 다시 시작한다(VS Code 확장과 같음)
       if (!forked) return { codeRewound, conversation: null, prompt, ...(skippedLinks ? { skippedLinks } : {}) }
@@ -2342,7 +2344,7 @@ export class Conversations {
    */
   async refreshHistory(id: string, forceSession?: string, changed = false, previous?: PreviousLookup): Promise<void> {
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다. 대화 목록에서 다시 골라 주세요.')
+    if (!ref) throw new Error(t('ai:selectChatAgain'))
     if (!ref.sessionId) return
     // 같은 대화의 읽기는 하나만 돌린다. 읽는 중 들어온 변경 신호는 끝난 뒤 한 번 더 읽는다.
     const running = this.historyReads.get(ref)
@@ -2398,7 +2400,7 @@ export class Conversations {
   }
   private async readHistory(id: string, forceSession?: string, lookup?: PreviousLookup): Promise<void> {
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다. 대화 목록에서 다시 골라 주세요.')
+    if (!ref) throw new Error(t('ai:selectChatAgain'))
     if (!ref.sessionId) return
     const { sessionId, account } = ref
     const startedAt = Date.now()
@@ -2417,7 +2419,7 @@ export class Conversations {
       state.needsInitialTitle = false
       this.updateTitle(ref, info.title)
     }
-    const warning = '대화 기록을 읽지 못했습니다. 기존 기록은 유지됩니다. 잠시 뒤 다시 시도해 주세요.'
+    const warning = t('ai:historyFailed')
     const previous = this.histories.get(id)
     const prevCount = previous?.messages.length ?? 0
     const perSession = new Map<string, number>()
@@ -2451,7 +2453,7 @@ export class Conversations {
     }
     this.histories.set(id, { messages, loadedFor: result.unavailable ? undefined : { accountId: account.id, sessionId } })
     const notices = this.notices.get(id)
-    if (notices?.some(message => message.text === warning)) this.notices.set(id, notices.filter(message => message.text !== warning))
+    if (notices?.some(message => message.source === 'history-read')) this.notices.set(id, notices.filter(message => message.source !== 'history-read'))
     if (result.unavailable) {
       this.addNotice(id, null, warning, 'history-read')
     }
@@ -2519,12 +2521,12 @@ export class Conversations {
   }
   /** 대화 이름 = 공식 이름(Claude renameSession, Codex thread/name/set). 아직 세션 번호가 없으면 바꿀 수 없다 */
   async rename(id: string, title: string): Promise<void> {
-    if (typeof title !== 'string' || !title.trim()) throw new Error('이름을 입력해 주세요.')
+    if (typeof title !== 'string' || !title.trim()) throw new Error(t('ai:enterName'))
     const ref = this.refs.get(id)
-    if (!ref) throw new Error('대화를 찾을 수 없습니다.')
-    if (!ref.sessionId) throw new Error('첫 메시지를 보낸 뒤 이름을 바꿀 수 있습니다.')
+    if (!ref) throw new Error(t('ai:chatMissing'))
+    if (!ref.sessionId) throw new Error(t('ai:renameFirst'))
     const service = sessionService(this.db)
-    if (!service.rename) throw new Error('이 AI는 대화 이름 바꾸기를 지원하지 않습니다.')
+    if (!service.rename) throw new Error(t('ai:renameUnsupported'))
     await logOp('conversation', `rename ${ref.id}`, () => service.rename!(ref.account, ref.sessionId!, ref.cwd, title.trim()))
     const state = this.runningFor(ref.id)
     if (state) state.needsInitialTitle = false
@@ -2533,15 +2535,15 @@ export class Conversations {
   async setArchived(id: string, archived: boolean): Promise<Conversation> {
     return logOp('conversation', `${archived ? 'complete' : 'reopen'} ${id}`, async () => {
       const ref = this.refs.getExact(id)
-      if (!ref?.sessionId) throw new Error('첫 메시지를 보낸 뒤 완료할 수 있습니다.')
-      if (ref.changingArchive) throw new Error('대화의 완료 상태를 바꾸는 중입니다.')
+      if (!ref?.sessionId) throw new Error(t('ai:completeFirst'))
+      if (ref.changingArchive) throw new Error(t('ai:changingCompletion'))
       if (!!ref.archived === archived) return this.toConversation(ref)
       const service = sessionService(this.db)
       const change = archived ? service.archive : service.unarchive
-      if (!change) throw new Error('이 AI는 대화의 완료 상태 바꾸기를 지원하지 않습니다.')
+      if (!change) throw new Error(t('ai:completeUnsupported'))
       const state = this.runningFor(id)
       if (archived && (state?.active || state?.work || state?.switching || state?.cli || state?.opening || state?.pendingSends?.length || state?.pendingLead || state?.workerDelivery || state?.unsolicitedReady || state?.unsolicitedTurn || state?.rewinding || this.orchestra.hasRunningTasks(id)))
-        throw new Error('진행 중인 작업이 끝난 뒤 대화를 완료해 주세요.')
+        throw new Error(t('ai:waitTasks'))
       ref.changingArchive = true
       try {
         await change.call(service, ref.account, ref.sessionId, ref.cwd)
@@ -2570,15 +2572,15 @@ export class Conversations {
       else {
         try { await service.archive(ref.account, ref.sessionId, ref.cwd); archived = true }
         catch (e) {
-          if (/지원하지 않|not supported|unsupported|method not found|unknown method|not a function/i.test(errMsg(e))) unsupported = true
-          else throw new Error(`대화를 보관하지 못했습니다: ${errMsg(e)}`)
+          if ((e as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || /not supported|unsupported|method not found|unknown method|not a function/i.test(errMsg(e))) unsupported = true
+          else throw new Error(t('ai:archiveFailed', { error: errMsg(e) }))
         }
       }
     }
     if (archived) { this.refs.delete(id); replaceLastConversation(this.db, ref.id, null) }
     if (unsupported) {
       log.warn('conversation', `delete ${ref.id}: official archive unavailable, cleared Han-ul state only`)
-      throw new Error('이 AI는 공식 보관을 지원하지 않아 한울 쪽 진행 상태만 정리했습니다. 대화 기록은 남아 목록에 계속 보입니다.')
+      throw new Error(t('ai:archiveUnsupported'))
     }
     return true
   }
@@ -2636,7 +2638,7 @@ export class Conversations {
     })
   }
   async closeForCleanup(): Promise<void> {
-    if ([...this.running.values()].some(state => state.active || state.switching)) throw new Error('답변이 끝나거나 중지한 뒤 정리해 주세요.')
+    if ([...this.running.values()].some(state => state.active || state.switching)) throw new Error(t('ai:waitCleanup'))
     await this.orchestra.closeForCleanup()
     await this.stopPrestart()
     for (const [id, state] of this.runningEntries()) await this.closeLead(id, state, 'cleanup')

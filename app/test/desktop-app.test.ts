@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { desktopLink, hasDesktopLink, DESKTOP_SCHEMES } from '../src/shared/desktopLink'

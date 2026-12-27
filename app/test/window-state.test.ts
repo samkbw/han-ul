@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 창 역할(미니 창 하나·본창 여러 개): 역할별 위치·최대화 기억, 실행할 때 열 창, 트레이·다시 실행·✕ 대상
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

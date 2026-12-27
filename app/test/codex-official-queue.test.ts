@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import { fixture, waitFor } from './fakes'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

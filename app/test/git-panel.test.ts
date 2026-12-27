@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import * as React from 'react'

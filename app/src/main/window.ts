@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { DB } from './store/db'
 import type { CloseAction, ScreenMode, WindowRole, WindowState } from '../shared/ipc-types'
 import { readSetting, saveSetting } from './store/settings'
@@ -61,7 +62,7 @@ export class WindowRoles {
       launchAtLogin: readSetting(this.db, 'window.launchAtLogin') !== '0', loginShowMini: readSetting(this.db, 'window.loginShowMini') === '1', closeAction: (readSetting(this.db, 'window.closeAction') === 'quit' ? 'quit' : 'tray') as CloseAction }
   }
   setOpenOnLaunch(role: WindowRole, win?: WindowPort): WindowState {
-    if (role !== 'mini' && role !== 'main') throw new Error('실행할 때 열 창을 골라 주세요.')
+    if (role !== 'mini' && role !== 'main') throw new Error(t('main:startupWindow'))
     saveSetting(this.db, 'window.openOnLaunch', role); log.info('window', `open on launch ${role}`); return this.state(win)
   }
   setLaunchAtLogin(value: boolean, win?: WindowPort): WindowState {
@@ -72,7 +73,7 @@ export class WindowRoles {
     saveSetting(this.db, 'window.loginShowMini', value === true ? '1' : '0'); return this.state(win)
   }
   setCloseAction(action: CloseAction, win?: WindowPort): WindowState {
-    if (!['tray', 'quit'].includes(action)) throw new Error('닫기 동작을 골라 주세요.')
+    if (!['tray', 'quit'].includes(action)) throw new Error(t('main:closeAction'))
     saveSetting(this.db, 'window.closeAction', action); return this.state(win)
   }
   /** 창을 종류에 맞게 놓는다. 같은 종류 창이 이미 있으면 조금 비켜 놓는다 */
@@ -142,5 +143,5 @@ export function controlWindow(win: ControlPort | undefined, action: WindowContro
   if (action === 'minimize') win.minimize()
   else if (action === 'toggleMaximize') { if (win.isMaximized()) win.unmaximize(); else win.maximize() }
   else if (action === 'close') win.close()
-  else throw new Error('창 동작을 확인해 주세요.')
+  else throw new Error(t('main:windowBehavior'))
 }

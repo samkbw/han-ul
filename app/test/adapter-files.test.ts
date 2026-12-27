@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 어댑터가 파일 만들기·고치기를 파일 이벤트로 알리는지 본다 (가짜 CLI 프로세스).
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -33,10 +34,10 @@ test('rule 1: normalized prompts are rejected while running, including within on
   const f = setup()
   try {
     assert.equal(normalizePrompt('  같은\n 요청  '), '같은 요청')
-    assert.throws(() => f.runtime.dispatch(f.id, [input, { ...input, files: ['second.txt'] }]), /같은 요청/)
+    assert.throws(() => f.runtime.dispatch(f.id, [input, { ...input, files: ['second.txt'] }]), /already running/)
     assert.equal(f.runtime.status(f.id).length, 0)
     f.runtime.dispatch(f.id, [{ ...input, prompt: '  같은\n 요청  ' }])
-    assert.throws(() => f.runtime.dispatch(f.id, [{ ...input, prompt: '같은 요청', files: ['second.txt'] }]), /같은 요청/)
+    assert.throws(() => f.runtime.dispatch(f.id, [{ ...input, prompt: '같은 요청', files: ['second.txt'] }]), /already running/)
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     f.adapters.codex.sessions[0].emit({ t: 'done', text: '완료' })
     await waitFor(() => f.results.length === 1)

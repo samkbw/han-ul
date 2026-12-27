@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // CLI가 준 모델 정보를 앱 형식으로 바꾼다(모델 이름·목록을 코드에 적지 않는다)
 import type { ModelInfo } from '../../shared/ipc-types'
 
@@ -24,7 +25,7 @@ export function codexModelInfo(raw: unknown): ModelInfo[] {
     ...(typeof m.hidden === 'boolean' ? { hidden: m.hidden } : {}),
   }))
   const def = raw.find((m: any) => m?.isDefault && str(m?.model))
-  return def ? [{ value: 'default', displayName: `기본 모델 · ${str(def.displayName) ?? def.model}`, efforts: efforts(def) }, ...info] : info
+  return def ? [{ value: 'default', displayName: t('ai:defaultModel', { model: str(def.displayName) ?? def.model }), efforts: efforts(def) }, ...info] : info
 }
 
 /** Union of all models' levels with 'default' first (used to validate stored efforts). */

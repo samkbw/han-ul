@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // Claude 되돌리기: 공식 rewind_files(rewindFiles)·forkSession만 쓰고, 화면은 Claude 사용자 메시지에만 보인다
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -60,7 +61,7 @@ test('분기 지점은 그 사용자 메시지 바로 앞의 메인 대화 기�
 
 test('없는 공식 기능만 숨김 대상으로 본다', () => {
   assert.equal(rewindUnsupported(new Error('Unsupported control request: rewind_files')), true)
-  assert.equal(rewindUnsupported(new Error('공식 forkSession을 지원하지 않습니다.')), true)
+  assert.equal(rewindUnsupported(Object.assign(new Error('공식 forkSession을 지원하지 않습니다.'), { code: 'UNSUPPORTED_METHOD' })), true)
   assert.equal(rewindUnsupported(new Error('No file checkpoint found for this message')), false)
 })
 
@@ -160,7 +161,7 @@ test('없는 공식 기능은 숨김(오류 없음), 그 밖의 오류는 보인
     await assert.rejects(c.service.rewind(c.id, c.users[1].id, 'code'), /코드를 되돌리지 못했습니다: No file checkpoint found/)
     c.setRewind(async () => { throw new Error('disk busy') })
     await assert.rejects(c.service.rewindPreview(c.id, c.users[1].id), /disk busy/)
-    setSessionService(c.f.db, { ...sessionService(c.f.db), async forkBefore() { throw new Error('공식 forkSession을 지원하지 않습니다.') } })
+    setSessionService(c.f.db, { ...sessionService(c.f.db), async forkBefore() { throw Object.assign(new Error('공식 forkSession을 지원하지 않습니다.'), { code: 'UNSUPPORTED_METHOD' }) } })
     assert.equal((await c.service.rewind(c.id, c.users[1].id, 'conversation')).unsupported, 'conversation')
     setSessionService(c.f.db, { ...sessionService(c.f.db), async forkBefore() { throw new Error('ENOSPC') } })
     await assert.rejects(c.service.rewind(c.id, c.users[1].id, 'conversation'), /대화를 되돌리지 못했습니다: ENOSPC/)

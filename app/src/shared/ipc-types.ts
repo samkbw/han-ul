@@ -1,3 +1,5 @@
+import { t } from './i18n'
+import { formatNumber } from './i18n/format'
 import type { ShortcutId, ShortcutKeys } from './shortcuts'
 import type { CodexPluginAction, CodexPluginsScreen, CodexPluginsChanged } from './codexPlugins'
 import type { PluginsScreen, PluginAction, ModSnapshot, ModRender, ModAction } from './claudePlugins'
@@ -15,8 +17,8 @@ export type GitFileAction = 'stage' | 'unstage' | 'revert'
 export type GitOperation = { action: GitFileAction; paths: string[] } | { action: 'commit'; message: string } | { action: 'sync' }
 export type GitDiffRequest = { repo: string; path: string; staged: boolean; indexOnly?: boolean }
 export function gitDiffLabel(request: GitDiffRequest): string {
-  if (request.staged) return request.indexOnly ? 'HEAD ↔ 스테이징본' : 'HEAD ↔ 작업 파일'
-  return '스테이징본 ↔ 작업 파일'
+  if (request.staged) return request.indexOnly ? t('main:headIndex') : t('main:headWorktree')
+  return t('main:indexWorktree')
 }
 export type GitDiffResult = { original: string; modified: string }
 export type GitFileSummary = { path: string; status: 'A' | 'M' | 'D'; added?: number; deleted?: number }
@@ -36,7 +38,7 @@ export type { Provider, Account, AiEvent }
 export interface PermissionPopup extends PermissionRequest { warning?: string }
 export function permissionRequester(request: Pick<PermissionRequest, 'accountId' | 'accountName' | 'taskTitle'>): string {
   const account = request.accountName ?? request.accountId
-  return request.taskTitle === undefined ? `리드(${account})` : `팀원(${account}) · ${request.taskTitle}`
+  return request.taskTitle === undefined ? t('notify:leadAccount', { account }) : t('notify:workerAccount', { account, task: request.taskTitle })
 }
 export interface TabPermissionState {
   waiting: string[]
@@ -139,7 +141,7 @@ export function restoreInputAttachments(items: Attachment[], current: Attachment
 export type SendNowState = 'ready' | 'blocked' | 'sending'
 export function claudeSendNowLabel(count: number, last: boolean, state?: SendNowState) {
   if (!last || !state) return
-  return count > 1 ? '모두 지금 보내기' : '지금 보내기'
+  return count > 1 ? t('main:sendAll') : t('main:sendNow')
 }
 export type ClaudePendingInput = { pendingSends: string[]; sendNow?: SendNowState; queuedInputs?: { id: string; index: number; images: number }[]; pendingSendReason?: 'team-result' | 'background-turn' | 'compacting' }
 export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number }
@@ -155,11 +157,11 @@ export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity
   return combined
 }
 export function workActivityLabel({ preparing, lead, worker, subagents, background }: WorkActivity = {}): string | undefined {
-  if (subagents && background) return `서브에이전트 ${subagents}개·백그라운드 ${background}개 진행 중`
-  if (background) return `백그라운드 작업 ${background}개 진행 중`
-  const turn = lead ? '리드 작업 중' : preparing ? '준비 중' : worker ? '팀원 진행 중' : undefined
+  if (subagents && background) return t('main:agentsAndBackground', { agents: formatNumber(subagents), tasks: formatNumber(background) })
+  if (background) return t('main:background', { count: background })
+  const turn = lead ? t('main:leadWorking') : preparing ? t('main:preparing') : worker ? t('main:teamWorking') : undefined
   if (!subagents) return turn
-  return turn ? `${turn} · 서브에이전트 ${subagents}개` : `서브에이전트 ${subagents}개 작업 중`
+  return turn ? t('main:withAgents', { status: turn, count: subagents }) : t('main:agentsWorking', { count: subagents })
 }
 export type WorkActivityEvent = { t: 'workActivity'; activity: WorkActivity }
 export interface ChatSnapshot extends Partial<ClaudePendingInput> { leadSwitching?: boolean; ideContextAvailable?: boolean; followUp?: import('./codexFollowups').FollowUpSettings; remoteControl?: import('./remoteControl').RemoteControlState; remoteControlAvailable?: boolean; sessionId?: string | null; awaitingFirstUserEcho?: boolean; startedAt?: number; messages: Message[]; /** 지금 턴이 답하는 사용자 메시지의 공식 ID(진행 카드 자리) */ requestId?: string; followups?: FollowupSnapshot; account: Account | null; model: string; effort?: string; context?: ContextUsage; suggestion?: string; switching: boolean; active: boolean; workActivity?: WorkActivity; thinking?: string; progress: string; version: number }

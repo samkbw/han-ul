@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import type { WorkerTabAction, WorkerTabState } from '../../shared/ipc-types'
 import { log } from '../log'
@@ -72,7 +73,7 @@ function saveWorkerTabs(db: DB, id: string, state: WorkerTabState): void {
 export function workerTabs(db: DB, id: string, taskIds: ReadonlySet<string>, action?: WorkerTabAction): WorkerTabState {
   let state = readWorkerTabs(db, id, taskIds)
   if (action) {
-    if (action.type !== 'lead' && (!['open', 'close', 'pin', 'unpin'].includes(action.type) || !taskIds.has(action.taskId))) throw new Error('작업을 찾을 수 없습니다.')
+    if (action.type !== 'lead' && (!['open', 'close', 'pin', 'unpin'].includes(action.type) || !taskIds.has(action.taskId))) throw new Error(t('main:missingTask'))
     const previousPreview = state.preview
     state = updateWorkerTabs(state, action)
     saveWorkerTabs(db, id, state)

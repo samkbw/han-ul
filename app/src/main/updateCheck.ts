@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { log } from './log'
@@ -5,7 +6,7 @@ import { updateErrorText } from './updateError'
 import { updateCheckMessage, type UpdateCheck } from '../shared/help'
 
 export async function checkForUpdates(enabled = true): Promise<UpdateCheck> {
-  if (!enabled) return { status: 'error', message: '업데이트 확인이 꺼져 있습니다.' }
+  if (!enabled) return { status: 'error', message: t('update:disabled') }
   let result: UpdateCheck
   if (!app.isPackaged) {
     result = { status: 'development' }

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -13,9 +14,9 @@ import { openDb } from '../src/main/store/db'
 import { readSetting } from '../src/main/store/settings'
 
 function assertKeepInstruction(text: string, threshold = 90) {
-  assert.ok(text.includes(`teammateStopPercent(${threshold}%)은 이 대화의 새 작업 배정에 적용하지 않습니다`))
-  assert.match(text, /사용자가 팀 계속 쓰기를 허가/)
-  assert.match(text, /99% 이상.*팀원에서 제외.*로그아웃/)
+  assert.ok(text.includes(`teammateStopPercent(${threshold}%) for new assignments here`))
+  assert.match(text, /The user authorized continued team use/)
+  assert.match(text, /99% or higher.*excluded or logged out/)
 }
 
 test('팀 계속 쓰기 안내는 설정된 기준을 표시하고 일반 대화에는 기존 규칙을 준다', t => {
@@ -28,8 +29,8 @@ test('팀 계속 쓰기 안내는 설정된 기준을 표시하고 일반 대화
   const normal = workerRulesSection(dir)
   assert.match(normal, /teammateStopPercent: 87/)
   assert.match(normal, /3\. 팀원의 사용량 중 하나라도 teammateStopPercent 이상이면 새 작업은 맡기지 않고/)
-  assert.doesNotMatch(normal, /팀 계속 쓰기를 허가/)
-  assert.doesNotMatch(modeSwitchNote(dir, false), /팀 계속 쓰기를 허가/)
+  assert.doesNotMatch(normal, /authorized continued team use/)
+  assert.doesNotMatch(modeSwitchNote(dir, false), /authorized continued team use/)
   assertKeepInstruction(leadInstructions(dir, false, true), 87)
   assertKeepInstruction(leadInstructions(dir, true, true), 87)
   for (const solo of [false, true]) {
@@ -92,7 +93,7 @@ test('MCP의 keep_team 응답과 이후 모드 안내는 저장된 대화별 허
   assertKeepInstruction(solo ?? '')
   await assert.rejects(orchestra.call('kept', 'dispatch_tasks', { tasks: [] }), error => {
     assert.ok(error instanceof Error)
-    assert.match(error.message, /팀원 한도.*제외 팀원 제외.*로그아웃 로그인 안 됨/)
+    assert.match(error.message, /팀원 at limit.*제외 excluded.*로그아웃 signed out/)
     assertKeepInstruction(error.message)
     return true
   })

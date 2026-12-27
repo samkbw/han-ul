@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 화면 디자인 작업의 순수 로직 시험: 실행할 때 열 창, 생각 깊이 목록, 복제 진행 상태
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

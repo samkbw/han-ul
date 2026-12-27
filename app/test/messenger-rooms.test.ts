@@ -1,6 +1,8 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import { initI18n } from '../src/shared/i18n'
 import { openDb } from '../src/main/store/db'
 import { MessengerRooms } from '../src/main/messenger/rooms'
 import { recordScheduleAlerts } from '../src/main/messenger/scheduleAlerts'
@@ -20,6 +22,21 @@ function setup() {
   db.prepare("INSERT INTO schedules(id,title,date,repeat,weekdays,created_at) VALUES ('s1','회의','2026-12-13','daily','[]',?)").run(T0)
   return { db, rooms: new MessengerRooms(db) }
 }
+
+test('a language change preserves stored alerts and localizes new ones', async () => {
+  const { db, rooms } = setup()
+  try {
+    const item = { id: 's1', title: 'Review', date: '2026-12-13', time: null, reminders: [], repeat: 'daily' as const, weekdays: [], completed: false }
+    const notice = { key: 'first', kind: 'check' as const, items: [item] }
+    const id = recordScheduleAlerts(rooms, 'p', [notice], T0).get('first')!
+    await initI18n('en')
+    recordScheduleAlerts(rooms, 'p', [{ ...notice, key: 'second' }], T0 + DAY)
+    assert.deepEqual(rooms.alerts(id).map(a => a.title), ['Review · 완료 확인', 'Review · Completion check'])
+  } finally {
+    db.close()
+    await initI18n('ko')
+  }
+})
 
 test('방 목록 시각은 현지 날짜로 오늘, 어제, 올해, 이전 해를 구분한다', () => {
   const now = +new Date(2026, 11, 17, 19)
@@ -265,7 +282,7 @@ test('별도 방 창은 완료한 방을 계속 보여 주고 머리줄에서 �
   assert.match(app, /preserveRoomOnComplete: !!roomOnly/)
   const head = readFileSync(new URL('../src/renderer/src/messenger/Messenger.tsx', import.meta.url), 'utf8')
   assert.match(head, /className=\{onReopen \? 'primary small'/)
-  assert.match(head, /onClick=\{onReopen \?\? onComplete\}>완료/)
+  assert.match(head, /onClick=\{onReopen \?\? onComplete\}>\{t\('common:done'\)\}/)
   assert.match(view, /onReopen: room\.completedAt !== null && !room\.supersededBy \? onReopen : undefined/)
 })
 

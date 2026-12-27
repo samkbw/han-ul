@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 규칙 상태 판단·상태별 저장·상태 바꾸기(전역·프로젝트), 추가 계정 실행 규칙. 가짜 HOME·프로젝트 폴더만 쓴다.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

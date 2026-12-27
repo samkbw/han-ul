@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 버전 2 DB를 3(총괄 모델·총괄 세션)으로 올린다
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

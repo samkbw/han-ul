@@ -6,7 +6,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 
 const [discoveryFile, key] = process.argv.slice(2)
-const NOT_RUNNING = '한울이 실행 중이 아닙니다. 한울을 켠 뒤 다시 시도해 주세요.'
+const NOT_RUNNING = 'Han-ul is not running. Start Han-ul and try again.'
 const CONNECT_TIMEOUT_MS = 3000
 const started = Date.now()
 const log = text => { try { process.stderr.write(`${new Date().toISOString()} [hanul-mcp] ${text}\n`) } catch { /* stderr 닫힘 */ } }
@@ -68,9 +68,9 @@ async function handle(message) {
     if (message.id === undefined) return null
     if (res.status === 200) { log(`${name} done port=${target.port} duration=${Date.now() - at}ms`); return JSON.parse(res.body) }
     log(`${name} error: HTTP ${res.status} port=${target.port} duration=${Date.now() - at}ms`)
-    if (res.status === 404) return failure(message, '이 대화의 한울 도구 연결을 찾지 못했습니다. 한울에서 대화를 다시 열어 주세요.')
+    if (res.status === 404) return failure(message, 'No Han-ul tool connection for this conversation. Reopen it in Han-ul.')
     if (res.status === 401) return failure(message, NOT_RUNNING)
-    return failure(message, `한울 도구 요청이 실패했습니다(HTTP ${res.status}).`)
+    return failure(message, `Han-ul tool request failed(HTTP ${res.status}).`)
   } catch (error) {
     log(`${name} error: ${error && error.message} port=${target.port} duration=${Date.now() - at}ms`)
     return message.id === undefined ? null : failure(message, NOT_RUNNING)

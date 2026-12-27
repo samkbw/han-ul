@@ -1,1 +1,21 @@
-{}
+{
+  "reply": "New reply",
+  "team": "AI team",
+  "taskDone": "{{worker}} finished: {{task}}",
+  "taskFailed": "{{worker}} failed: {{task}}",
+  "question": "Question from team member: {{question}}",
+  "permission": "Permission request · {{requester}} · {{tool}}",
+  "solo": "Han-ul team · Switched to solo mode",
+  "limit": "Team usage reached the assignment limit. To continue, enable “Keep assigning tasks above {{percent}}% usage” in the team panel.",
+  "lead": "Lead {{status}}",
+  "worker": "Team {{status}}",
+  "queue": "Queue {{status}}",
+  "noReply": "No reply received",
+  "attention": "Action required",
+  "attentionIcon": "❗ Action required",
+  "failedIcon": "⚠️ Task failed",
+  "doneIcon": "✅ All done",
+  "leadAccount": "Lead ({{account}})",
+  "workerAccount": "Team member ({{account}}) · {{task}}",
+  "windowTitle": "Han-ul Notifications"
+}

@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 밤 점검 #4의 4·8·10번: 처리 안 하던 공식 요청·진행 알림·Codex 기록 파일 칩
 import assert from 'node:assert/strict'
 import { test } from 'node:test'

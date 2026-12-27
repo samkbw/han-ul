@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // 한울 팀 도구(MCP) 연결 옵션. 대화 AI(파이프)와 CLI 화면(터미널)이 같이 쓴다.
 // Claude: --mcp-config 로 주면 Claude가 PC의 모든 MCP 서버 연결을 기다려(느린 서버는 30초) 첫 답이 늦어진다.
 // 그래서 한울 도구만 든 임시 플러그인 폴더를 만들어 --plugin-dir 로 준다(다른 서버는 기다리지 않음).
@@ -19,7 +20,7 @@ export function claudePluginDir(servers: McpServerConfig[], base: string): strin
   const json = JSON.stringify(claudeServers(servers))
   const dir = path.join(base, DIR, createHash('sha1').update(json).digest('hex').slice(0, 16))
   mkdirSync(path.join(dir, '.claude-plugin'), { recursive: true })
-  writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'hanul', version: '0.1.0', description: '한울 AI 팀 도구' }))
+  writeFileSync(path.join(dir, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'hanul', version: '0.1.0', description: t('ai:teamTools') }))
   writeFileSync(path.join(dir, '.mcp.json'), json)
   return dir
 }

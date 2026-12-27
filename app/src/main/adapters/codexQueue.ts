@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { fileAttachment, type ImageInput } from '../attachments'
 import { attachmentsFrom } from '../transcript'
@@ -36,9 +37,9 @@ export class CodexQueue {
         if (!files.some(a => a.path === input.path)) files.push(fileAttachment(input.path))
       } else if (input.type === 'image' && typeof input.url === 'string') {
         if (images.shift()) continue
-        if (!input.url.startsWith('data:image/png;base64,')) throw new Error('이 사진은 입력창에 복원할 수 없습니다.')
-        files.push({ path: '', name: '붙여넣은 사진.png', kind: 'image', size: Buffer.from(input.url.split(',')[1], 'base64').length, dataUrl: input.url, thumbnail: input.url })
-      } else throw new Error('이 첨부는 입력창에 복원할 수 없습니다.')
+        if (!input.url.startsWith('data:image/png;base64,')) throw new Error(t('ai:restoreImage'))
+        files.push({ path: '', name: t('ai:pastedImage'), kind: 'image', size: Buffer.from(input.url.split(',')[1], 'base64').length, dataUrl: input.url, thumbnail: input.url })
+      } else throw new Error(t('ai:restoreAttachment'))
     }
     return { text, attachments: files }
   }
@@ -98,11 +99,11 @@ export class CodexQueue {
   async delete(id: string, edit = false): Promise<RestoredInput | undefined> {
     if (!this.opts.enabled() || this.closed) return
     const item = this.items.find(entry => entry.id === id)
-    if (!item) throw new Error('대기 메시지가 이미 전달되었거나 삭제되었습니다.')
+    if (!item) throw new Error(t('ai:queueMissing'))
     const draft = edit ? this.draft(item) : undefined
     const result = await this.call('thread/queue/delete', { queuedSubmissionId: id })
     if (!result) return
-    if (!result.deleted) throw new Error('대기 메시지를 삭제하지 못했습니다.')
+    if (!result.deleted) throw new Error(t('ai:deleteQueued'))
     if (!this.closed) this.update(this.items.filter(entry => entry.id !== id))
     return draft
   }
@@ -110,7 +111,7 @@ export class CodexQueue {
   async sendNow(id: string, steer: (item: QueuedSubmission) => Promise<void>) {
     if (!this.opts.enabled() || this.closed) return
     const item = this.items.find(entry => entry.id === id)
-    if (!item) throw new Error('대기 메시지가 이미 전달되었거나 삭제되었습니다.')
+    if (!item) throw new Error(t('ai:queueMissing'))
     if (this.opts.idle()) {
       const result = await this.call('thread/queue/start', { queuedSubmissionId: id })
       if (result?.turn && !this.closed) this.update(this.items.filter(entry => entry.id !== id))

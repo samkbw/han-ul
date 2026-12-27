@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { events } from '../src/main/events'

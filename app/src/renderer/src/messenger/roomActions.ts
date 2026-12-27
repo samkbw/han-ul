@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import type { MessengerRoom } from '@shared/messenger'
 import { api, errText } from '../api'
 
@@ -29,6 +30,6 @@ export function reopenRoom(id: string): Promise<MessengerRoom> {
 
 export function roomCompletionAction(room: MessengerRoom) {
   return room.completedAt === null
-    ? { label: '완료 처리', run: () => completeRoom(room.id) }
-    : { label: '다시 열기', run: () => reopenRoom(room.id) }
+    ? { label: t('messenger:complete'), run: () => completeRoom(room.id) }
+    : { label: t('messenger:reopen'), run: () => reopenRoom(room.id) }
 }

@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { app, BrowserWindow, ipcMain, shell } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -62,8 +63,8 @@ export function readUpdateSettings(db: DB): UpdateSettings {
 
 // 교체 모드가 남긴 실패 기록을 알림 문구로 만든다(파일을 사용 중이던 프로세스가 있으면 앞에 보인다).
 export const failureNotice = (failed: StageState): string =>
-  (failed.holders ? `업데이트 중 ${failed.holders}이(가) 파일을 사용 중이었습니다. ` : failed.reason + ' ') +
-  '업데이트 확인에서 설치 파일로 업데이트를 선택할 수 있습니다.'
+  (failed.holders ? t('update:inUse', { process: failed.holders }) : failed.reason + ' ') +
+  t('update:installerAvailable')
 
 export function startUpdates(icon: string, isAppWindow: (id: number) => boolean, db: DB, previousStage?: StageState): void {
   let settings = readUpdateSettings(db)
@@ -95,7 +96,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     state = { ...state, status: 'error', message: failedStage.reason }
     log.error('update', '지난 교체 실패 ' + failedStage.version + ': ' + failedStage.reason)
     if (!failedStage.notified) {
-      showNotice({ title: '한울 업데이트 실패', body: failureNotice(failedStage) }, () => app.emit('activate'))
+      showNotice({ title: t('update:failed'), body: failureNotice(failedStage) }, () => app.emit('activate'))
       markFailureNotified(failedStage)
     }
   }
@@ -190,7 +191,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     stagingFailed = true
     publish({ status: 'ready', version, installerFallback: true, message: errMsg(error), deferred: false, preparing: false })
     retrying = false
-    if (notify) showNotice({ title: '한울 업데이트 실패', body: '업데이트 확인에서 설치 파일로 업데이트를 선택해 주세요.' }, () => app.emit('activate'))
+    if (notify) showNotice({ title: t('update:failed'), body: t('update:chooseInstaller') }, () => app.emit('activate'))
     openReady()
     // 다음 업데이트 확인(주기·수동) 때 남은 실패 기록과 .new를 정리하고 처음부터 다시 미리 설치한다.
     schedule(CHECK_INTERVAL)
@@ -198,7 +199,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   const install = async (restart: boolean, requestedAt = performance.now()) => {
     if (installing !== undefined || quitting || sessionEnding) return
     if (settings.mode === 'none' || (!downloadedFile && !staged) || state.status === 'staging' || (!restart && (!settings.enableWindowsBackgroundUpdates || stagingFailed))) {
-      if (restart) throw new Error('설치할 업데이트가 없습니다.')
+      if (restart) throw new Error(t('update:noUpdate'))
       app.quit()
       return
     }
@@ -206,7 +207,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     if (restart) publish({ preparing: true })
     const t0 = performance.now()
     try {
-      if (restart && !staged) await showUpdateProgress('업데이트 준비 중…', icon, requestedAt)
+      if (restart && !staged) await showUpdateProgress('preparing', icon, requestedAt)
       if (installing === undefined) return
       if (sessionEnding || quitting) { closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
       if (staged) {
@@ -224,12 +225,12 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
           } else app.quit()
           return
         }
-        if (restart) await showUpdateProgress('업데이트 준비 중…', icon, requestedAt)
+        if (restart) await showUpdateProgress('preparing', icon, requestedAt)
         if (installing === undefined) return
         if (sessionEnding || quitting) { closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
       }
       // Both install paths wait for this initiating process to exit before replacing files.
-      if (!downloadedFile) throw new Error('설치 파일이 없습니다.')
+      if (!downloadedFile) throw new Error(t('update:missingInstaller'))
       writeFileSync(downloadedFile + '.hanul-exit', String(process.pid), 'utf8')
       log.info('update', `${restart ? '다시 시작' : '일반 종료'} 설치 요청 ${Math.round(performance.now() - t0)}ms`)
       autoUpdater.quitAndInstall(true, restart)
@@ -247,7 +248,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     }
   }
   const allowed = (event: Electron.IpcMainInvokeEvent) => {
-    if (!isAppWindow(event.sender.id)) throw new Error('업데이트 창 요청이 아닙니다.')
+    if (!isAppWindow(event.sender.id)) throw new Error(t('update:invalidWindow'))
   }
   ipcMain.handle(UPDATE_STATE_CHANNEL, (event, popupHost?: boolean) => {
     allowed(event)
@@ -285,7 +286,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   }
   ipcMain.handle(UPDATE_SETTINGS_CHANNEL, (event, patch: Partial<UpdateSettings>) => {
     allowed(event)
-    if (installing !== undefined || quitting) throw new Error('업데이트 설치 중에는 설정을 바꿀 수 없습니다.')
+    if (installing !== undefined || quitting) throw new Error(t('update:lockedSettings'))
     const previous = settings
     const next = normalizeUpdateSettings({ ...settings, ...patch })
     saveSetting(db, 'update.settings', JSON.stringify(next))
@@ -315,7 +316,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   ipcMain.handle(UPDATE_RELEASE_CHANNEL, async event => {
     allowed(event)
     const version = releaseOwner === event.sender.id ? releaseNotes?.version : state.version
-    if (!version) throw new Error('새 버전이 없습니다.')
+    if (!version) throw new Error(t('update:noVersion'))
     await shell.openExternal('https://github.com/samkbw/han-ul/releases/tag/v' + encodeURIComponent(version))
   })
   ipcMain.handle(UPDATE_RESTART_CHANNEL, event => { const requestedAt = performance.now(); allowed(event); return install(true, requestedAt) })
@@ -413,7 +414,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     if (!quitting && !sessionEnding && settings.mode !== 'none' && !quietUpdate(settings)) {
       openReady()
       if (popupOwner === undefined && BrowserWindow.getAllWindows().some(win => isNoticeWindow(win) && win.isVisible())) {
-        showNotice({ title: '한울 업데이트 준비 완료', body: '한울을 다시 시작하면 새 버전이 설치됩니다.', action: '한울에서 보기' }, () => {
+        showNotice({ title: t('update:ready'), body: t('update:restartHint'), action: t('common:viewInApp') }, () => {
           if (state.deferred || quitting || installing !== undefined) return
           const win = BrowserWindow.getAllWindows().find(win => popupWindows.has(win.webContents.id))
           if (win) {

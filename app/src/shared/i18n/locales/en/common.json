@@ -1,1 +1,25 @@
-{}
+{
+  "chat": "Chat",
+  "viewInApp": "View in Han-ul",
+  "done": "Done",
+  "appName": "Han-ul",
+  "settings": "Settings",
+  "scheduleAlert": "Schedule alert",
+  "favorites": "Favorites",
+  "schedule": "Schedule",
+  "collapse": "Collapse",
+  "menuFor": "{{name}} menu",
+  "save": "Save",
+  "delete": "Delete",
+  "notYet": "Not yet",
+  "details": "View details",
+  "cancel": "Cancel",
+  "closeNotice": "Dismiss notification",
+  "close": "Close",
+  "apply": "Apply",
+  "edit": "Edit",
+  "trayUnread_one": "Han-ul · {{count}} unread",
+  "trayUnread_other": "Han-ul · {{count}} unread",
+  "unread_one": "{{count}} unread",
+  "unread_other": "{{count}} unread"
+}

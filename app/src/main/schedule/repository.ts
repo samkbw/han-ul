@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_SCHEDULE_SETTINGS, SCHEDULE_NOTICE_KINDS, defaultScheduleReminders, validScheduleTime, type Schedule, type RecurrenceOptions, type ScheduleNotice, type ScheduleSettings, type ScheduleReminder } from '../../shared/schedule'
 import { logOpSync } from '../log'
@@ -32,21 +33,21 @@ export class ScheduleRepository {
       for (const key of ['upcomingDays', 'pastDays'] as const) {
         const value = patch[key]
         if (value === undefined) continue
-        if (!Number.isInteger(value) || value < 1 || value > 90) throw new Error('표시 기간은 1~90일로 입력해 주세요.')
+        if (!Number.isInteger(value) || value < 1 || value > 90) throw new Error(t('schedule:invalidPeriod'))
         next[key] = value
       }
       for (const key of ['showUpcoming', 'showPast', 'notifications', 'defaultNotifications'] as const) {
         const value = patch[key]
         if (value === undefined) continue
-        if (typeof value !== 'boolean') throw new Error('일정 표시 설정을 확인해 주세요.')
+        if (typeof value !== 'boolean') throw new Error(t('schedule:invalidDisplay'))
         next[key] = value
       }
       if (patch.summaryTimes !== undefined) {
-        if (!Array.isArray(patch.summaryTimes) || patch.summaryTimes.length > 1440 || !patch.summaryTimes.every(validScheduleTime)) throw new Error('묶음 알림 시간을 확인해 주세요.')
+        if (!Array.isArray(patch.summaryTimes) || patch.summaryTimes.length > 1440 || !patch.summaryTimes.every(validScheduleTime)) throw new Error(t('schedule:invalidSummary'))
         next.summaryTimes = [...new Set(patch.summaryTimes)].sort()
       }
       if (!validAdvance(next.advance)) {
-        throw new Error('일정 알림 설정을 확인해 주세요.')
+        throw new Error(t('schedule:invalidAlerts'))
       }
       saveSetting(this.db, 'schedule.settings', JSON.stringify(next))
       return next
@@ -55,18 +56,18 @@ export class ScheduleRepository {
 
   add(input: unknown, now = Date.now(), existing?: Schedule): Schedule {
     return logOpSync('schedule', '일정 등록', () => {
-      if (!input || typeof input !== 'object') throw new Error('일정 정보를 입력해 주세요.')
+      if (!input || typeof input !== 'object') throw new Error(t('schedule:inputRequired'))
       const { title, date: requestedDate = '', notes = '', time: requestedTime = null, endTime: requestedEndTime, endDate: requestedEndDate, reminders: requestedReminders, repeat = 'once', weekdays,
         interval = 1, monthRule = 'date', monthDay, weekend = 'keep' } = input as Record<string, unknown>
-      if (typeof title !== 'string' || !title.trim() || title.trim().length > 200 || (requestedDate !== '' && !validDay(requestedDate))) throw new Error('제목과 날짜를 확인해 주세요.')
+      if (typeof title !== 'string' || !title.trim() || title.trim().length > 200 || (requestedDate !== '' && !validDay(requestedDate))) throw new Error(t('schedule:invalidTitleDate'))
       const date = requestedDate || (repeat !== 'once' ? localDay(now) : '')
-      if (typeof notes !== 'string' || notes.length > 20000) throw new Error('일정 내용을 확인해 주세요.')
+      if (typeof notes !== 'string' || notes.length > 20000) throw new Error(t('schedule:invalidContent'))
       const time = requestedTime === '' ? null : requestedTime
       const timed = time !== null
-      if (timed && (!date || !validScheduleTime(time))) throw new Error('시작 날짜와 시간을 확인해 주세요.')
+      if (timed && (!date || !validScheduleTime(time))) throw new Error(t('schedule:invalidStart'))
       let endDate: string | undefined
       if (requestedEndDate !== undefined && requestedEndDate !== '' && requestedEndDate !== null) {
-        if (!validDay(requestedEndDate) || !date || requestedEndDate < date) throw new Error('종료 날짜는 시작 날짜보다 앞설 수 없습니다.')
+        if (!validDay(requestedEndDate) || !date || requestedEndDate < date) throw new Error(t('schedule:endBeforeStart'))
         endDate = requestedEndDate
       }
       let endTime = timed ? requestedEndTime === '' ? null : requestedEndTime : null
@@ -78,30 +79,30 @@ export class ScheduleRepository {
       if (interval !== 1 && interval !== 2 || !['date', 'lastDay', 'lastWeekday', 'lastWeek'].includes(String(monthRule)) ||
         !['keep', 'skip', 'previous', 'next'].includes(String(weekend)) ||
         (monthDay !== undefined && (typeof monthDay !== 'number' || !Number.isInteger(monthDay) || monthDay < 1 || monthDay > 31))) {
-        throw new Error('반복 조건을 확인해 주세요.')
+        throw new Error(t('schedule:invalidRepeat'))
       }
-      if (time !== null && !validScheduleTime(time)) throw new Error('시간을 확인해 주세요.')
-      if (endTime !== null && (!validScheduleTime(endTime) || !time || (!endDate || endDate === date) && endTime <= time)) throw new Error('종료 시간은 시작 시간보다 뒤여야 합니다.')
+      if (time !== null && !validScheduleTime(time)) throw new Error(t('schedule:invalidTime'))
+      if (endTime !== null && (!validScheduleTime(endTime) || !time || (!endDate || endDate === date) && endTime <= time)) throw new Error(t('schedule:endTime'))
       const defaults = this.settings()
       const notifications = (input as Record<string, unknown>).notifications
-      if (notifications !== undefined && typeof notifications !== 'boolean') throw new Error('일정 알림 설정을 확인해 주세요.')
+      if (notifications !== undefined && typeof notifications !== 'boolean') throw new Error(t('schedule:invalidAlerts'))
       const enabled = notifications ?? existing?.notifications ?? (defaults.defaultNotifications !== false)
-      if (repeat !== 'once' && repeat !== 'daily' && repeat !== 'weekly' && repeat !== 'monthly') throw new Error('반복 방식을 골라 주세요.')
+      if (repeat !== 'once' && repeat !== 'daily' && repeat !== 'weekly' && repeat !== 'monthly') throw new Error(t('schedule:chooseRepeat'))
       const days = repeat === 'weekly' ? weekdays ?? [weekday(date)] : repeat === 'monthly' && monthRule === 'lastWeek' ? weekdays ?? [] : []
       if (!Array.isArray(days) || !days.length && repeat === 'weekly' || days.some(day => !Number.isInteger(day) || day < 0 || day > 6)) {
-        throw new Error('반복할 요일을 골라 주세요.')
+        throw new Error(t('schedule:chooseDays'))
       }
       const period = endDate ? endDate > date : repeat === 'monthly' && monthRule === 'lastWeek' && !days.length
       const reminders = requestedReminders ?? defaultScheduleReminders(date, timed, period, defaults)
       if (!Array.isArray(reminders) || (!date && reminders.length) || reminders.some(reminder => !reminder || typeof reminder !== 'object' ||
         (timed ? !['before', 'repeat'].includes(reminder.kind) || !validAdvance(reminder.minutes) || reminder.minutes === null || (reminder.kind === 'repeat' && reminder.minutes === 0)
           : !['start', 'end'].includes(reminder.basis) || !Number.isSafeInteger(reminder.daysBefore) || reminder.daysBefore < 0 ||
-            reminder.daysBefore > dayDistance('1000-01-01', reminder.basis === 'end' ? endDate ?? date : date) || !validScheduleTime(reminder.time)))) throw new Error('일정 알림을 확인해 주세요.')
+            reminder.daysBefore > dayDistance('1000-01-01', reminder.basis === 'end' ? endDate ?? date : date) || !validScheduleTime(reminder.time)))) throw new Error(t('schedule:invalidReminder'))
       const cleanReminders: ScheduleReminder[] = reminders.map(reminder => timed
         ? { kind: reminder.kind, minutes: reminder.minutes }
         : { basis: reminder.basis, daysBefore: reminder.daysBefore, time: reminder.time })
       if (new Set(cleanReminders.map(reminder => JSON.stringify(reminder))).size !== cleanReminders.length ||
-        cleanReminders.filter(reminder => 'kind' in reminder && reminder.kind === 'repeat').length > 1) throw new Error('중복 알림을 확인해 주세요.')
+        cleanReminders.filter(reminder => 'kind' in reminder && reminder.kind === 'repeat').length > 1) throw new Error(t('schedule:duplicateReminder'))
       const recurrence = { interval, monthRule, monthDay, weekend } as RecurrenceOptions
       const item: Schedule = { id: existing?.id ?? randomUUID(), title: title.trim(), date, notes, time, endTime, endDate, reminders: cleanReminders, repeat,
         weekdays: [...new Set<number>(days)], createdAt: existing?.createdAt ?? now, notifications: enabled, ...recurrence }
@@ -116,10 +117,10 @@ export class ScheduleRepository {
   }
 
   setNotifications(id: string, enabled: boolean): boolean {
-    if (typeof enabled !== 'boolean') throw new Error('일정 알림 설정을 확인해 주세요.')
+    if (typeof enabled !== 'boolean') throw new Error(t('schedule:invalidAlerts'))
     return logOpSync('schedule', `일정 알림 변경 id=${id} enabled=${enabled}`, () => this.db.transaction(() => {
       const result = this.db.prepare('UPDATE schedules SET notifications=? WHERE id=? AND dropped_at IS NULL').run(Number(enabled), id)
-      if (!result.changes) throw new Error('알림을 설정할 일정을 찾을 수 없습니다.')
+      if (!result.changes) throw new Error(t('schedule:missingAlertEvent'))
       if (!enabled) this.db.prepare('UPDATE schedule_notices SET payload=NULL WHERE schedule_id=? AND payload IS NOT NULL').run(id)
       return enabled
     })())
@@ -135,7 +136,7 @@ export class ScheduleRepository {
   change(id: string, date: string, input: unknown): Schedule {
     return this.db.transaction(() => {
       const item = this.schedules().find(row => row.id === id)
-      if (!item || !occursOn(item, date) || item.droppedAt) throw new Error('수정할 일정을 찾을 수 없습니다.')
+      if (!item || !occursOn(item, date) || item.droppedAt) throw new Error(t('schedule:missingEditEvent'))
       if (item.repeat !== 'once') {
         this.mark(id, date, 'cancelled')
         return this.add(input && typeof input === 'object' ? { notifications: item.notifications, ...input } : input)
@@ -152,7 +153,7 @@ export class ScheduleRepository {
   drop(id: string, now = Date.now(), date?: string): void {
     logOpSync('schedule', '일정 드롭', () => this.db.transaction(() => {
       const item = this.schedules().find(row => row.id === id)
-      if (!item || item.droppedAt || date !== undefined && !occursOn(item, date)) throw new Error('드롭할 일정을 찾을 수 없습니다.')
+      if (!item || item.droppedAt || date !== undefined && !occursOn(item, date)) throw new Error(t('schedule:missingDropEvent'))
       const today = localDay(now)
       const next = occurrenceDays(item, today, shiftDay(today, 62)).next().value
       this.db.prepare('UPDATE schedules SET dropped_at=?,dropped_occurrence=? WHERE id=?').run(today, date ?? next ?? item.date, id)
@@ -168,9 +169,9 @@ export class ScheduleRepository {
 
   mark(id: string, date: string, state: OccurrenceState | 'pending'): void {
     logOpSync('schedule', '일정 회차 상태 저장', () => {
-      if (!['complete', 'later', 'deleted', 'cancelled', 'pending'].includes(state)) throw new Error('일정 회차 상태를 확인해 주세요.')
+      if (!['complete', 'later', 'deleted', 'cancelled', 'pending'].includes(state)) throw new Error(t('schedule:invalidStatus'))
       const item = this.schedules().find(item => item.id === id)
-      if (!item || (!occursOn(item, date) && !(state === 'deleted' && item.droppedAt && (item.droppedOccurrence ?? item.date) === date))) throw new Error('일정 회차를 찾을 수 없습니다.')
+      if (!item || (!occursOn(item, date) && !(state === 'deleted' && item.droppedAt && (item.droppedOccurrence ?? item.date) === date))) throw new Error(t('schedule:missingOccurrence'))
       this.db.transaction(() => {
         if (state === 'deleted' && (item.repeat === 'once' || item.droppedAt && item.date === date)) {
           this.db.prepare('DELETE FROM schedules WHERE id=?').run(id)

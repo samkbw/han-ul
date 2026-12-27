@@ -10,7 +10,8 @@ export function isUpdateWindow(win: BrowserWindow): boolean {
 
 let progress: BrowserWindow | undefined
 
-export async function showUpdateProgress(message: '업데이트 준비 중…' | '한울 시작 중…', icon: string, requestedAt = performance.now()): Promise<void> {
+export async function showUpdateProgress(view: 'starting' | 'preparing', icon: string, requestedAt = performance.now()): Promise<void> {
+  const message = view === 'starting' ? '한울 시작 중…' : '업데이트 준비 중…'
   const timing = traceUpdateWindow(message, requestedAt)
   const started = performance.now()
   const win = new BrowserWindow({
@@ -36,7 +37,7 @@ export async function showUpdateProgress(message: '업데이트 준비 중…' |
     win.once('closed', resolve)
   })
   win.webContents.on('will-navigate', event => event.preventDefault())
-  const query = { lang: i18n.language, update: message === '한울 시작 중…' ? 'starting' : 'preparing' }
+  const query = { lang: i18n.language, update: view }
   const devUrl = process.env.ELECTRON_RENDERER_URL
   try {
     timing.mark('load-call')

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { CodexProxyTransport } from './codexProxyTransport'
 import { CodexRemoteControl } from './codexRemoteControl'
 import { sharedCodexDaemon } from './codexDaemon'
@@ -61,7 +62,7 @@ function additionalIdeContext(context?: CodexIdeContext) {
 export { fileChangeList } from './types'
 
 export class CodexFollowupTurnEnded extends Error {
-  constructor(options?: ErrorOptions) { super('Codex가 답변 중이 아닙니다.', options) }
+  constructor(options?: ErrorOptions) { super(t('ai:codexIdle'), options) }
 }
 
 export function windowsSandboxFailure(message: string): boolean {
@@ -70,18 +71,18 @@ export function windowsSandboxFailure(message: string): boolean {
 
 /** 공식 CodexErrorInfo 중 사용·지출 한도에 막힌 코드. 잠깐 몰림(rateLimitExceeded·serverOverloaded)은 막힘이 아니다 */
 export function codexBlock(info: unknown): UsageBlock | undefined {
-  if (info === 'usageLimitExceeded') return { reason: '사용 한도' }
-  if (info === 'apiKeySpendLimitExceeded' || info === 'projectSpendLimitExceeded' || info === 'organizationSpendLimitExceeded' || info === 'gatewaySpendLimitExceeded') return { reason: '지출 한도' }
+  if (info === 'usageLimitExceeded') return { reason: t('ai:usageLimit') }
+  if (info === 'apiKeySpendLimitExceeded' || info === 'projectSpendLimitExceeded' || info === 'organizationSpendLimitExceeded' || info === 'gatewaySpendLimitExceeded') return { reason: t('ai:spendingLimit') }
 }
 
 export function codexUsage(raw: any): Usage {
   const r = raw.rateLimits ?? raw
   const blocked: UsageBlock | undefined = r.spendControlReached === true
-    ? { reason: '지출 한도', ...(typeof r.individualLimit?.resetsAt === 'number' ? { resetsAt: r.individualLimit.resetsAt } : {}) }
-    : typeof r.rateLimitReachedType === 'string' ? { reason: /credits_depleted$/.test(r.rateLimitReachedType) ? '크레딧 부족' : '사용 한도' } : undefined
+    ? { reason: t('ai:spendingLimit'), ...(typeof r.individualLimit?.resetsAt === 'number' ? { resetsAt: r.individualLimit.resetsAt } : {}) }
+    : typeof r.rateLimitReachedType === 'string' ? { reason: /credits_depleted$/.test(r.rateLimitReachedType) ? t('ai:credits') : t('ai:usageLimit') } : undefined
   return { ...(!r.primary && !r.secondary && r.credits?.unlimited === true ? { unlimited: true as const } : {}), ...(blocked ? { blocked } : {}), windows: ['primary', 'secondary'].filter(k => r[k]).map(k => {
     const minutes = r[k].windowDurationMins
-    const label = !minutes ? k : minutes % 1440 === 0 ? `${minutes / 1440}일` : minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`
+    const label = !minutes ? k : minutes % 1440 === 0 ? t('ai:days', { value: minutes / 1440 }) : minutes % 60 === 0 ? t('ai:hours', { value: minutes / 60 }) : t('ai:minutes', { value: minutes })
     return { label, percent: r[k].usedPercent, resetsAt: r[k].resetsAt, ...(typeof minutes === 'number' ? { minutes } : {}) }
   }), plan: r.planType, checkedAt: Date.now() }
 }
@@ -211,7 +212,7 @@ export class CodexAdapter implements Adapter {
   private sharedMcpReload?: Promise<unknown>
   private queries: QueryConnections
   commandAvailable(name: string): boolean { return !this.unavailableCommands.has(name) }
-  constructor(private spawnFn: SpawnCli = spawnCli, private fallbackFile?: string, private notice: (message: string, account: Account, conversationId?: string) => void = () => undefined, private openUrl: (url: string) => Promise<void> = async () => { throw new Error('브라우저를 열 수 없습니다.') }, private featureLoader?: (acc: Account) => Promise<CodexFeatures>) {
+  constructor(private spawnFn: SpawnCli = spawnCli, private fallbackFile?: string, private notice: (message: string, account: Account, conversationId?: string) => void = () => undefined, private openUrl: (url: string) => Promise<void> = async () => { throw new Error(t('ai:browserFailed')) }, private featureLoader?: (acc: Account) => Promise<CodexFeatures>) {
     this.queries = queryConnections.get(spawnFn) ?? { connections: new Map(), loggingOut: new Set(), logins: new Map() }
     queryConnections.set(spawnFn, this.queries)
     if (fallbackFile && existsSync(fallbackFile)) {
@@ -226,7 +227,7 @@ export class CodexAdapter implements Adapter {
     if (this.fallbacks.has(`${acc.id}:${acc.home}`)) return
     this.fallbacks.add(`${acc.id}:${acc.home}`)
     if (this.fallbackFile) writeFileSync(this.fallbackFile, JSON.stringify([...this.fallbacks]), 'utf8')
-    const message = `${acc.name}: Windows 보안 정책 때문에 격리 실행을 시작하지 못했습니다. 이 계정은 일반 실행으로 전환합니다. 명령 허용 여부는 Codex의 원래 설정을 따릅니다.`
+    const message = t('ai:sandboxFallback', { name: acc.name })
     log.warn('codex', message)
     this.notice(message, acc, conversationId)
   }
@@ -264,7 +265,7 @@ export class CodexAdapter implements Adapter {
     const start = Date.now()
     // 켜진 app-server는 다른 프로세스에서 한 로그인을 모른다. 기본 계정은 대화들이 함께 쓰는 공용 서버 안에서 로그인한다.
     const daemon = this.spawnFn === spawnCli ? await sharedCodexDaemon(acc) : undefined
-    if (this.logins.has(acc.id)) throw new Error('이미 로그인 중입니다. 브라우저에서 마치거나 취소해 주세요.')
+    if (this.logins.has(acc.id)) throw new Error(t('ai:loginActive'))
     const rpc = new Rpc(this.spawnFn, acc, undefined, [], daemon?.ready === true)
     const entry: { rpc: Rpc; loginId?: string; ready?: () => void } = { rpc }
     this.logins.set(acc.id, entry)
@@ -276,18 +277,18 @@ export class CodexAdapter implements Adapter {
       const done = new Promise<void>((resolve, reject) => {
         const judge = (p: any) => {
           if (p.loginId && p.loginId !== entry.loginId) return
-          p.success ? resolve() : reject(new Error(p.error || '로그인을 마치지 못했습니다.'))
+          p.success ? resolve() : reject(new Error(p.error || t('ai:loginFailed')))
         }
         rpc.receive = m => { if (m.method === 'account/login/completed') settle(m.params ?? {}) }
         entry.ready = () => { settle = judge; early.splice(0).forEach(judge) }
-        rpc.failed = message => reject(new Error(entry.loginId === undefined ? message : `로그인이 중단되었습니다. (${message})`))
+        rpc.failed = message => reject(new Error(entry.loginId === undefined ? message : t('ai:loginInterrupted', { message: message })))
       })
       done.catch(() => undefined)
       await rpc.init()
       const result = await rpc.call('account/login/start', { type: 'chatgpt' })
       entry.loginId = result?.loginId
       entry.ready?.()
-      if (typeof result?.authUrl !== 'string') throw new Error('Codex가 로그인 주소를 주지 않았습니다.')
+      if (typeof result?.authUrl !== 'string') throw new Error(t('ai:loginUrl'))
       await this.openUrl(webUrl(result.authUrl))
       await done
       const key = this.accountKey(acc)
@@ -306,7 +307,7 @@ export class CodexAdapter implements Adapter {
     log.info('codex', `login cancel ${acc.id}`)
     try { if (entry.loginId) await entry.rpc.call('account/login/cancel', { loginId: entry.loginId }) }
     catch (e) { log.warn('codex', `login cancel ${acc.id}: ${e instanceof Error ? e.message : String(e)}`) }
-    entry.rpc.failed('로그인을 취소했습니다.')
+    entry.rpc.failed(t('ai:loginCancelled'))
     await entry.rpc.close()
     return true
   }
@@ -327,7 +328,7 @@ export class CodexAdapter implements Adapter {
   }
   private async queryConnection(acc: Account): Promise<QueryConnection> {
     const key = this.accountKey(acc), { connections, loggingOut } = this.queries
-    if (loggingOut.has(key)) throw new Error('Codex 계정을 연결 해제하는 중입니다.')
+    if (loggingOut.has(key)) throw new Error(t('ai:disconnecting'))
     const current = connections.get(key)
     if (current?.closing) {
       await current.closing
@@ -363,7 +364,7 @@ export class CodexAdapter implements Adapter {
     try {
       const entry = await this.queryConnection(acc)
       await entry.ready
-      if (entry.closing) throw new Error('Codex 조회 연결이 닫혔습니다.')
+      if (entry.closing) throw new Error(t('ai:connectionClosed'))
       const result = await run(entry.rpc)
       log.debug('codex', `query ${method} ${acc.id} done duration=${Date.now() - start}ms`)
       return result
@@ -379,14 +380,14 @@ export class CodexAdapter implements Adapter {
     return codexPrivacy((await this.query(acc, 'config/read', { includeLayers: false })).config)
   }
   async writePrivacy(acc: Account, key: PrivacyKey, enabled: boolean): Promise<void> {
-    if (key !== 'analytics' && key !== 'feedback') throw new Error('Codex에서 이 설정을 쓸 수 없습니다.')
+    if (key !== 'analytics' && key !== 'feedback') throw new Error(t('ai:unavailableSetting'))
     await this.withQuery(acc, 'config/value/write', async rpc => {
       const { config, layers } = await rpc.call('config/read', { includeLayers: true })
-      if (codexPrivacy(config)[key] === undefined) throw new Error('이 설정을 읽을 수 없습니다.')
+      if (codexPrivacy(config)[key] === undefined) throw new Error(t('ai:readSetting'))
       const expectedVersion = layers?.find((layer: { name: { type: string }; version: string }) => layer.name.type === 'user')?.version
       const result = await rpc.call('config/value/write', { keyPath: `${key}.enabled`, value: enabled, mergeStrategy: 'replace', expectedVersion })
-      if (result.status === 'okOverridden') throw new Error('우선순위가 더 높은 Codex 설정이 적용되어 있습니다.')
-      if (result.status !== 'ok') throw new Error('Codex 설정 저장 결과를 확인할 수 없습니다.')
+      if (result.status === 'okOverridden') throw new Error(t('ai:settingOverride'))
+      if (result.status !== 'ok') throw new Error(t('ai:saveSetting'))
     })
   }
   async findSession(acc: Account, cwd: string, sessionId: string, archived = false): Promise<any | null> {
@@ -444,7 +445,7 @@ export class CodexAdapter implements Adapter {
   }
   async logout(acc: Account): Promise<void> {
     const key = this.accountKey(acc)
-    if (this.queries.loggingOut.has(key)) throw new Error('Codex 계정을 연결 해제하는 중입니다.')
+    if (this.queries.loggingOut.has(key)) throw new Error(t('ai:disconnecting'))
     this.queries.loggingOut.add(key)
     try {
       await this.closeQuery(acc, 'logout')
@@ -536,7 +537,7 @@ export class CodexAdapter implements Adapter {
       features.enabled[name] = false
       persistCodexFeatures(features, featureFile)
       log.warn('codex', `codex feature ${name} off: ${reason}`)
-      if (!['thread/queue', 'turn/steer', 'turn/interrupt'].includes(name) && (this.spawnFn === spawnCli || this.featureLoader) && !this.featureNotices.has(`${features.version}:${name}`)) { this.featureNotices.add(`${features.version}:${name}`); this.notice(`Codex ${name} 기능을 사용할 수 없어 끕니다. 대화는 계속됩니다.`, opts.acc, opts.conversationId) }
+      if (!['thread/queue', 'turn/steer', 'turn/interrupt'].includes(name) && (this.spawnFn === spawnCli || this.featureLoader) && !this.featureNotices.has(`${features.version}:${name}`)) { this.featureNotices.add(`${features.version}:${name}`); this.notice(t('ai:featureOff', { name: name }), opts.acc, opts.conversationId) }
     }
     for (const name of codexFeatureNames) if (name !== 'additionalContext' && !features.enabled[name]) off(name, 'installed schema does not support the expected shape')
     const daemon = this.spawnFn === spawnCli ? await sharedCodexDaemon(opts.acc) : undefined
@@ -637,7 +638,7 @@ export class CodexAdapter implements Adapter {
       if (!dead && !cancelRequested && !queue && completedTurn && (!current || current === completedTurn.queue)) {
         throw new CodexFollowupTurnEnded()
       }
-      if (dead || cancelRequested || !queue || queue !== current || !turnId) throw new Error('Codex가 답변 중이 아닙니다.')
+      if (dead || cancelRequested || !queue || queue !== current || !turnId) throw new Error(t('ai:codexIdle'))
       return turnId
     }
     const steer = async (current: EventQueue | undefined, target: string, clientUserMessageId: string, input: unknown[]) => {
@@ -706,7 +707,7 @@ export class CodexAdapter implements Adapter {
         await turnStarted
         const target = followupTurn(current)
         const slash = codexSlash(prompt)
-        if (slash) throw new Error(`답변이 끝난 뒤 /${slash.name} 명령을 실행해 주세요.`)
+        if (slash) throw new Error(t('ai:commandWait', { name: slash.name }))
         // clientUserMessageId: 공식 기록(thread/read)의 userMessage.clientId로 남고, 화면은 item/started의 항목 id로 그린다
         const clientUserMessageId = options?.userMessageId ?? randomUUID()
         await steer(current, target, clientUserMessageId, codexInput(prompt, options?.images))
@@ -717,7 +718,7 @@ export class CodexAdapter implements Adapter {
       onHistoryChanged(h) { historyChanged = h },
       async readPermissionMode() { return permissionState() },
       async setPermissionMode(mode) {
-        if (!permissionState().modes.includes(mode)) throw new Error('이 권한 모드는 지금 대화에서 쓸 수 없습니다.')
+        if (!permissionState().modes.includes(mode)) throw new Error(t('ai:permissionMode'))
         log.info('codex', `permission mode ${permission || 'default'} -> ${mode || 'default'} (from next turn)`)
         planning = mode === 'plan'; session.permissionModeFromEvent = planning
         if (!planning) { permission = mode; permissionChanged = true }
@@ -725,7 +726,7 @@ export class CodexAdapter implements Adapter {
       },
       onPromptSuggestion(h) { suggest = h },
       async *send(prompt, sendOpts) {
-        if (queue) throw new Error('이미 답변 중입니다.')
+        if (queue) throw new Error(t('ai:replying'))
         if (dead) { yield aiError('Codex process exited'); return }
         predicting = undefined
         const current = new EventQueue(); queue = current; completedTurn = undefined; turnId = undefined; text = ''; cancelRequested = false; itemId = undefined; sandboxFailed = false; reasoned = false
@@ -738,8 +739,8 @@ export class CodexAdapter implements Adapter {
           const startedAt = Date.now()
           log.info('codex', `/${slash.name} ${slash.method} start`)
           try {
-            if (!adapter.commandAvailable(slash.name)) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: `이 Codex에서는 /${slash.name} 명령을 쓸 수 없습니다.` }); current.push({ t: 'done', text: '' }); current.end() }
-            else if (slash.args && slash.name !== 'review') { resolveStart(); current.push(aiError(`/${slash.name} 명령은 인수를 받지 않습니다.`)); current.end() }
+            if (!adapter.commandAvailable(slash.name)) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
+            else if (slash.args && slash.name !== 'review') { resolveStart(); current.push(aiError(t('ai:commandArgs', { name: slash.name }))); current.end() }
             else if (slash.name === 'mcp') { resolveStart(); current.push({ t: 'notice', kind: 'mcp/open', label: 'MCP', text: '' }); current.push({ t: 'done', text: '' }); current.end() }
             else {
               const params: Record<string, unknown> = { threadId: session.sessionId }
@@ -749,7 +750,7 @@ export class CodexAdapter implements Adapter {
               resolveStart()
               if (slash.name === 'fork') {
                 forkedThreads.add(result.thread.id)
-                current.push({ t: 'notice', kind: 'thread/fork', label: '대화 분기', text: '', detail: JSON.stringify(result.thread) })
+                current.push({ t: 'notice', kind: 'thread/fork', label: t('ai:fork'), text: '', detail: JSON.stringify(result.thread) })
                 current.push({ t: 'done', text: '' }); current.end()
               } else if (result.turn?.id) turnId = result.turn.id
             }
@@ -759,7 +760,7 @@ export class CodexAdapter implements Adapter {
               adapter.unavailableCommands.add(slash.name)
               log.warn('codex', `/${slash.name} hidden duration=${Date.now() - startedAt}ms: ${String(e)}`)
               resolveStart()
-              current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: `이 Codex에서는 /${slash.name} 명령을 쓸 수 없습니다.` }); current.push({ t: 'done', text: '' })
+              current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' })
             } else {
               log.error('codex', `/${slash.name} ${slash.method} error duration=${Date.now() - startedAt}ms: ${String(e)}`)
               rejectStart(e); current.push(aiError(String(e)))
@@ -779,11 +780,11 @@ export class CodexAdapter implements Adapter {
             log.info('codex', `thread/inject_items complete duration=${Date.now() - started}ms`)
           } catch (e) {
             log.warn('codex', `codex feature thread/inject_items off: ${String(e)} duration=${Date.now() - started}ms (this turn)`)
-            if (!adapter.featureNotices.has('thread/inject_items')) { adapter.featureNotices.add('thread/inject_items'); adapter.notice('Codex 메모 주입을 사용할 수 없어 이번 메시지 앞에 메모를 붙입니다.', opts.acc, opts.conversationId) }
+            if (!adapter.featureNotices.has('thread/inject_items')) { adapter.featureNotices.add('thread/inject_items'); adapter.notice(t('ai:noteFallback'), opts.acc, opts.conversationId) }
             prompt = `[HANUL:note]${sendOpts.note}[/HANUL:note]\n\n${prompt}`
           }
         }
-        if (adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`) && opts.conversationId) adapter.notice(`${opts.acc.name}: Windows 보안 정책 때문에 격리 실행을 시작하지 못했습니다. 이 계정은 일반 실행으로 전환합니다. 명령 허용 여부는 Codex의 원래 설정을 따릅니다.`, opts.acc, opts.conversationId)
+        if (adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`) && opts.conversationId) adapter.notice(t('ai:sandboxFallback', { name: opts.acc.name }), opts.acc, opts.conversationId)
         if (sendOpts?.effort !== undefined) effort = sendOpts.effort
         timing = turnTiming.getStore()
         // turn/start.model overrides the model for this turn and the following ones. 'default' = the catalog default model.
@@ -989,7 +990,7 @@ export class CodexAdapter implements Adapter {
             followupChanged()
           }
           if (m.method === 'item/completed' && p.item?.type === 'contextCompaction') {
-            queue?.push({ t: 'notice', kind: 'thread/compacted', label: '대화 압축', text: '' })
+            queue?.push({ t: 'notice', kind: 'thread/compacted', label: t('ai:compact'), text: '' })
             try { historyChanged() } catch (e) { log.warn('codex', `history changed handler: ${String(e)}`) }
           }
           const activity = codexActivityWithDiffs(p.item, p.item?.changes ?? approvalItem?.changes)
@@ -1022,13 +1023,13 @@ export class CodexAdapter implements Adapter {
           if (sandboxed && p.item?.type === 'commandExecution' && p.item.status === 'failed' && windowsSandboxFailure(p.item.aggregatedOutput ?? '')) sandboxFailed = true
           subagentEvents(codexSubagentEvents(p.item, subagents, seenSubagents))
           if (activity && activity.type !== 'subAgentActivity' && activity.type !== 'contextCompaction' && activity.type !== 'functionCallOutput') queue?.push({ t: 'tool',
-            ...(typeof p.item?.id === 'string' ? { id: p.item.id } : {}), name: (opts.role === 'worker' ? p.item?.command : undefined) ?? p.item?.tool ?? p.item?.type ?? '작업', server: p.item?.server,
+            ...(typeof p.item?.id === 'string' ? { id: p.item.id } : {}), name: (opts.role === 'worker' ? p.item?.command : undefined) ?? p.item?.tool ?? p.item?.type ?? t('ai:task'), server: p.item?.server,
             phase: m.method === 'item/started' ? 'start' : 'end', ok: p.item?.status !== 'failed' })
           break
         }
         // 공식 기록이 바뀜(압축·되돌리기): 턴과 상관없이 다시 읽게 알린다
         case 'thread/compacted':
-          queue?.push({ t: 'notice', kind: m.method, label: '대화 압축', text: '' })
+          queue?.push({ t: 'notice', kind: m.method, label: t('ai:compact'), text: '' })
         // falls through: 기록을 다시 읽는다
         case 'thread/reverted':
           log.info('codex', `${m.method} ${session.sessionId}`)
@@ -1050,7 +1051,7 @@ export class CodexAdapter implements Adapter {
           if (!cancelRequested && sandboxed && (sandboxFailed || windowsSandboxFailure(p.turn?.error?.message ?? '')) && !adapter.fallbacks.has(`${opts.acc.id}:${opts.acc.home}`)) {
             adapter.fallback(opts.acc, opts.conversationId)
             sandboxFailed = false; sandboxed = false
-            void rpc.call('turn/start', { threadId: session.sessionId, sandboxPolicy: { type: 'dangerFullAccess' }, ...(effort && effort !== 'default' ? { effort } : {}), input: [{ type: 'text', text: '[HANUL:internal]\nWindows 격리 실행을 시작하지 못해 일반 실행으로 전환했습니다. 격리 오류로 실행되지 않은 명령만 다시 실행하고 원래 요청을 마무리하세요. 이미 성공한 작업은 반복하지 마세요.' }] }).catch(e => { queue?.push(aiError(String(e))); queue?.end(); queue = undefined })
+            void rpc.call('turn/start', { threadId: session.sessionId, sandboxPolicy: { type: 'dangerFullAccess' }, ...(effort && effort !== 'default' ? { effort } : {}), input: [{ type: 'text', text: '[HANUL:internal]\nWindows sandbox startup failed. Standard execution is now active. Retry only commands blocked by the sandbox error and finish the original request. Do not repeat successful actions.' }] }).catch(e => { queue?.push(aiError(String(e))); queue?.end(); queue = undefined })
             break
           }
           if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexBlock(p.turn.error.codexErrorInfo)))
@@ -1080,11 +1081,11 @@ export class CodexAdapter implements Adapter {
           if (predicted && !queue) suggest?.(predicted)
           break
         }
-        case 'warning': if (typeof p.message === 'string') queue?.push({ t: 'notice', kind: m.method, label: '경고', text: p.message }); break
-        case 'configWarning': if (typeof p.summary === 'string') queue?.push({ t: 'notice', kind: m.method, label: '설정 경고', text: p.summary, ...(officialFields(p, ['details', 'path']) ? { detail: officialFields(p, ['details', 'path']) } : {}) }); break
-        case 'model/rerouted': if (typeof p.fromModel === 'string' && typeof p.toModel === 'string') queue?.push({ t: 'notice', kind: m.method, label: '모델 변경', text: `${p.fromModel} → ${p.toModel}`, ...(typeof p.reason === 'string' ? { detail: p.reason } : {}) }); break
+        case 'warning': if (typeof p.message === 'string') queue?.push({ t: 'notice', kind: m.method, label: t('ai:warning'), text: p.message }); break
+        case 'configWarning': if (typeof p.summary === 'string') queue?.push({ t: 'notice', kind: m.method, label: t('ai:settingsWarning'), text: p.summary, ...(officialFields(p, ['details', 'path']) ? { detail: officialFields(p, ['details', 'path']) } : {}) }); break
+        case 'model/rerouted': if (typeof p.fromModel === 'string' && typeof p.toModel === 'string') queue?.push({ t: 'notice', kind: m.method, label: t('ai:modelChanged'), text: `${p.fromModel} → ${p.toModel}`, ...(typeof p.reason === 'string' ? { detail: p.reason } : {}) }); break
         case 'error':
-          if (p.willRetry === true && typeof p.error?.message === 'string') queue?.push({ t: 'notice', kind: 'error', label: '다시 시도', text: p.error.message, ...(typeof p.error.additionalDetails === 'string' && p.error.additionalDetails ? { detail: p.error.additionalDetails } : {}) })
+          if (p.willRetry === true && typeof p.error?.message === 'string') queue?.push({ t: 'notice', kind: 'error', label: t('ai:retry'), text: p.error.message, ...(typeof p.error.additionalDetails === 'string' && p.error.additionalDetails ? { detail: p.error.additionalDetails } : {}) })
           if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
           break
         default: log.debug('codex', `skip ${m.method}`)
@@ -1109,8 +1110,8 @@ export class CodexAdapter implements Adapter {
       if (features.shapes.remoteControl === true && !rpc.proxy && remote.state.status === 'disconnected') remote.state = {
         status: 'error',
         error: daemon && !daemon.ready && daemon.error
-          ? `Codex 공용 서버를 시작하지 못했습니다. ${daemon.error}`
-          : 'Codex 공용 서버에 연결되지 않아 휴대폰에서 이 대화를 이어서 할 수 없습니다.'
+          ? t('ai:daemonFailed', { error: daemon.error })
+          : t('ai:phoneUnavailable')
       }
       const r = await rpc.call(opts.resumeId ? 'thread/resume' : 'thread/start', {
         // 이어 열 때 기록은 받지 않는다(화면은 thread/turns/list로 따로 읽는다)

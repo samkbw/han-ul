@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { CodexRemoteSettings } from '../../shared/remoteControl'
 import { log } from '../log'
 import { Rpc } from './codex'
@@ -42,7 +43,7 @@ export class CodexConnections {
     const features = await this.services.features(this.services.spawn, account, this.featureFile)
     if (features.shapes.remoteControl !== true) return undefined
     const daemon = await this.services.daemon(account)
-    if (!daemon.ready) throw new Error(daemon.error ?? 'Codex 공용 서버를 시작하지 못했습니다.')
+    if (!daemon.ready) throw new Error(daemon.error ?? t('ai:daemonMissing'))
 
     const remote = new CodexRemoteControl(
       (method, params) => rpc.call(method, params),

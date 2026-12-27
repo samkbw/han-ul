@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DISPATCH_LABEL, dispatchView, progressReducer, type ProgressState } from '../src/renderer/src/progress'

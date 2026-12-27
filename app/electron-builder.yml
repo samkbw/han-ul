@@ -24,8 +24,12 @@ extraResources:
     to: hanul-mcp.cjs
   - from: resources/worker-rules.default.md
     to: worker-rules.default.md
+  - from: resources/worker-rules.default.en.md
+    to: worker-rules.default.en.md
   - from: resources/usage-section.default.md
     to: usage-section.default.md
+  - from: resources/usage-section.default.en.md
+    to: usage-section.default.en.md
 asarUnpack:
   - "**/*.node"
   # 터미널(node-pty): ConPTY 도우미(conpty.dll·OpenConsole.exe)도 asar 밖에 있어야 실행된다

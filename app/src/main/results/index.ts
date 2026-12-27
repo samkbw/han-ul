@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // 결과 파일 카드의 열기·다른 곳에 저장·폴더에서 보기. 이 대화의 화면에 보이는 결과 파일(공식 기록의 리드 변경 + 맡긴 일의 변경)만 다룬다.
 import { existsSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
@@ -20,27 +21,27 @@ export class ResultFiles {
   /** cwdOf: 대화의 프로젝트 폴더(열린 대화만, Conversations). listed: 이 대화의 화면 메시지에 붙은 결과 파일(Conversations.resultFiles) */
   constructor(private cwdOf: (conversationId: string) => string | undefined, private deps: ResultDeps, private listed: (conversationId: string) => ResultFile[]) {}
   private resolve(conversationId: string, file: unknown): string {
-    if (typeof file !== 'string' || !file) throw new Error('파일을 골라 주세요.')
+    if (typeof file !== 'string' || !file) throw new Error(t('ai:chooseFile'))
     const cwd = this.cwdOf(conversationId)
-    if (!cwd) throw new Error('대화를 찾을 수 없습니다.')
-    if (!this.listed(conversationId).some(f => f.path === file && f.change !== 'delete')) throw new Error('이 대화의 결과 파일이 아닙니다.')
+    if (!cwd) throw new Error(t('ai:chatMissing'))
+    if (!this.listed(conversationId).some(f => f.path === file && f.change !== 'delete')) throw new Error(t('ai:wrongResult'))
     const abs = path.resolve(cwd, file)
-    if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error('파일을 찾을 수 없습니다. 지웠거나 다른 곳으로 옮겼을 수 있습니다.')
+    if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(t('ai:fileMissing'))
     return abs
   }
   sentFile(conversationId: string, files: ReturnType<typeof presentationFiles>, file: string, action: 'image' | 'open' | 'show'): Promise<string | undefined> {
     return logOp('results', `sent file ${action} ${file}`, async () => {
       const cwd = this.cwdOf(conversationId)
-      if (!cwd || !files?.paths.includes(file)) throw new Error('이 대화에서 보낸 파일이 아닙니다.')
+      if (!cwd || !files?.paths.includes(file)) throw new Error(t('ai:wrongAttachment'))
       const absolute = path.resolve(cwd, file)
       const isLocal = (value: string) => process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/i.test(value)
-      if (!isLocal(absolute)) throw new Error('로컬 파일만 열 수 있습니다.')
+      if (!isLocal(absolute)) throw new Error(t('ai:localOnly'))
       const resolved = resolveInside(cwd, file, true)
-      if (!isLocal(resolved) || !statSync(resolved).isFile()) throw new Error('로컬 파일만 열 수 있습니다.')
+      if (!isLocal(resolved) || !statSync(resolved).isFile()) throw new Error(t('ai:localOnly'))
       if (action === 'show') { this.deps.showItem(resolved); return }
       if (action === 'open') {
         const error = await this.deps.openPath(resolved)
-        if (error) throw new Error(`파일을 열지 못했습니다: ${error}`)
+        if (error) throw new Error(t('ai:openFailed', { error: error }))
         return
       }
       const mime = sentImageType(file)
@@ -60,7 +61,7 @@ export class ResultFiles {
   open(conversationId: string, file: string): Promise<void> {
     return logOp('results', `open ${file}`, async () => {
       const error = await this.deps.openPath(this.resolve(conversationId, file))
-      if (error) throw new Error(`파일을 열지 못했습니다: ${error}`)
+      if (error) throw new Error(t('ai:openFailed', { error: error }))
     })
   }
   show(conversationId: string, file: string): Promise<void> {

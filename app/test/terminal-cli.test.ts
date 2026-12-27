@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 터미널 패널·CLI 화면·로그인 상태 기억 (PLAN "터미널·CLI 화면")
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'

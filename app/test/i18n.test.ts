@@ -1,3 +1,7 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+const { ScheduleNoticeLine } = require('../src/renderer/src/schedule/ScheduleNoticeLine')
+import { FAVORITE_FORMS, FAVORITE_REQUEST } from '../src/shared/favorites'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
@@ -78,6 +82,22 @@ test('system uses only the first language and explicit codes must be registered'
   assert.equal(resolveLanguage('unknown', ['ko']), 'en')
   assert.equal(resolveLanguage('__proto__', []), 'en')
   assert.equal(resolveLanguage('fr', [], { fr: {} }), 'fr')
+})
+
+test('English schedule alerts render with localized actions and dates', async () => {
+  await initI18n('en')
+  const item = { id: 'review', title: 'Review', date: '2026-12-13', time: null, reminders: [], repeat: 'once' as const, weekdays: [], completed: false }
+  const html = renderToStaticMarkup(createElement(ScheduleNoticeLine, {
+    notice: { kind: 'check', key: 'check', items: [item] }, count: 2, busy: false,
+    onMark: () => {}, onDismiss: () => {}, onPrepare: () => null, onNext: () => {}
+  }))
+  assert.match(html, /Did you finish “Review” on 12\/13\/2026\? · 1 more/)
+  assert.match(html, />Done<.*>Not yet<.*>Next alert</)
+  assert.equal(FAVORITE_FORMS.file.label, 'File')
+  assert.equal(FAVORITE_REQUEST, 'Save the last result as a favorite.')
+  await initI18n('ko')
+  assert.equal(FAVORITE_FORMS.file.label, '파일')
+  assert.equal(FAVORITE_REQUEST, '방금 결과를 즐겨찾기로 정리해 줘')
 })
 
 test('extra packs fall back to English and formatting follows the active language', async () => {

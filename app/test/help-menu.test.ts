@@ -1,4 +1,6 @@
+import './helpers/i18n'
 import { test } from 'node:test'
+import { t } from '../src/shared/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { formatHanulInfo, updateCheckMessage } from '../src/shared/help'
@@ -28,17 +30,21 @@ test('업데이트 확인 결과는 현재 버전과 새 버전을 구별한다'
   const check = actions.slice(0, actions.indexOf('export async function openGithub'))
   assert.doesNotMatch(check, /alert\(|confirmDialog/)
   const window = source('renderer/src/update/UpdateNotice.tsx')
-  assert.match(window, /현재 버전 \{state\?\.currentVersion/)
-  assert.match(window, /새 버전 \{state.version\}/)
-  assert.match(window, /최신 버전을 사용 중입니다/)
+  assert.match(window, /t\('update:current', \{ version: state\?\.currentVersion/)
+  assert.match(window, /t\('update:newVersion', \{ version: state.version \}\)/)
+  assert.match(window, /t\('update:latest'\)/)
   assert.match(window, /<progress max=\{100\} value=\{state.percent\}/)
   assert.match(window, /\{state.message\}/)
-  assert.match(window, /한울 업데이트 준비 완료/)
-  assert.match(window, /버전 \{state.currentVersion\} → \{state.version\}/)
-  assert.match(window, /한울을 다시 시작하면 새 버전이 설치됩니다\./)
-  assert.match(window, /openUpdateRelease\)\}>변경 내용 보기/)
-  assert.match(window, /deferUpdate\)\}>나중에/)
-  assert.match(window, /onClick=\{restart\}>\{state.installerFallback \? '설치 파일로 업데이트' : '지금 다시 시작'\}/)
+  assert.match(window, /t\('update:ready'\)/)
+  assert.match(window, /t\('update:version', \{ current: state.currentVersion, next: state.version/)
+  assert.match(window, /t\('update:restartHint'\)/)
+  assert.match(window, /openUpdateRelease\)\}>\{t\('update:changes'\)\}/)
+  assert.match(window, /deferUpdate\)\}>\{t\('update:later'\)\}/)
+  assert.match(window, /onClick=\{restart\}>\{state.installerFallback \? t\('update:installer'\) : t\('update:restart'\)\}/)
+  assert.deepEqual([t('update:current', { version: '1.2.3' }), t('update:newVersion', { version: '2.0.0' }), t('update:version', { current: '1.2.3', next: '2.0.0' })],
+    ['현재 버전 1.2.3', '새 버전 2.0.0', '버전 1.2.3 → 2.0.0'])
+  assert.deepEqual([t('update:latest'), t('update:ready'), t('update:restartHint'), t('update:changes'), t('update:later'), t('update:installer'), t('update:restart')],
+    ['최신 버전을 사용 중입니다', '한울 업데이트 준비 완료', '한울을 다시 시작하면 새 버전이 설치됩니다.', '변경 내용 보기', '나중에', '설치 파일로 업데이트', '지금 다시 시작'])
   assert.match(window, /api.restartForUpdate\(\)/)
 })
 

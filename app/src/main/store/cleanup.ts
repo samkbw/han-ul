@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { lstatSync, readdirSync, unlinkSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import type { DB } from './db'
@@ -37,7 +38,7 @@ export function cleanupSessions(db: DB, preview: CleanupItem[]): void {
     const current = cleanupPreview(db)
     const allowed = new Set(current.map(item => `${item.sessionId}\0${item.file}`))
     for (const item of preview) {
-      if (!allowed.has(`${item.sessionId}\0${item.file}`)) throw new Error('정리 대상이 바뀌었습니다. 목록을 다시 확인해 주세요.')
+      if (!allowed.has(`${item.sessionId}\0${item.file}`)) throw new Error(t('main:cleanupChanged'))
       unlinkSync(item.file)
     }
     for (const id of new Set(preview.map(item => item.sessionId))) db.prepare('UPDATE sessions SET cleaned_at=? WHERE id=?').run(Date.now(), id)

@@ -1,3 +1,4 @@
+import { i18n, t } from '../../shared/i18n'
 import { fork } from 'node:child_process'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
@@ -37,6 +38,7 @@ async function claudeCall(account: Account, request: ClaudeRequest): Promise<any
   request = { ...request, sdkUrl: await ensureSdk() }
   const script = path.join(__dirname, 'session-reader.js')
   const env = { ...process.env, CLAUDE_CONFIG_DIR: account.home }
+  request = { ...request, language: i18n.language }
   return claudeInThread(script, env, request).catch(error => {
     if (!(error instanceof ThreadUnavailable)) throw error
     log.warn('sessions', `reader thread unavailable, using process: ${String(error.cause)}`)
@@ -60,7 +62,7 @@ export function claudeInThread(script: string, env: NodeJS.ProcessEnv, request: 
     worker.once('online', () => { answered = true })
     worker.once('error', error => finish(answered ? error : Object.assign(new ThreadUnavailable('thread'), { cause: error })))
     worker.once('exit', code => { if (!settled) finish(new Error(`Claude session reader exited (${code})`)) })
-    worker.once('message', (result: any) => finish(result.error ? new Error(result.error) : undefined, result.data))
+    worker.once('message', (result: any) => finish(result.error ? Object.assign(new Error(result.error), { code: result.code }) : undefined, result.data))
   })
 }
 function claudeInProcess(script: string, env: NodeJS.ProcessEnv, request: ClaudeRequest): Promise<any> {
@@ -78,7 +80,7 @@ function claudeInProcess(script: string, env: NodeJS.ProcessEnv, request: Claude
     const timer = setTimeout(() => finish(new Error('Claude session request timed out')), 30000)
     child.once('error', error => finish(error))
     child.once('exit', code => { if (!settled) finish(new Error(`Claude session reader exited (${code})`)) })
-    child.once('message', (result: any) => finish(result.error ? new Error(result.error) : undefined, result.data))
+    child.once('message', (result: any) => finish(result.error ? Object.assign(new Error(result.error), { code: result.code }) : undefined, result.data))
     child.send(request)
   })
 }
@@ -148,7 +150,7 @@ export class OfficialSessions implements SessionService {
       : this.codex.threadRequest(account, 'thread/name/set', { threadId: sessionId, name: title }))
   }
   async forkBefore(account: Account, sessionId: string, cwd: string, userMessageId: string): Promise<string | null> {
-    if (account.provider !== 'claude') throw new Error('공식 forkSession을 지원하지 않습니다.')
+    if (account.provider !== 'claude') throw Object.assign(new Error(t('ai:unsupportedMethod', { name: 'forkSession' })), { code: 'UNSUPPORTED_METHOD' })
     let forked: string | null = null
     await this.mutate('fork', account, sessionId, cwd, async () => { forked = (await this.claude(account, { action: 'fork', cwd, sessionId, messageId: userMessageId }))?.sessionId ?? null })
     return forked
@@ -170,7 +172,7 @@ export class OfficialSessions implements SessionService {
       return data
     } catch (error) {
       log.warn('sessions', `${name} ${account.provider} failed ${Date.now() - start}ms; preserving history: ${String(error)}`)
-      if (name === 'list' && (String(error).includes('공식 세션 목록을 지원하지 않습니다.') || /\bmethod not found\b|\bunknown method\b/i.test(String(error)))) throw new Error('공식 세션 목록을 지원하지 않습니다.')
+      if (name === 'list' && ((error as NodeJS.ErrnoException).code === 'UNSUPPORTED_METHOD' || /\bmethod not found\b|\bunknown method\b/i.test(String(error)))) throw new Error(t('ai:listUnsupported'))
       return null
     }
   }

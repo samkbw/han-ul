@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import type { Account, Adapter } from '../adapters/types'
 import { errMsg } from '../log'
 import { formatWorkerRules, parseWorkerDraft, type WorkerRulesContent } from '../orchestra/workerRules'
@@ -17,7 +18,7 @@ export async function draftWorkerRules(adapter: Adapter, account: Account, cwd: 
   const reply = await ruleReviewTurn(adapter, account, cwd, instructions, JSON.stringify({
     currentRules: formatWorkerRules(current), history, request
   }))
-  if (!reply.trim()) throw new Error('팀원 규칙 대화에서 답변을 받지 못했습니다.')
+  if (!reply.trim()) throw new Error(t('ai:noDraft'))
   const draft = reply.match(/^\x60{3}hanul-rules[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}[ \t]*\r?$/m)?.[1]
   if (draft === undefined) return { reply, current }
   try {

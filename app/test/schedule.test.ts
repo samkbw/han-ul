@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -47,7 +48,7 @@ test('일정 상세 창은 내용을 측정하고 공통 수정 폼과 삭제 �
     assert.match(view, /<ScheduleEditor\b/)
     assert.match(view, /<ScheduleRemoval\b/)
   }
-  assert.match(record, />수정<\/button>/)
+  assert.match(record, />\{t\('common:edit'\)\}<\/button>/)
 })
 
 function schedule(patch: Partial<Schedule> = {}): Schedule {

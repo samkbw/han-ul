@@ -1,3 +1,4 @@
+import { t } from './i18n'
 /** 사용량 창 하나가 5시간 창인지 7일 창인지. AI가 준 공식 값만 본다:
  *  minutes(Codex windowDurationMins)가 있으면 300/10080, 없으면 Claude 공식 키 five_hour/seven_day 정확 일치.
  *  seven_day_opus 같은 부가 창이나 못 알아보는 창은 undefined */
@@ -32,7 +33,7 @@ export function usageKnown<U extends { unlimited?: true; windows: unknown[] }>(u
 }
 /** 창 기간 표시(공식 minutes로 계산, Claude는 공식 키로 5시간·7일) */
 export function windowPeriod(w: WindowLike): string | undefined {
-  if (typeof w.minutes === 'number' && w.minutes > 0) return w.minutes % 1440 === 0 ? `${w.minutes / 1440}일` : w.minutes % 60 === 0 ? `${w.minutes / 60}시간` : `${w.minutes}분`
+  if (typeof w.minutes === 'number' && w.minutes > 0) return w.minutes % 1440 === 0 ? t('main:days', { count: w.minutes / 1440 }) : w.minutes % 60 === 0 ? t('main:hours', { count: w.minutes / 60 }) : t('main:minutes', { count: w.minutes })
   const kind = usageWindowKind(w)
-  return kind === 'five_hour' ? '5시간' : kind === 'seven_day' ? '7일' : undefined
+  return kind === 'five_hour' ? t('main:hours', { count: 5 }) : kind === 'seven_day' ? t('main:days', { count: 7 }) : undefined
 }

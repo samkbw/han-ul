@@ -1,3 +1,4 @@
+import { formatDate } from '../../../shared/i18n/format'
 import type { ReactNode } from 'react'
 import { formatRoomTime } from '@shared/messenger'
 
@@ -19,7 +20,7 @@ export function RoomRowContent({ title, icon, details, menu, badges, onSelect, s
         <strong className="project-name" title={title}>{title}</strong>
       </button>
       {menu}
-      <time dateTime={date.toISOString()} title={date.toLocaleString('ko-KR')}>{formatRoomTime(details.lastActiveAt)}</time>
+      <time dateTime={date.toISOString()} title={formatDate(date, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}>{formatRoomTime(details.lastActiveAt)}</time>
     </div>
     <div className="messenger-room-line messenger-room-detail">
       <span className="messenger-room-preview">{details.preview}</span>

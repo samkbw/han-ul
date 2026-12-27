@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import type { Project } from '../../shared/ipc-types'
@@ -39,13 +40,13 @@ export function removeProject(db: DB, id: string): void {
 
 export function relocateProject(db: DB, id: string, folder: string): Project {
   const other = db.prepare('SELECT id FROM projects WHERE path=? COLLATE NOCASE AND id<>?').get(folder, id)
-  if (other) throw new Error('이미 목록에 있는 폴더입니다. 다른 폴더를 골라 주세요.')
+  if (other) throw new Error(t('main:duplicateFolder'))
   db.prepare('UPDATE projects SET path=? WHERE id=?').run(folder, id)
   return getProject(db, id)!
 }
 
 export function touchProject(db: DB, id: string): Project {
   const r = db.prepare('UPDATE projects SET last_opened_at = ? WHERE id = ?').run(Date.now(), id)
-  if (r.changes === 0) throw new Error('프로젝트를 찾을 수 없습니다.')
+  if (r.changes === 0) throw new Error(t('main:missingProject'))
   return getProject(db, id)!
 }

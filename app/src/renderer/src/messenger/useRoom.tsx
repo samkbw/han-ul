@@ -1,4 +1,5 @@
 // 지금 연 메신저 방의 동작: 완료·다시 열기·새로 열기, 일정 알림 표시와 답장에 붙이기, 완료한 방 줄·긴 방 안내
+import { t } from '../../../shared/i18n'
 import type { MessengerAlert, MessengerRoom } from '@shared/messenger'
 import { scheduleReply } from '@shared/messenger'
 import { api, errText } from '../api'
@@ -26,7 +27,7 @@ export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComple
   const roomId = room.id
   const fail = (e: unknown) => onError(errText(e))
   const continueNew = () => void timed(`새로 열기 room=${room.id}`, () => api.invoke('messenger.continueNew', room.id))
-    .then(({ carry }) => onContinue(carry || (conversationTitle ? `이전 작업: ${conversationTitle}\n` : ''))).catch(fail)
+    .then(({ carry }) => onContinue(carry || (conversationTitle ? t('messenger:previousTask', { title: conversationTitle }) : ''))).catch(fail)
   const readOnly = room.completedAt !== null && !room.autoDone && (settings?.readOnly ?? true)
   const onReopen = () => void reopenRoom(room.id).then(setRoom).catch(fail)
   return {
@@ -49,7 +50,7 @@ export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComple
     onSent: () => void timed(`방 활동 기록 room=${room.id}`, () => api.invoke('messenger.touch', room.id)).then(setRoom).catch(fail),
     aboveComposer: settings?.longHint === false || readOnly ? undefined : (userMessages: number) => <LongRoomHint userMessages={userMessages} onContinue={continueNew} />,
     replaceComposer: room.supersededBy ? <div className="messenger-completed">
-      <span>새 알림으로 갱신됨</span><button className="small" onClick={() => onOpenRoom(room!.supersededBy!)}>새 안내 열기</button>
+      <span>{t('messenger:refreshed')}</span><button className="small" onClick={() => onOpenRoom(room!.supersededBy!)}>{t('messenger:openSummary')}</button>
     </div> : readOnly ? <CompletedRoomBar onContinue={continueNew} onReopen={onReopen} /> : undefined
   }
 }
@@ -58,5 +59,5 @@ export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComple
 export function roomForCreated(room: MessengerRoom | null, projectId: string, conversationId: string): Promise<MessengerRoom> {
   return room && !room.conversationId
     ? timed(`방에 대화 연결 room=${room.id}`, () => api.invoke('messenger.attach', room.id, conversationId))
-    : timed('새 대화 방 만들기', () => api.invoke('messenger.createChat', projectId, conversationId))
+    : timed(t('messenger:createRoom'), () => api.invoke('messenger.createChat', projectId, conversationId))
 }

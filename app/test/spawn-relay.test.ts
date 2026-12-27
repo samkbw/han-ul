@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { AsyncLocalStorage } from 'node:async_hooks'

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // Codex 워커 세션: 턴마다 공식 `codex exec --json`(첫 턴) / `codex exec resume <id> --json`(다음 턴·재시작 뒤)을 실행한다.
 // 공식 대조(2026-12-15): openai/codex codex-rs/app-server/src/lib.rs:467·codex-rs/cli/src/main.rs:1370 — app-server(stdio)는 출처를 SessionSource::VSCode로 고정한다(바꾸는 옵션 없음).
 // app-server(stdio)는 모든 스레드를 source 'vscode'로 남겨 워커가 세션 목록에 섞이므로, 워커는 source 'exec'가 되는 exec로 돌린다.
@@ -55,12 +56,12 @@ export function codexExecEvents(m: any, turn: ExecTurn): AiEvent[] {
         // 경고 항목(모델 바뀜 등): 답이 아니므로 기록만
         case 'error': log.warn('codex-exec', `item error: ${item.message}`); return []
         case 'sleep': case 'entered_review_mode': case 'exited_review_mode': case 'function_call_output': return []
-        case 'context_compaction': return done ? [{ t: 'notice', kind: 'thread/compacted', label: '대화 압축', text: '' }] : []
+        case 'context_compaction': return done ? [{ t: 'notice', kind: 'thread/compacted', label: t('ai:compact'), text: '' }] : []
         default: {
           if (m.type === 'item.updated') return []
           const out: AiEvent[] = []
           if (done && item.type === 'file_change' && item.status === 'completed') for (const f of fileChangeList(item.changes)) out.push({ t: 'file', ...f })
-          out.push({ t: 'tool', id: id(item.id), name: item.command ?? item.tool ?? item.type ?? '작업', ...(item.server ? { server: item.server } : {}),
+          out.push({ t: 'tool', id: id(item.id), name: item.command ?? item.tool ?? item.type ?? t('ai:task'), ...(item.server ? { server: item.server } : {}),
             phase: done ? 'end' : 'start', ok: item.status !== 'failed' && item.status !== 'declined' })
           return out
         }
@@ -94,7 +95,7 @@ export function openCodexExecWorker(spawnFn: SpawnCli, opts: OpenOptions): Sessi
       return { mode: '', modes: [] }
     },
     async *send(prompt, sendOpts) {
-      if (active) throw new Error('이전 Codex 작업이 아직 종료되지 않았습니다.')
+      if (active) throw new Error(t('ai:codexPending'))
       terminal = false
       waitingForChildren = false
       if (sendOpts?.model !== undefined) model = sendOpts.model

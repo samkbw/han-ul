@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { spawnSync } from 'node:child_process'
 import { log, logOpSync } from '../log'
 import { existingSdk } from '../sdk/location'
@@ -9,7 +10,7 @@ export type RunTagProcess = (home: string, rows: LegacyLead[]) => { error?: Erro
 
 const runOfficial: RunTagProcess = (home, rows) => {
   const sdk = existingSdk()
-  if (!sdk) throw new Error('Claude SDK 설치 대기 중')
+  if (!sdk) throw new Error(t('main:sdkPending'))
   const code = `
       import { readFileSync } from 'node:fs';
       const sdk = await import(process.argv[1]);

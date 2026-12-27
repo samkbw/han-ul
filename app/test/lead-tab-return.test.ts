@@ -1,9 +1,11 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 import type { WorkerViewTask } from '../src/shared/ipc-types'
+import { t } from '../src/shared/i18n'
 
 const component = (name: string) => readFileSync(new URL(`../src/renderer/src/components/${name}.tsx`, import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 
@@ -203,8 +205,8 @@ test('opening a window from the header ends on unresponsive and removes the wait
   const webContents = new EventEmitter()
   const win = Object.assign(new EventEmitter(), { id: 1, isVisible: () => false, webContents })
   const warnings: string[] = []
-  const open = new Function('bringWindow', 'exiting', 'log', `${source}\nreturn openFromHeader`)(
-    () => win, false, { warn: (_area: string, message: string) => warnings.push(message) }
+  const open = new Function('bringWindow', 'exiting', 'log', 't', `${source}\nreturn openFromHeader`)(
+    () => win, false, { warn: (_area: string, message: string) => warnings.push(message) }, t
   ) as (role: 'main') => Promise<void>
 
   const opening = open('main')

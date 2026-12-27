@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // Codex 다음 턴 대기열: FIFO·상한·취소·멈춤·실패·첨부 복사
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

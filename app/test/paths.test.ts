@@ -1,3 +1,4 @@
+import './helpers/i18n'
 // 경로 보호 시험: 한글 경로(이 프로젝트 폴더 아래)에서 루트 밖으로 나가는 경로를 모두 막는지
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'

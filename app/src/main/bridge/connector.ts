@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 // 한울 팀 도구 연결기(resources/hanul-mcp.cjs) 설정과 연결 파일.
 // AI에게 주는 MCP 설정은 한울 실행 파일 + 연결기 경로 + 연결 파일 + 키뿐이라 실행마다 같다.
 // 포트·토큰은 실행마다 바뀌므로 userData의 연결 파일에만 쓰고, 연결기가 시작할 때 읽는다.
@@ -18,7 +19,7 @@ export function connectorScript(): string {
     path.resolve(__dirname, '../../../resources', CONNECTOR_FILE)
   ]
   const found = candidates.find(file => !file.includes('.asar' + path.sep) && existsSync(file))
-  if (!found) throw new Error(`한울 도구 연결기를 찾지 못했습니다: ${candidates.join(', ')}`)
+  if (!found) throw new Error(t('ai:connectorMissing', { paths: candidates.join(', ') }))
   return found
 }
 

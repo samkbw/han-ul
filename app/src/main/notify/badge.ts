@@ -1,4 +1,5 @@
 // 안 읽음 배지: 트레이와 작업표시줄용 이미지를 배율별로 준비한다.
+import { t } from '../../shared/i18n'
 import { BrowserWindow, nativeImage, type NativeImage } from 'electron'
 import { badgeCanvasScript } from './badgeCanvas'
 import { logOp } from '../log'
@@ -21,7 +22,7 @@ export function badgeImages(iconPath: string, text: string): Promise<BadgeImages
   if (cached) return cached
   const pending = logOp('notify', `배지 이미지 ${text}`, async () => {
     const icon = nativeImage.createFromPath(iconPath)
-    if (icon.isEmpty()) throw new Error('트레이 아이콘을 읽을 수 없습니다.')
+    if (icon.isEmpty()) throw new Error(t('main:trayIconError'))
     // 숨은 보조 창에서 로컬 Canvas만 실행한다.
     const window = new BrowserWindow({ show: false, skipTaskbar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
     badgeWindows.add(window)

@@ -1,4 +1,5 @@
 // 실제 Electron 알림·창 연결
+import { t } from '../../shared/i18n'
 import { BrowserWindow } from 'electron'
 import { OPEN_CONVERSATION_EVENT, type Conversation } from '../../shared/ipc-types'
 import type { DB } from '../store/db'
@@ -32,7 +33,7 @@ export function startNotifier(db: DB, getWindow: () => BrowserWindow | null, con
     tabRunning: id => tabs?.running(id),
     tabSeen: id => tabs?.seen(id) ?? false,
     show: (note, onClick) => showNotice(note, onClick),
-    conversationTitle: id => conversations.title(id) ?? '대화',
+    conversationTitle: id => conversations.title(id) ?? t('common:chat'),
     // 리드 세션 번호 = 대화 번호. 워커 세션은 DB의 워커 줄에서 대화를 찾는다
     conversationOfSession: sessionId => conversations.title(sessionId) !== undefined ? conversations.currentId(sessionId)
       : (db.prepare('SELECT conversation_id AS id FROM sessions WHERE id=? OR provider_session_id=?').get(sessionId, sessionId) as { id: string } | undefined)?.id,

@@ -1,1 +1,21 @@
-{}
+{
+  "reply": "답이 왔습니다",
+  "team": "AI 팀",
+  "taskDone": "{{worker}} 작업 끝: {{task}}",
+  "taskFailed": "{{worker}} 작업 실패: {{task}}",
+  "question": "팀원 질문: {{question}}",
+  "permission": "권한 요청 · {{requester}} · {{tool}}",
+  "solo": "한울 팀 · 단독 사용으로 전환",
+  "limit": "팀원 사용량이 팀원 배정 기준에 도달했습니다. 원하면 팀 영역의 ‘팀원 사용량 {{percent}}% 넘어도 계속 맡기기’ 스위치를 켜세요.",
+  "lead": "리드 {{status}}",
+  "worker": "팀원 {{status}}",
+  "queue": "대기열 {{status}}",
+  "noReply": "답을 받지 못했습니다",
+  "attention": "확인이 필요합니다",
+  "attentionIcon": "❗ 확인 필요",
+  "failedIcon": "⚠️ 작업 실패",
+  "doneIcon": "✅ 모두 끝남",
+  "leadAccount": "리드({{account}})",
+  "workerAccount": "팀원({{account}}) · {{task}}",
+  "windowTitle": "한울 알림"
+}

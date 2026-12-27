@@ -1,3 +1,4 @@
+import { t } from '../../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { reminderLabel, type Occurrence, type ScheduleSettings } from '@shared/schedule'
 import { api, errText } from '../api'
@@ -20,7 +21,7 @@ export function ScheduleDetailWindow({ id, date }: { id: string; date: string })
   const [editor, setEditor] = useState<{ item: Occurrence; settings: ScheduleSettings }>()
   const [removing, setRemoving] = useState<Occurrence>()
   const frame = useRef<HTMLDivElement>(null)
-  const title = item?.title ?? '일정 상세'
+  const title = item?.title ?? t('schedule:detail')
   useEffect(() => { document.title = title }, [title])
   useEffect(() => {
     let revision = 0, mounted = true
@@ -74,9 +75,9 @@ export function ScheduleDetailWindow({ id, date }: { id: string; date: string })
         <h1 className="schedule-detail-title" title={item.title}>{item.title}</h1>
         <p className="schedule-detail-summary muted" title={summary}>{summary}</p>
         <div className="schedule-detail-reminders">
-          <div><strong>알림</strong><span className="muted">{item.reminders.map(reminderLabel).join(' · ') || '설정된 알림 없음'}</span></div>
-          {item.status !== 'dropped' && <label className="switch" title={item.repeat === 'once' ? undefined : '모든 회차에 적용'}>
-            <input type="checkbox" role="switch" aria-label="일정 알림" checked={item.notifications !== false} disabled={saving}
+          <div><strong>{t('schedule:alert')}</strong><span className="muted">{item.reminders.map(reminderLabel).join(' · ') || t('schedule:noAlerts')}</span></div>
+          {item.status !== 'dropped' && <label className="switch" title={item.repeat === 'once' ? undefined : t('schedule:allOccurrences')}>
+            <input type="checkbox" role="switch" aria-label={t('common:scheduleAlert')} checked={item.notifications !== false} disabled={saving}
               onChange={event => {
                 const enabled = event.target.checked
                 void run('일정 알림 변경', async () => {
@@ -86,20 +87,20 @@ export function ScheduleDetailWindow({ id, date }: { id: string; date: string })
               }} /><span className="switch-track" aria-hidden="true" />
           </label>}
         </div>
-        <strong className="schedule-detail-memo-label">메모</strong>
-        {item.notes && <div className="schedule-detail-memo" tabIndex={0} aria-label="메모"><p>{item.notes}</p></div>}
+        <strong className="schedule-detail-memo-label">{t('schedule:notes')}</strong>
+        {item.notes && <div className="schedule-detail-memo" tabIndex={0} aria-label={t('schedule:notes')}><p>{item.notes}</p></div>}
         <footer className="schedule-detail-actions">
           {!inactive && <>
             <button className="small primary" disabled={saving} onClick={() => void run(item.completed ? '완료 취소' : '일정 완료',
-              () => api.invoke('schedule.mark', item.id, item.date, item.completed ? 'pending' : 'complete'))}>{item.completed ? '완료 취소' : '완료'}</button>
+              () => api.invoke('schedule.mark', item.id, item.date, item.completed ? 'pending' : 'complete'))}>{item.completed ? t('schedule:undoDone') : t('common:done')}</button>
             <button className="small" disabled={saving} onClick={() => void run('일정 수정 열기', async () =>
-              setEditor({ item, settings: await api.invoke('schedule.settings') }))}>수정</button>
+              setEditor({ item, settings: await api.invoke('schedule.settings') }))}>{t('common:edit')}</button>
           </>}
-          <button className="small" disabled={saving} onClick={() => { setError(''); setRemoving(item) }}>삭제</button>
+          <button className="small" disabled={saving} onClick={() => { setError(''); setRemoving(item) }}>{t('common:delete')}</button>
         </footer>
       </>}
       {(readError || error && !editor && !removing) && <p role="alert" className="error-text">{readError || error}</p>}
-      {!item && !readError && <p role="status">일정 읽는 중…</p>}
+      {!item && !readError && <p role="status">{t('schedule:loading')}</p>}
     </main>
     {editor && <ScheduleEditor editing item={editor.item} date={editor.item.date} settings={editor.settings}
       busy={saving} error={error} onClose={() => { setEditor(undefined); setError('') }}

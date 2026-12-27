@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import { readFileSync } from 'node:fs'
 import { opensPluginsSettings } from '../src/renderer/src/commandPalette'
 import assert from 'node:assert/strict'

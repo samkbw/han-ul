@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -8,7 +9,7 @@ export const DEFAULT_TEAMMATE_STOP_PERCENT = 90
 export const DEFAULT_WEEKLY_WARN_PERCENT = 80
 export const DEFAULT_FREE_ACCOUNTS_FIRST = false
 export const DEFAULT_UNLIMITED_ACCOUNTS_FIRST = false
-const DEFAULT_FILE = 'worker-rules.default.md'
+import { i18n } from '../../shared/i18n'
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/m
 const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:[ \t]+#.*)?$/i
 
@@ -27,6 +28,7 @@ export interface WorkerRules {
 export type WorkerRulesContent = Omit<WorkerRules, 'file'>
 
 function defaultFile(): string {
+  const DEFAULT_FILE = i18n.language === 'ko' ? 'worker-rules.default.md' : 'worker-rules.default.en.md'
   const resources = (process as { resourcesPath?: string }).resourcesPath
   const candidates = [
     ...(resources ? [path.join(resources, DEFAULT_FILE)] : []),
@@ -34,7 +36,7 @@ function defaultFile(): string {
     path.resolve(__dirname, '../../../resources', DEFAULT_FILE)
   ]
   const file = candidates.find(candidate => existsSync(candidate))
-  if (!file) throw new Error('기본 팀원 규칙 파일을 찾을 수 없습니다.')
+  if (!file) throw new Error(t('ai:workerMissing'))
   return file
 }
 
@@ -43,7 +45,7 @@ function validPercent(value: number): boolean {
 }
 
 function assertPercent(value: number, label: string): void {
-  if (!validPercent(value)) throw new Error(`${label}에 0~100 사이의 숫자를 입력해 주세요.`)
+  if (!validPercent(value)) throw new Error(t('ai:percentRange', { label: label }))
 }
 
 /** 머리 값 true/false 하나. 그 밖의 값은 undefined */
@@ -73,19 +75,19 @@ function ruleFields(header: string): Map<string, string[]> {
 
 export function parseWorkerDraft(text: string): WorkerRulesContent {
   const header = FRONTMATTER.exec(text)
-  if (header?.index !== 0) throw new Error('초안 맨 위에 리드 배정 기준과 팀원 배정 중단 기준이 있어야 합니다.')
+  if (header?.index !== 0) throw new Error(t('ai:draftHeader'))
   const fields = ruleFields(header[1])
   const leadMarginPercent = readPercent(fields.get('leadMarginPercent'))
   const teammateStopPercent = readPercent(fields.get('teammateStopPercent'))
-  assertPercent(leadMarginPercent, '리드 배정 기준')
+  assertPercent(leadMarginPercent, t('ai:leadMargin'))
   const weeklyWarnPercent = readPercent(fields.get('weeklyWarnPercent'))
-  assertPercent(teammateStopPercent, '팀원 배정 중단 기준')
-  assertPercent(weeklyWarnPercent, '7일 사용량 경고 기준')
+  assertPercent(teammateStopPercent, t('ai:stopThreshold'))
+  assertPercent(weeklyWarnPercent, t('ai:weeklyThreshold'))
   const freeAccountsFirst = readBoolean(fields.get('freeAccountsFirst'))
-  if (freeAccountsFirst === undefined) throw new Error('무료 계정 먼저 쓰기에 true 또는 false를 입력해 주세요.')
+  if (freeAccountsFirst === undefined) throw new Error(t('ai:freeBoolean'))
   const unlimitedAccountsFirst = readBoolean(fields.get('unlimitedAccountsFirst'))
-  if (unlimitedAccountsFirst === undefined) throw new Error('한도 없는 계정 먼저 쓰기에 true 또는 false를 입력해 주세요.')
-  if (fields.size !== 5) throw new Error('초안 머리에는 다섯 기준만 입력해 주세요.')
+  if (unlimitedAccountsFirst === undefined) throw new Error(t('ai:unlimitedBoolean'))
+  if (fields.size !== 5) throw new Error(t('ai:draftFields'))
   return { leadMarginPercent, teammateStopPercent, weeklyWarnPercent, freeAccountsFirst, unlimitedAccountsFirst, body: text.slice(header[0].length) }
 }
 
@@ -142,14 +144,14 @@ export function saveWorkerRules(userData: string, content: WorkerRulesContent, e
   return logOpSync('worker-rules', 'save', () => {
     if (expected) {
       const current = readWorkerRules(userData)
-      if (current.leadMarginPercent !== expected.leadMarginPercent || current.teammateStopPercent !== expected.teammateStopPercent || current.weeklyWarnPercent !== expected.weeklyWarnPercent || current.freeAccountsFirst !== expected.freeAccountsFirst || current.unlimitedAccountsFirst !== expected.unlimitedAccountsFirst || current.body !== expected.body) throw new Error('팀 규칙 파일이 그사이 바뀌었습니다. 덮어쓰지 않았습니다. 설정을 다시 열어 새 내용을 확인해 주세요.')
+      if (current.leadMarginPercent !== expected.leadMarginPercent || current.teammateStopPercent !== expected.teammateStopPercent || current.weeklyWarnPercent !== expected.weeklyWarnPercent || current.freeAccountsFirst !== expected.freeAccountsFirst || current.unlimitedAccountsFirst !== expected.unlimitedAccountsFirst || current.body !== expected.body) throw new Error(t('ai:teamRulesChanged'))
     }
-    assertPercent(content.leadMarginPercent, '리드 배정 기준')
-    assertPercent(content.teammateStopPercent, '팀원 배정 중단 기준')
-    assertPercent(content.weeklyWarnPercent, '7일 사용량 경고 기준')
-    if (typeof content.freeAccountsFirst !== 'boolean') throw new Error('무료 계정 먼저 쓰기를 켜거나 꺼 주세요.')
-    if (typeof content.unlimitedAccountsFirst !== 'boolean') throw new Error('한도 없는 계정 먼저 쓰기를 켜거나 꺼 주세요.')
-    if (typeof content.body !== 'string') throw new Error('팀원 규칙 본문을 입력해 주세요.')
+    assertPercent(content.leadMarginPercent, t('ai:leadMargin'))
+    assertPercent(content.teammateStopPercent, t('ai:stopThreshold'))
+    assertPercent(content.weeklyWarnPercent, t('ai:weeklyThreshold'))
+    if (typeof content.freeAccountsFirst !== 'boolean') throw new Error(t('ai:freeChoice'))
+    if (typeof content.unlimitedAccountsFirst !== 'boolean') throw new Error(t('ai:unlimitedChoice'))
+    if (typeof content.body !== 'string') throw new Error(t('ai:enterTeamRules'))
     return replaceRules(path.join(userData, 'worker-rules.md'), formatWorkerRules(content))
   })
 }

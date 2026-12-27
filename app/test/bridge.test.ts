@@ -1,3 +1,4 @@
+import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Bridge } from '../src/main/bridge'
@@ -33,7 +34,7 @@ test('result tools use each MCP endpoint and return its actual result', async ()
 
 test('team lead, solo lead, and worker instructions prioritize Han-ul result views', () => {
   for (const instructions of [BASE_INSTRUCTIONS, SOLO_BASE_INSTRUCTIONS, WORKER_INSTRUCTIONS]) {
-    assert.match(instructions, /한울 브라우저\(open_url\)와 Preview\(open_preview\)를 먼저/)
-    assert.match(instructions, /외부 브라우저는 사용자가 요청하거나 한울에서 열 수 없을 때만/)
+    assert.match(instructions, /Han-ul browser \(open_url\) and Preview \(open_preview\) first/)
+    assert.match(instructions, /external browser only when requested or when Han-ul cannot open the content/)
   }
 })
