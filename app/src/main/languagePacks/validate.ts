@@ -72,7 +72,6 @@ export function checkPack(bytes: Uint8Array): PackCheck {
   }
   const code = packCode(data.code)
   if (!code) problems.push(t('settings:packBadCode'))
-  else if (isBuiltin(code)) problems.push(t('settings:packBuiltin', { code }))
   const name = typeof data.name === 'string' ? data.name.trim() : ''
   const validName = !!name && name.length <= MAX_NAME && !/\p{C}/u.test(name)
   if (!validName) problems.push(t('settings:packBadName', { max: MAX_NAME }))
@@ -89,12 +88,12 @@ export function checkPack(bytes: Uint8Array): PackCheck {
       const source = englishText(english[group], key, categories)
       if (source === undefined) problems.push(t('settings:packUnknownKey', { key: label }))
       else if (typeof text !== 'string') problems.push(t('settings:packNotText', { key: label }))
-      else if (!text.trim()) continue // Not translated yet, so English is shown
+      else if (!text.trim()) continue
       else if (!same(placeholders(text), placeholders(source))) problems.push(t('settings:packPlaceholders', { key: label, expected: placeholders(source).join(' ') || '-' }))
       else if (!same(tags(text), tags(source)) || !balanced(text)) problems.push(t('settings:packTags', { key: label, expected: tags(source).join(' ') || '-' }))
       else accepted[key] = text
     }
     messages[group] = accepted
   }
-  return { pack: code && !isBuiltin(code) && validName ? { code, name, messages } : undefined, problems }
+  return { pack: code && validName ? { code, name, messages } : undefined, problems }
 }

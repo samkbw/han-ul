@@ -2,7 +2,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { log } from '../log'
-import { MAX_PACK_BYTES, checkPack, isBuiltin, packCode, type LanguagePack } from './validate'
+import { MAX_PACK_BYTES, checkPack, packCode, type LanguagePack } from './validate'
 
 export const PACK_FOLDER = 'language-packs'
 /** Error code only. File system messages contain the user's folder names. */
@@ -10,7 +10,7 @@ export const errorCode = (error: unknown): string => (error as NodeJS.ErrnoExcep
 
 /** The prefix avoids Windows device names, because "con" and "aux" are also language codes. */
 function packFile(dir: string, code: string): string {
-  if (packCode(code) !== code || isBuiltin(code)) throw new RangeError('Invalid language pack code')
+  if (packCode(code) !== code) throw new RangeError('Invalid language pack code')
   return join(dir, `pack-${code}.json`)
 }
 
@@ -19,9 +19,9 @@ export function readPackBytes(file: string): Uint8Array {
   return statSync(file).size > MAX_PACK_BYTES ? new Uint8Array(MAX_PACK_BYTES + 1) : readFileSync(file)
 }
 
-/** Messages that no longer match this version of Han-ul are left out and appear in English. */
+/** Messages that no longer match this version of Han-ul are left out and use the default text. */
 export function readPack(dir: string, code: string): LanguagePack | undefined {
-  if (packCode(code) !== code || isBuiltin(code)) return undefined
+  if (packCode(code) !== code) return undefined
   try {
     const { pack, problems } = checkPack(readPackBytes(packFile(dir, code)))
     if (problems.length) log.warn('i18n', `language pack ${code}: ${problems.length} entries not used`)

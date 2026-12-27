@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { initI18n } from '../src/shared/i18n'
 import { resources } from '../src/shared/i18n/resources'
 import { createLanguagePacks } from '../src/main/languagePacks'
+import { selectLanguage } from '../src/main/languagePacks/select'
 import { listPacks, readPack, savePack } from '../src/main/languagePacks/storage'
 import { packTemplate } from '../src/main/languagePacks/template'
 import { MAX_PACK_BYTES, checkPack, packCode } from '../src/main/languagePacks/validate'
@@ -23,12 +24,11 @@ const rejected = (data: Uint8Array, text: RegExp) => {
   assert.match(problems[0], text)
 }
 
-test('the sample holds all English text and becomes valid once code and name are filled in', () => {
-  const sample = JSON.parse(packTemplate())
+test('the English sample can be translated into another language', () => {
+  const sample = JSON.parse(packTemplate('en', 'English'))
   assert.equal(Object.keys(sample)[0], 'instructions')
   assert.deepEqual(sample.messages, resources.en)
-  assert.equal(checkPack(bytes(sample)).problems.length, 2)
-  for (const code of ['fr', 'ja', 'ru', 'pt-BR']) {
+  for (const code of ['fr', 'ru', 'pt-BR']) {
     const result = checkPack(bytes({ ...sample, code, name: 'Test' }))
     assert.deepEqual(result.problems, [], code)
     assert.deepEqual(result.pack?.messages, resources.en)
@@ -54,6 +54,7 @@ test('unusable files are rejected with the reason', () => {
 test('placeholders and tags must match the English text', () => {
   assert.deepEqual(checkPack(pack({ common: { menuFor: 'Menu de {{ name }}' } })).problems, [])
   for (const text of ['Menu', 'Menu {{title}}', '{{name}} {{other}}', '{{name}} {{', '{{name}} $t(common:save)', '{{- name}}']) rejected(pack({ common: { menuFor: text } }), /자리표시자/)
+  for (const code of ['en', 'ko']) rejected(pack({ common: { menuFor: '{{title}}' } }, { code }), /자리표시자/)
   rejected(pack({ common: { save: '<b>x</b>' } }), /태그/)
   rejected(pack({ settings: { cliMissing: 'x </guide>y<guide>' } }), /태그/)
   assert.deepEqual(checkPack(pack({ settings: { cliMissing: '<guide>Ouvrir</guide> le guide' } })).problems, [])
@@ -63,19 +64,22 @@ test('plural forms follow the language of the pack', () => {
   const forms = (code: string, ...suffixes: string[]) => checkPack(bytes({ code, name: 'x', messages: { common: Object.fromEntries(suffixes.map(s => [`unread_${s}`, '{{count}}'])) } })).problems.length
   assert.equal(forms('ru', 'one', 'few', 'many', 'other'), 0)
   assert.equal(forms('ar', 'zero', 'one', 'two', 'few', 'many', 'other'), 0)
+  assert.equal(forms('en', 'one', 'other'), 0)
+  assert.equal(forms('ko', 'other'), 0)
+  assert.equal(forms('ko', 'one'), 0)
   assert.equal(forms('ja', 'few'), 1)
   assert.equal(forms('ru', 'two'), 1)
 })
 
-test('codes are canonical, cannot leave the folder and cannot replace built-in languages', () => {
+test('codes are canonical, cannot leave the folder', () => {
   assert.equal(packCode('PT-br'), 'pt-BR')
   for (const code of ['../evil', '..\\evil', 'C:\\x', 'fr/../../x', 'fr.json', '', 'x', 'cimode', 'fr_FR', 5, null, 'fr\n', 'a'.repeat(500)]) {
     if (code === 'fr\n') continue
     assert.equal(packCode(code), undefined, String(code))
     rejected(pack({}, { code }), /code/)
   }
-  for (const code of ['en', 'ko', 'KO']) rejected(pack({}, { code }), /기본 제공/)
-  for (const code of ['../evil', 'en', 'ko', 'FR']) assert.throws(() => savePack(join(root, 'none'), { code, name: 'x', messages: {} }))
+  for (const code of ['en', 'ko', 'KO']) assert.deepEqual(checkPack(pack({}, { code })).problems, [])
+  for (const code of ['../evil', 'FR']) assert.throws(() => savePack(join(root, 'none'), { code, name: 'x', messages: {} }))
   assert.equal(existsSync(join(root, 'none')), false)
 })
 
@@ -96,9 +100,12 @@ test('create, add, replace, choose and remove', async () => {
   const packs = createLanguagePacks({ db, dir, preferred: () => ['ko-KR'], openFile: async () => picked, saveFile: async () => sample,
     confirm: async () => { asked++; return answer }, changed: () => { changes++ } })
   await initI18n('ko')
-  assert.deepEqual(packs.view(), { setting: 'system', restartNeeded: false, languages: [{ code: 'en', name: 'English', builtin: true }, { code: 'ko', name: '한국어', builtin: true }] })
-  assert.equal(await packs.createTemplate(), true)
-  assert.equal(readFileSync(sample, 'utf8'), packTemplate())
+  assert.deepEqual(packs.view(), {
+    setting: 'system', selectedCode: 'ko', activeCode: 'ko', restartNeeded: false,
+    languages: [{ code: 'en', name: 'English', builtin: true, hasPack: false }, { code: 'ko', name: '한국어', builtin: true, hasPack: false }]
+  })
+  assert.equal(await packs.createTemplate('en'), true)
+  assert.equal(readFileSync(sample, 'utf8'), packTemplate('en', 'English'))
   assert.equal(await packs.add(), null)
 
   picked = source
@@ -108,6 +115,11 @@ test('create, add, replace, choose and remove', async () => {
   picked = join(root, 'secret-folder', 'missing.json')
   await assert.rejects(packs.add(), (e: Error) => /ENOENT/.test(e.message) && !e.message.includes('secret-folder'))
   picked = source
+  const japanese = { ...JSON.parse(readFileSync(sample, 'utf8')), code: 'ja', name: '日本語' }
+  writeFileSync(source, JSON.stringify(japanese))
+  assert.equal((await packs.add())?.status, 'added')
+  assert.deepEqual(readPack(dir, 'ja')?.messages, resources.en)
+  packs.remove('ja')
   writeFileSync(source, pack({ common: { save: 'Un' } }))
   const added = await packs.add()
   assert.ok(added?.status === 'added' && added.code === 'fr' && !added.view.restartNeeded)
@@ -131,8 +143,45 @@ test('create, add, replace, choose and remove', async () => {
   const removed = packs.remove('fr')
   assert.deepEqual([removed.setting, removed.restartNeeded, getDisplayLanguage(db)], ['system', false, 'system'])
   assert.deepEqual(readdirSync(dir), [])
-  assert.equal(changes, 4)
+  assert.equal(changes, 6)
   setDisplayLanguage(db, 'fr')
   assert.equal(packs.view().setting, 'en')
+  db.close()
+})
+
+test('both samples install unchanged and built-in packs keep their language names and selection', async () => {
+  const dir = join(root, 'builtin'), sample = join(root, 'builtin.json')
+  const db = openDb(join(root, 'builtin.db'))
+  const packs = createLanguagePacks({ db, dir, preferred: () => ['ko-KR'], openFile: async () => sample,
+    saveFile: async () => sample, confirm: async () => true, changed: () => {} })
+  await initI18n('ko')
+  for (const code of ['ko', 'en'] as const) {
+    const name = code === 'ko' ? '한국어' : 'English'
+    assert.equal(await packs.createTemplate(code), true)
+    const data = JSON.parse(readFileSync(sample, 'utf8'))
+    assert.equal(data.code, code)
+    assert.equal(data.name, name)
+    assert.deepEqual(data.messages, resources[code])
+    assert.equal((await packs.add())?.status, 'added')
+    writeFileSync(sample, pack({ common: { save: 'Custom' } }, { code, name: 'Other name' }))
+    const added = await packs.add()
+    assert.ok(added?.status === 'added')
+    assert.equal(added.name, name)
+    assert.equal(added.view.restartNeeded, code === 'ko')
+    assert.equal(added.view.selectedCode, 'ko')
+    assert.equal(added.view.languages.length, 2)
+    assert.deepEqual(added.view.languages.find(item => item.code === code), { code, name, builtin: true, hasPack: true })
+    assert.equal(readPack(dir, code)?.messages.common.save, 'Custom')
+    packs.setLanguage(code)
+    const selected = selectLanguage(db, dir, ['ko-KR'])
+    await initI18n(selected.code, selected.packs)
+    const removed = packs.remove(code)
+    assert.equal(removed.setting, code)
+    assert.equal(removed.restartNeeded, true)
+    assert.equal(readPack(dir, code), undefined)
+    packs.setLanguage('system')
+    const restored = selectLanguage(db, dir, ['ko-KR'])
+    await initI18n(restored.code, restored.packs)
+  }
   db.close()
 })

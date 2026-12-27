@@ -1296,7 +1296,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     },
     'settings.language': () => languagePacks.view(),
     'settings.setLanguage': setting => languagePacks.setLanguage(setting),
-    'settings.createLanguagePack': () => languagePacks.createTemplate(),
+    'settings.createLanguagePack': code => languagePacks.createTemplate(code),
     'settings.addLanguagePack': () => languagePacks.add(),
     'settings.removeLanguagePack': code => languagePacks.remove(code),
     'app.restart': () => opener.restart(),

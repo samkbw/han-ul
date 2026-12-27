@@ -425,8 +425,8 @@ export interface IpcChannels {
   'settings.language': () => import('./i18n/packTypes').LanguageView
   /** 저장만 하고 다시 시작한 뒤 적용된다 */
   'settings.setLanguage': (setting: string) => import('./i18n/packTypes').LanguageView
-  /** 영어 견본 저장. 취소하면 false */
-  'settings.createLanguagePack': () => boolean
+  /** 선택한 영어 또는 한국어 견본 저장. 취소하면 false */
+  'settings.createLanguagePack': (code: import('./i18n/packTypes').BuiltinLanguage) => boolean
   /** 파일을 골라 검사하고 추가. 취소하면 null */
   'settings.addLanguagePack': () => import('./i18n/packTypes').AddPackResult | null
   'settings.removeLanguagePack': (code: string) => import('./i18n/packTypes').LanguageView

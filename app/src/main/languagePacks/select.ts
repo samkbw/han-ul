@@ -5,10 +5,11 @@ import type { DB } from '../store/db'
 import { getDisplayLanguage } from '../store/settings'
 import { readPack } from './storage'
 
-/** The language the saved setting gives at startup, with its pack when it is an added one */
+/** The language the saved setting gives at startup, with its installed pack */
 export function selectLanguage(db: DB, dir: string, preferred: readonly string[]): ActiveLanguage {
   const setting = getDisplayLanguage(db)
-  const pack = setting === 'system' ? undefined : readPack(dir, setting)
+  const requested = setting === 'system' ? resolveLanguage(setting, preferred) : setting
+  const pack = readPack(dir, requested)
   const packs = pack ? { [pack.code]: pack.messages } : {}
-  return { code: resolveLanguage(setting, preferred, { ...packs, ...resources }), packs }
+  return { code: resolveLanguage(requested, preferred, { ...packs, ...resources }), packs }
 }

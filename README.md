@@ -6,7 +6,7 @@
 
 Han-ul brings the official Claude Code and Codex tools into one Windows app. It runs the tools you install and sign in to as they are. A lead AI can split a task among other AI teammates.
 
-The interface is available in English and Korean, and you can add other languages with [language packs](TRANSLATING.md).
+The interface is available in English and Korean. You can use [language packs](TRANSLATING.md) to add other languages or customize the default English and Korean text.
 
 ![Han-ul showing project files, the editor and an AI conversation side by side](.github/images/main.png)
 

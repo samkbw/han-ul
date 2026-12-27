@@ -6,7 +6,7 @@ import { after, test } from 'node:test'
 import { activeLanguage, i18n, initI18n, t } from '../src/shared/i18n'
 import { formatDate, formatNumber } from '../src/shared/i18n/format'
 import { selectLanguage } from '../src/main/languagePacks/select'
-import { savePack } from '../src/main/languagePacks/storage'
+import { deletePack, savePack } from '../src/main/languagePacks/storage'
 import { openDb } from '../src/main/store/db'
 import { setDisplayLanguage } from '../src/main/store/settings'
 import { LOGIN_FLAG, restartArgs } from '../src/main/window'
@@ -53,6 +53,30 @@ test('an added pack gives the same text in main, app windows and the update wind
   await initI18n(address.code, address.packs)
   assert.equal(t('update:starting'), main[6])
   assert.deepEqual(languageFromAddress('?lang=ko&update=starting'), { code: 'ko', packs: {} })
+})
+
+test('built-in packs survive startup and window transfer and revert on deletion', async () => {
+  for (const code of ['ko', 'en'] as const) {
+    savePack(root, { code, name: 'Custom', messages: { common: { save: 'Custom', cancel: '  ' }, update: { starting: 'Starting!' } } })
+    setDisplayLanguage(db, 'system')
+    const selected = selectLanguage(db, root, [code === 'ko' ? 'ko-KR' : 'en-US'])
+    await initI18n(selected.code, selected.packs)
+    assert.equal(i18n.language, code)
+    assert.equal(t('common:save'), 'Custom')
+    assert.equal(t('common:cancel'), code === 'ko' ? '취소' : 'Cancel')
+    const sent = structuredClone(activeLanguage())
+    const query = new URLSearchParams({ lang: code, pack: JSON.stringify({ update: sent.packs[code].update }) })
+    const address = languageFromAddress('?' + query)
+    await initI18n(address.code, address.packs)
+    assert.equal(t('update:starting'), 'Starting!')
+    await initI18n(sent.code, sent.packs)
+    assert.equal(t('common:save'), 'Custom')
+    deletePack(root, code)
+    setDisplayLanguage(db, code)
+    const restored = selectLanguage(db, root, [])
+    await initI18n(restored.code, restored.packs)
+    assert.equal(t('common:save'), code === 'ko' ? '저장' : 'Save')
+  }
 })
 
 test('every window path uses the active language and nothing pins Korean', () => {

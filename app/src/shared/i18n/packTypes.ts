@@ -1,4 +1,6 @@
-import type { LanguagePacks } from './resources'
+import type { LanguagePacks, resources } from './resources'
+
+export type BuiltinLanguage = keyof typeof resources
 
 /** The running language and the added pack it needs. Main sends this to every window. */
 export interface ActiveLanguage { code: string; packs: LanguagePacks }
@@ -6,7 +8,9 @@ export interface ActiveLanguage { code: string; packs: LanguagePacks }
 export interface LanguageView {
   /** 'system' or a language code */
   setting: string
-  languages: { code: string; name: string; builtin: boolean }[]
+  selectedCode: string
+  activeCode: string
+  languages: { code: string; name: string; builtin: boolean; hasPack: boolean }[]
   /** The saved choice differs from the running language */
   restartNeeded: boolean
 }

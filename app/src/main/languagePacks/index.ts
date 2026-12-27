@@ -2,8 +2,7 @@
 import { writeFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { activeLanguage, t } from '../../shared/i18n'
-import type { AddPackResult, LanguageView } from '../../shared/i18n/packTypes'
-import { resources } from '../../shared/i18n/resources'
+import type { AddPackResult, BuiltinLanguage, LanguageView } from '../../shared/i18n/packTypes'
 import type { ConfirmAsk } from '../confirm'
 import { log } from '../log'
 import type { DB } from '../store/db'
@@ -14,7 +13,7 @@ import { packTemplate } from './template'
 import { checkPack, isBuiltin } from './validate'
 
 const SHOWN_PROBLEMS = 20
-const BUILTIN_NAMES: Record<keyof typeof resources, string> = { en: 'English', ko: '한국어' }
+const BUILTIN_NAMES: Record<BuiltinLanguage, string> = { en: 'English', ko: '한국어' }
 
 export interface LanguagePackDeps {
   db: DB
@@ -43,16 +42,23 @@ const readFailed = (code: string): string => t('settings:packReadFailed', { code
 const writeFailed = (code: string): string => t('settings:packWriteFailed', { code })
 
 export function createLanguagePacks({ db, dir, preferred, openFile, saveFile, confirm, changed }: LanguagePackDeps) {
+  const displayName = (code: string, name: string) => isBuiltin(code) ? BUILTIN_NAMES[code as BuiltinLanguage] : name
   const view = (): LanguageView => {
     const selected = selectLanguage(db, dir, preferred())
+    const active = activeLanguage()
+    const installed = listPacks(dir)
     return {
+      selectedCode: selected.code,
+      activeCode: active.code,
       // A pack file that is gone or unusable runs as English, so show that
       setting: getDisplayLanguage(db) === 'system' ? 'system' : selected.code,
       languages: [
-        ...Object.entries(BUILTIN_NAMES).map(([code, name]) => ({ code, name, builtin: true })),
-        ...listPacks(dir).map(({ code, name }) => ({ code, name, builtin: false }))
+        ...Object.entries(BUILTIN_NAMES).map(([code, name]) => ({
+          code, name, builtin: true, hasPack: installed.some(pack => pack.code === code)
+        })),
+        ...installed.filter(pack => !isBuiltin(pack.code)).map(({ code, name }) => ({ code, name, builtin: false, hasPack: true }))
       ],
-      restartNeeded: !isDeepStrictEqual(selected, activeLanguage())
+      restartNeeded: !isDeepStrictEqual(selected, active)
     }
   }
   return {
@@ -65,10 +71,11 @@ export function createLanguagePacks({ db, dir, preferred, openFile, saveFile, co
       return view()
     },
     /** false when the save window is canceled */
-    async createTemplate(): Promise<boolean> {
+    async createTemplate(code: BuiltinLanguage): Promise<boolean> {
+      if (!isBuiltin(code)) throw new Error(t('settings:packBadCode'))
       const file = await saveFile('han-ul-language-pack.json')
       if (!file) return false
-      fileStep('language pack sample', writeFailed, () => writeFileSync(file, packTemplate(), 'utf8'))
+      fileStep('language pack sample', writeFailed, () => writeFileSync(file, packTemplate(code, BUILTIN_NAMES[code]), 'utf8'))
       return true
     },
     /** null when canceled */
@@ -82,18 +89,18 @@ export function createLanguagePacks({ db, dir, preferred, openFile, saveFile, co
       }
       const current = readPack(dir, pack.code)
       if (current && !await confirm({
-        title: t('settings:replacePackTitle', { name: current.name }),
+        title: t('settings:replacePackTitle', { name: displayName(current.code, current.name) }),
         message: t('settings:replacePackMessage', { code: pack.code }),
         confirmLabel: t('settings:replacePack'), cancelLabel: t('common:cancel')
       })) return null
       fileStep(`language pack save ${pack.code}`, writeFailed, () => savePack(dir, pack))
       changed()
-      return { status: 'added', code: pack.code, name: pack.name, view: view() }
+      return { status: 'added', code: pack.code, name: displayName(pack.code, pack.name), view: view() }
     },
     remove(code: string): LanguageView {
       if (!readPack(dir, code)) throw new Error(t('settings:packMissing'))
       fileStep(`language pack remove ${code}`, writeFailed, () => deletePack(dir, code))
-      if (getDisplayLanguage(db) === code) {
+      if (!isBuiltin(code) && getDisplayLanguage(db) === code) {
         setDisplayLanguage(db, 'system')
         log.info('i18n', 'display language back to system')
       }

@@ -101,6 +101,9 @@ test('English schedule alerts render with localized actions and dates', async ()
 })
 
 test('extra packs fall back to English and formatting follows the active language', async () => {
+  await initI18n('en', { en: { update: { preparing: 'Custom' } } })
+  assert.equal(t('update:preparing'), 'Custom')
+  assert.equal(resources.en.update.preparing === 'Custom', false)
   await initI18n('fr', { fr: { update: { starting: 'Démarrage…' } } })
   assert.equal(t('update:starting'), 'Démarrage…')
   assert.equal(t('update:preparing'), resources.en.update.preparing)
