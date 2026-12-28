@@ -59,7 +59,6 @@ export class ClaudeFollowupTurnEnded extends Error {}
 type ClaudeBackgroundSession = Session & {
   backgroundActive(): boolean
   taskActivity(): { subagents: number; background: number; waiting: boolean }
-  onBackgroundChanged(handler: () => void): void
 }
 type ClaudeInputSettled = Extract<import('./types').AiEvent, { t: 'inputSettled' }>
 type ClaudeInputSession = Session & { onInputSettled(handler: (event: ClaudeInputSettled) => void): void }
@@ -70,7 +69,7 @@ export const claudeBackgroundActive = (session?: Session): boolean | undefined =
 export const claudeTaskActivity = (session?: Session) =>
   (session as Partial<ClaudeBackgroundSession> | undefined)?.taskActivity?.()
 export const onClaudeBackgroundChanged = (session: Session, handler: () => void): void =>
-  (session as Partial<ClaudeBackgroundSession>).onBackgroundChanged?.(handler)
+  session.onBackgroundChanged?.(handler)
 
 /** 같은 계정(번호+설정 폴더)마다 따로 기억한다 */
 const accountKey = (acc: Account) => `${acc.id}:${acc.home}`
@@ -342,23 +341,23 @@ export class ClaudeAdapter implements Adapter {
       else inputSettled?.(event)
     }
     // 공식 작업 목록을 매번 교체한다. 이 신호가 없는 CLI에서는 서브에이전트 상태를 쓴다.
-    const backgroundTasks = new Map<string, boolean>()
+    const backgroundTasks = new Map<string, string | null>()
     const movingToBackground = new Set<string>()
     let hasBackgroundSnapshot = false
     let heldText: string | undefined
     const backgroundActive = () => hasBackgroundSnapshot ? backgroundTasks.size > 0 : [...subagents.values()].some(sub => sub.background && !sub.ambient && sub.state === 'started')
     const taskActivity = () => {
       const agents = new Set<string>()
-      let background = 0
-      for (const [id, agent] of backgroundTasks) {
-        if (agent) agents.add(id)
-        else background++
+      const backgroundTexts: string[] = []
+      for (const [id, description] of backgroundTasks) {
+        if (description === null) agents.add(id)
+        else backgroundTexts.push(description)
       }
       for (const sub of subagents.values()) {
         if (sub.taskId && !sub.ambient && sub.state === 'started' &&
           (!sub.background || !hasBackgroundSnapshot || movingToBackground.has(sub.taskId))) agents.add(sub.taskId)
       }
-      return { subagents: agents.size, background, waiting: heldText !== undefined }
+      return { subagents: agents.size, background: backgroundTexts.length, backgroundTexts, waiting: heldText !== undefined }
     }
     const holdForBackground = () => opts.role === 'worker' && backgroundActive()
     const finishTurn = (signal: string, error?: string) => {
@@ -671,6 +670,7 @@ export class ClaudeAdapter implements Adapter {
       onUnsolicited(h) { unsolicited = h },
       backgroundActive,
       taskActivity,
+      backgroundTexts: () => taskActivity().backgroundTexts,
       onBackgroundChanged(h) { backgroundChanged = h },
       subagents() { return new Map([...subagents].flatMap(([id, sub]) => sub.background && !sub.ambient ? [[id, sub.state] as const] : [])) },
       onSubagents(h) { subagentsChanged = h },
@@ -1180,16 +1180,17 @@ export class ClaudeAdapter implements Adapter {
           else if (m.subtype === 'background_tasks_changed' && Array.isArray(m.tasks)) {
             const previous = taskActivity()
             // 공식 대조(2026-12-15): VS Code Claude webview/index.js:136·SDK sdk.d.ts:4137 — ambient 작업은 활동 표시에서 제외한다.
-            const next = new Map<string, boolean>(m.tasks.flatMap((t: any) => typeof t?.task_id === 'string' && t.ambient !== true
-              ? [[t.task_id, t.task_type === 'local_agent' && t.subagent_type !== 'main-session']] : []))
+            const next = new Map<string, string | null>(m.tasks.flatMap((t: any) => typeof t?.task_id === 'string' && t.ambient !== true
+              ? [[t.task_id, t.task_type === 'local_agent' && t.subagent_type !== 'main-session' ? null : typeof t.description === 'string' ? t.description : '']] : []))
             for (const id of backgroundTasks.keys()) if (!next.has(id)) log.info('claude', `background work ended task=${id}`)
             for (const id of next.keys()) if (!backgroundTasks.has(id)) log.info('claude', `background work started task=${id}`)
             hasBackgroundSnapshot = true
             backgroundTasks.clear()
             movingToBackground.clear()
-            for (const [id, agent] of next) backgroundTasks.set(id, agent)
+            for (const [id, description] of next) backgroundTasks.set(id, description)
             const current = taskActivity()
-            if (previous.subagents !== current.subagents || previous.background !== current.background) backgroundChanged()
+            if (previous.subagents !== current.subagents || previous.background !== current.background ||
+              previous.backgroundTexts.some((text, index) => text !== current.backgroundTexts[index])) backgroundChanged()
           }
           else if (m.subtype === 'task_updated') {
             const entry = [...subagents].find(([, sub]) => sub.taskId === m.task_id && (!sub.runId || !m.run_id || sub.runId === m.run_id))

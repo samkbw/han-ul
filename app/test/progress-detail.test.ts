@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { CodexAdapter } from '../src/main/adapters/codex'
 import { ClaudeAdapter } from '../src/main/adapters/claude'
-import { noCodexFeatures } from '../src/main/adapters/codexFeatures'
+import { inspectCodexSchema, noCodexFeatures } from '../src/main/adapters/codexFeatures'
 import { initLog } from '../src/main/log'
 import { consumeWorkerEvent, progressReducer } from '../src/renderer/src/progress'
 
@@ -55,6 +55,108 @@ test('Claude official tool detail blocks reach the event stream; unknown tools a
   assert.deepEqual(events.find(e=>e.t==='toolOutput'),{t:'toolOutput',id:'edit',text:'result'})
  } finally { await session.close() }
 })
+const terminalMethod = 'thread/backgroundTerminals/list'
+const terminal = (processId: string) => ({ processId, command: `run ${processId}` })
+
+test('Codex probes the experimental terminal list and rejects incompatible schemas', () => {
+  const string = { type: 'string' }
+  const client = {
+    oneOf: [{ properties: { method: { enum: [terminalMethod] } } }],
+    definitions: { ThreadBackgroundTerminalsListParams: { properties: { threadId: string, cursor: { type: ['string', 'null'] } } } }
+  }
+  const completed = { definitions: { ThreadItem: { oneOf: [{ properties: { type: { enum: ['commandExecution'] }, processId: string } }] } } }
+  const backgroundResponse = {
+    properties: { data: { type: 'array', items: { $ref: '#/definitions/ThreadBackgroundTerminal' } }, nextCursor: { type: ['string', 'null'] } },
+    definitions: { ThreadBackgroundTerminal: { properties: { processId: string, command: string } } }
+  }
+  const inspect = () => inspectCodexSchema({}, {}, {}, {}, completed, { client, backgroundResponse }).enabled[terminalMethod]
+  assert.equal(inspect(), true)
+  backgroundResponse.definitions.ThreadBackgroundTerminal.properties.command = { type: 'array' }
+  assert.equal(inspect(), false)
+  client.oneOf = []
+  assert.equal(inspect(), false)
+})
+
+test('Codex reads all pages after a turn and excludes completed, foreign and new foreground commands', async () => {
+  const features = noCodexFeatures()
+  features.enabled[terminalMethod] = true
+  const child = new Child((m, c) => {
+    if (m.method === terminalMethod) {
+      if (!m.params.cursor) c.reply(m, { data: [terminal('first'), terminal('ended')], nextCursor: 'next' })
+      return
+    }
+    if (codexBase(m, c)) {
+      c.reply(m, { turn: { id: 'turn' } })
+      c.emitMessage({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn' } } })
+    }
+  })
+  const session = await new CodexAdapter(() => child.asChild(), undefined, undefined, undefined, async () => features).open(options('codex'))
+  const event = (method: string, processId: string, threadId = 'thread') =>
+    child.emitMessage({ method, params: { threadId, item: { type: 'commandExecution', id: processId, ...terminal(processId) } } })
+  try {
+    assert.equal(child.sent[0].params.capabilities.experimentalApi, true)
+    await collect(session.send('go'))
+    await new Promise(resolve => setImmediate(resolve))
+    const lists = child.sent.filter(m => m.method === terminalMethod)
+    assert.deepEqual(lists.map(m => m.params), [{ threadId: 'thread' }, { threadId: 'thread', cursor: 'next' }])
+    event('item/completed', 'ended')
+    event('item/completed', 'first', 'child')
+    child.emitMessage({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'new' } } })
+    event('item/started', 'foreground')
+    const updated = new Promise<void>(resolve => session.onBackgroundChanged!(resolve))
+    child.reply(lists[1], { data: [terminal('second'), terminal('foreground')], nextCursor: null })
+    await updated
+    assert.deepEqual(session.backgroundTexts!(), ['run first', 'run second'])
+    event('item/completed', 'first')
+    assert.deepEqual(session.backgroundTexts!(), ['run second'])
+  } finally { await session.close() }
+  assert.deepEqual(session.backgroundTexts!(), [])
+})
+
+test('a newer Codex turn supersedes a pending resume list and malformed data clears the display', async () => {
+  const features = noCodexFeatures()
+  features.enabled[terminalMethod] = true
+  const child = new Child((m, c) => {
+    if (m.method === 'thread/resume') c.reply(m, { thread: { id: 'thread' } })
+    else if (m.method !== terminalMethod) codexBase(m, c)
+  })
+  const session = await new CodexAdapter(() => child.asChild(), undefined, undefined, undefined, async () => features)
+    .open({ ...options('codex'), resumeId: 'thread' })
+  const finish = async () => {
+    child.emitMessage({ method: 'turn/completed', params: { threadId: 'thread', turn: { id: 'turn' } } })
+    await new Promise(resolve => setImmediate(resolve))
+    return child.sent.filter(m => m.method === terminalMethod)
+  }
+  try {
+    const [resume, newer] = await finish()
+    child.reply(newer, { data: [terminal('current')] })
+    child.reply(resume, { data: [terminal('stale')] })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(session.backgroundTexts!(), ['run current'])
+    const lists = await finish()
+    child.reply(lists[2], { data: [{ processId: 'missing-command' }] })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(session.backgroundTexts!(), [])
+  } finally { await session.close() }
+})
+
+for (const supported of [true, false]) test(`Codex resume reads background commands only when supported (${supported})`, async () => {
+  const features = noCodexFeatures()
+  features.enabled[terminalMethod] = supported
+  const child = new Child((m, c) => {
+    if (m.method === 'thread/resume') c.reply(m, { thread: { id: 'thread' } })
+    else if (m.method === terminalMethod) c.reply(m, { data: [terminal('server')] })
+    else codexBase(m, c)
+  })
+  const session = await new CodexAdapter(() => child.asChild(), undefined, undefined, undefined, async () => features)
+    .open({ ...options('codex'), resumeId: 'thread' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(child.sent.filter(m => m.method === terminalMethod).length, Number(supported))
+  assert.deepEqual(session.backgroundTexts!(), supported ? ['run server'] : [])
+  child.kill()
+  assert.deepEqual(session.backgroundTexts!(), [])
+})
+
 test('Codex official output, diff and plan notifications are forwarded', async () => {
  const child=new Child((m,c)=>{
   if (!codexBase(m,c)) return

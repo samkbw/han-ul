@@ -9,7 +9,7 @@ import { ClaudeAdapter, claudeBackgroundActive, claudeTaskActivity, onClaudeBack
 import { CodexAdapter } from '../src/main/adapters/codex'
 import type { SpawnCli } from '../src/main/adapters/process'
 import type { Account, AiEvent, OpenOptions } from '../src/main/adapters/types'
-import { activeWorkerCards, cardsByRequest, consumeWorkerEvent, elapsedMs, formatElapsed, isCollapsedByDefault, progressReducer, stepText, workerProgressLabel, type ProgressAction, type ProgressState } from '../src/renderer/src/progress'
+import { activeWorkerCards, cardsByRequest, consumeWorkerEvent, elapsedMs, formatElapsed, isCollapsedByDefault, leadProgressLabel, progressReducer, stepText, workerProgressLabel, type ProgressAction, type ProgressState } from '../src/renderer/src/progress'
 import { applyTranscriptEvent, combineWorkActivity, mergeTranscript, workActivityLabel, type ChatEvent, type Message, type WorkActivity } from '../src/shared/ipc-types'
 import { mapClaudeMessages, parseCodexTurns } from '../src/main/transcript'
 import { withLocalCommands } from '../src/main/transcript/local-command'
@@ -190,6 +190,17 @@ test('work status text distinguishes the role, agents and background tasks', () 
   for (const [activity, label] of cases) assert.equal(workActivityLabel(activity), label)
 })
 
+test('only the lead progress label shows the single command and preserves the active turn', () => {
+  const single = { background: 1, backgroundTexts: ['npm run dev'] }
+  assert.equal(leadProgressLabel(single), '백그라운드 실행 중: npm run dev')
+  assert.equal(leadProgressLabel({ ...single, lead: true }), '리드 작업 중 · 백그라운드 실행 중: npm run dev')
+  assert.equal(workActivityLabel(single), '백그라운드 작업 1개 진행 중')
+  const multiple = combineWorkActivity([single, { background: 1, backgroundTexts: ['npm test'] }])
+  assert.deepEqual(multiple.backgroundTexts, ['npm run dev', 'npm test'])
+  assert.equal(leadProgressLabel(multiple), '백그라운드 작업 2개 진행 중')
+  assert.equal(leadProgressLabel({ ...single, subagents: 1 }), '서브에이전트 1개·백그라운드 1개 진행 중')
+})
+
 test('Claude background activity follows the official snapshot and skips ambient work', async () => {
   const child = new FakeChild()
   const session = await new ClaudeAdapter((() => child.asChild()) as SpawnCli).open({ ...options('claude'), role: 'worker' })
@@ -202,14 +213,17 @@ test('Claude background activity follows the official snapshot and skips ambient
   const level = (...tasks: object[]) => child.emitMessage({ type: 'system', subtype: 'background_tasks_changed', tasks })
   const result = collect(session.send('go')); await tick()
   level(ambient, { task_id: 'shell', task_type: 'local_bash' })
-  level(ambient, { task_id: 'shell', task_type: 'local_bash' }, { task_id: 'agent', task_type: 'local_agent' })
+  level(ambient, { task_id: 'shell', task_type: 'local_bash', description: 'first' }, { task_id: 'agent', task_type: 'local_agent', description: 'agent' })
+  assert.deepEqual(session.backgroundTexts!(), ['first'])
+  level(ambient, { task_id: 'shell', task_type: 'local_bash', description: 'second' }, { task_id: 'agent', task_type: 'local_agent' })
+  assert.deepEqual(session.backgroundTexts!(), ['second'])
   child.emitMessage({ type: 'system', subtype: 'task_started', task_id: 'agent', task_type: 'local_agent', is_backgrounded: true })
   assert.equal(claudeTaskActivity(session)?.subagents, 1)
   level(ambient)
   child.emitMessage({ type: 'system', subtype: 'task_started', ...ambient, is_backgrounded: true, description: 'watcher' })
   child.emitMessage({ type: 'result', result: 'done' })
   assert.deepEqual((await result).filter(event => event.t === 'done'), [{ t: 'done', text: 'done' }])
-  assert.deepEqual(snapshots, [[true, 0, 1], [true, 1, 1], [false, 0, 0]])
+  assert.deepEqual(snapshots, [[true, 0, 1], [true, 1, 1], [true, 1, 1], [false, 0, 0]])
   assert.equal(session.subagents!().has('watcher'), false)
   await session.close()
 })

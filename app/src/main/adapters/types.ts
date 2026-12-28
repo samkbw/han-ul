@@ -257,6 +257,8 @@ export interface Session {
   rewindFiles?(userMessageId: string, dryRun: boolean): Promise<import('../../shared/ipc-types').RewindFilesResult>
   /** Official context summary when the provider supports on-demand reads. */
   readContext?(): Promise<ContextUsage | undefined>
+  backgroundTexts?(): string[]
+  onBackgroundChanged?(handler: () => void): void
   /** 이 프로세스가 공식 알림으로 아는 서브에이전트 상태. 키는 화면 줄의 ID 또는 공식 작업 ID(activity.taskId) */
   subagents?(): ReadonlyMap<string, SubagentState>
   /** 서브에이전트 상태가 바뀜(턴 밖 포함) */

@@ -50,6 +50,16 @@ export class ChatTabs<W extends RoutedWindow> {
     return this.conversation(id) ? this.activity.has(id) : undefined
   }
 
+  runningForNotification(id: string): boolean | undefined {
+    const conversation = this.conversation(id)
+    if (!conversation) return undefined
+    const jobs = this.activity.get(id)
+    if (!jobs) return false
+    const lead = jobs.get('lead')
+    return conversation.provider !== 'codex' || jobs.size !== 1 || !lead?.background ||
+      !!(lead.preparing || lead.lead || lead.worker || lead.subagents || lead.stopping || lead.stopFailed)
+  }
+
   activate(conversation: Conversation): boolean {
     const owner = this.owner(conversation.id)
     if (!owner) return false
@@ -183,7 +193,9 @@ export class ChatTabs<W extends RoutedWindow> {
     if (alert) this.flash(workspace.window, true)
     const previous = tab.workActivity
     if (!alert && tab.active === !!jobs.size && previous?.lead === workActivity.lead && previous?.worker === workActivity.worker
-      && previous?.subagents === workActivity.subagents && previous?.background === workActivity.background) return
+      && previous?.subagents === workActivity.subagents && previous?.background === workActivity.background
+      && previous?.backgroundTexts?.length === workActivity.backgroundTexts?.length
+      && previous?.backgroundTexts?.every((text, index) => text === workActivity.backgroundTexts?.[index]) !== false) return
     this.commit(workspace, state.tabs.map(item => item === tab ? { ...item, active: !!jobs.size, workActivity, unread: item.unread + Number(alert) } : item),
       state.selectedTabId, false, false)
   }

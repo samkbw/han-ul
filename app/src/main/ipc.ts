@@ -501,7 +501,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     }, {
       seen: id => tabPermissions.seen(id),
       running: id => {
-        const running = chatTabs.running(id)
+        const running = chatTabs.runningForNotification(id)
         return running === undefined ? undefined : running || conversations.orchestra.hasRunningTasks(id)
       },
       open: id => {

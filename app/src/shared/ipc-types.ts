@@ -146,10 +146,10 @@ export function claudeSendNowLabel(count: number, last: boolean, state?: SendNow
   return count > 1 ? t('main:sendAll') : t('main:sendNow')
 }
 export type ClaudePendingInput = { pendingSends: string[]; sendNow?: SendNowState; queuedInputs?: { id: string; index: number; images: number }[]; pendingSendReason?: 'team-result' | 'background-turn' | 'compacting' }
-export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number; stopping?: boolean; stopFailed?: boolean }
+export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number; backgroundTexts?: string[]; stopping?: boolean; stopFailed?: boolean }
 export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity {
   const combined: WorkActivity = {}
-  for (const { preparing, lead, worker, subagents, background, stopping, stopFailed } of items) {
+  for (const { preparing, lead, worker, subagents, background, backgroundTexts, stopping, stopFailed } of items) {
     if (stopping) combined.stopping = true
     if (stopFailed) combined.stopFailed = true
     if (preparing) combined.preparing = true
@@ -157,6 +157,7 @@ export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity
     if (worker) combined.worker = true
     if (subagents) combined.subagents = (combined.subagents ?? 0) + subagents
     if (background) combined.background = (combined.background ?? 0) + background
+    if (backgroundTexts?.length) (combined.backgroundTexts ??= []).push(...backgroundTexts)
   }
   return combined
 }

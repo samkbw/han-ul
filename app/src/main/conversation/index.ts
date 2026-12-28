@@ -13,7 +13,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, ChatSnapshot, CodexIdeContext, DraftSettings, Message, ModelInfo, ModelList, ResultFile, ProviderStatus } from '../../shared/ipc-types'
 import type { ConversationTitleEvent } from '../../shared/ipc-types'
-import { ClaudeAdapter, ClaudeFollowupTurnEnded, claudeTaskActivity, onClaudeBackgroundChanged, onClaudeInputSettled } from '../adapters/claude'
+import { ClaudeAdapter, ClaudeFollowupTurnEnded, claudeTaskActivity, onClaudeInputSettled } from '../adapters/claude'
 import { CodexAdapter, CodexFollowupTurnEnded } from '../adapters/codex'
 import { aiError, endChildren } from '../adapters/process'
 import type { Account, Adapter, AiEvent, ContextUsage, LeadInput, Provider, Session, SubagentState } from '../adapters/types'
@@ -510,9 +510,10 @@ export class Conversations {
   leadWork(id: string): WorkActivity {
     const state = this.runningFor(id)
     const tasks = claudeTaskActivity(state?.session)
+    const backgroundTexts = state?.session?.backgroundTexts?.()
     const active = !!state?.active && !state.switching && !state.rewinding && !state.leadTurnEnded
     const preparing = active && !!state?.firstUserEchoId
-    return { preparing, lead: active && state?.firstInputConfirmed !== false, background: tasks?.background,
+    return { preparing, lead: active && state?.firstInputConfirmed !== false, background: tasks?.background ?? backgroundTexts?.length, backgroundTexts,
       subagents: tasks?.subagents ?? [...state?.session?.subagents?.().values() ?? []].filter(status => status === 'started').length }
   }
   leadAccountWork(accountId: string): WorkActivity {
@@ -850,6 +851,7 @@ export class Conversations {
       state.session = session
       this.watchLeadTurns(id, session)
       await session.ready
+      if (session.backgroundTexts?.().length) this.publishLeadWork(id, state)
       this.followSession(id, lead.account, session.sessionId)
       const control = this.settingsSession(session)
       if (control) { try { this.programSettings.set(lead.account.id, await control.readSettings()); this.warmSettings.add(requested) } catch (e) { log.warn('conversation', `warm settings: ${errMsg(e)}`) } }
@@ -1670,7 +1672,7 @@ export class Conversations {
       const state = conversationId && this.runningFor(conversationId)
       if (conversationId && state && state.session === session && !this.stopping) this.publishLeadWork(conversationId, state)
     }
-    onClaudeBackgroundChanged(session, publishBackground)
+    session.onBackgroundChanged?.(publishBackground)
     session.onSubagents?.(() => {
       if (!conversationId || this.runningFor(conversationId)?.session !== session || this.stopping) return
       publishBackground()

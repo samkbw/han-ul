@@ -522,7 +522,7 @@ export class CodexAdapter implements Adapter {
       features.enabled[name] = false
       persistCodexFeatures(features, this.featureFile)
       log.warn('codex', `codex feature ${name} off: ${reason}`)
-      if (!['thread/queue', 'turn/steer', 'turn/interrupt'].includes(name) && (this.spawnFn === spawnCli || this.featureLoader) && !this.featureNotices.has(`${features.version}:${name}`)) { this.featureNotices.add(`${features.version}:${name}`); this.notice(t('ai:featureOff', { name: name }), opts.acc, opts.conversationId) }
+      if (!['thread/queue', 'turn/steer', 'turn/interrupt', 'thread/backgroundTerminals/list'].includes(name) && (this.spawnFn === spawnCli || this.featureLoader) && !this.featureNotices.has(`${features.version}:${name}`)) { this.featureNotices.add(`${features.version}:${name}`); this.notice(t('ai:featureOff', { name: name }), opts.acc, opts.conversationId) }
     }
     for (const name of codexFeatureNames) if (name !== 'additionalContext' && !features.enabled[name]) off(name, 'installed schema does not support the expected shape')
     const daemon = this.spawnFn === spawnCli ? await sharedCodexDaemon(opts.acc) : undefined
@@ -592,6 +592,49 @@ export class CodexAdapter implements Adapter {
       enabled: () => !!features.enabled['thread/queue'], idle: () => !dead && !queue && !turnId })
     officialQueue.onChange(() => followupChanged())
     let dead = false
+    let terminals = new Map<string, string>()
+    let terminalsChanged = () => {}
+    let pendingList: Set<string> | undefined
+    const activeCommands = new Set<string>()
+    const readTerminals = async () => {
+      const method = 'thread/backgroundTerminals/list'
+      if (dead || !features.enabled[method]) return
+      const started = Date.now()
+      // 새 목록이 이전 요청을 대체한다. 응답 중 끝난 명령과 다음 턴에서 시작한 명령은 제외한다.
+      const excluded = pendingList = new Set(activeCommands)
+      const next = new Map<string, string>()
+      let cursor: string | undefined
+      log.info('codex', `${method} start thread=${session.sessionId}`)
+      try {
+        do {
+          const page = await rpc.call(method, { threadId: session.sessionId, ...(cursor ? { cursor } : {}) })
+          if (pendingList !== excluded) return
+          if (!Array.isArray(page?.data) || (page.nextCursor != null && typeof page.nextCursor !== 'string')) throw new Error()
+          for (const item of page.data) {
+            if (typeof item?.processId !== 'string' || typeof item.command !== 'string') throw new Error()
+            next.set(item.processId, item.command)
+          }
+          cursor = page.nextCursor
+        } while (cursor)
+        for (const id of excluded) next.delete(id)
+        log.info('codex', `${method} complete count=${next.size} duration=${Date.now() - started}ms`)
+      } catch {
+        if (pendingList !== excluded) return
+        next.clear()
+        log.warn('codex', `${method} error duration=${Date.now() - started}ms`)
+      }
+      pendingList = undefined
+      terminals = next
+      terminalsChanged()
+    }
+    const clearTerminals = () => {
+      pendingList = undefined
+      activeCommands.clear()
+      if (terminals.size) {
+        terminals.clear()
+        terminalsChanged()
+      }
+    }
     let cancelRequested = false
     let completedTurn: { queue: EventQueue; id: string } | undefined
     let reasoned = false
@@ -682,6 +725,8 @@ export class CodexAdapter implements Adapter {
       },
       subagents() { return new Map([...subagents].map(([id, agent]) => [id, agent.state])) },
       onSubagents(h) { subagentsChanged = h },
+      backgroundTexts: () => [...terminals.values()],
+      onBackgroundChanged(h) { terminalsChanged = h },
       queueFollowup: (prompt, images) => officialQueue.add(prompt, images),
       deleteFollowup: (id, edit) => officialQueue.delete(id, edit),
       resumeFollowups: () => officialQueue.resume(),
@@ -820,10 +865,10 @@ export class CodexAdapter implements Adapter {
       },
       /** 가장 최근 send의 turn/start 응답을 기다린다. 응답이 거부되면 거부된다 */
       waitForTurnStart() { return lastTurnStart },
-      async close() { dead = true; remote.close(); officialQueue.close(); clearQuestions(); await rpc.close() }
+      async close() { dead = true; clearTerminals(); remote.close(); officialQueue.close(); clearQuestions(); await rpc.close() }
     }
     rpc.failed = message => {
-      clearQuestions(); dead = true
+      clearQuestions(); dead = true; clearTerminals()
       const interrupted = [...subagents].flatMap(([id, agent]) => {
         if (agent.state !== 'started') return []
         agent.state = 'interrupted'
@@ -964,6 +1009,20 @@ export class CodexAdapter implements Adapter {
         }
         case 'item/started':
         case 'item/completed': {
+          if (p.threadId === session.sessionId && p.item?.type === 'commandExecution' && typeof p.item.processId === 'string') {
+            const id = p.item.processId
+            if (m.method === 'item/completed') {
+              activeCommands.delete(id)
+              pendingList?.add(id)
+              if (terminals.delete(id)) {
+                log.info('codex', `background command ended count=${terminals.size}`)
+                terminalsChanged()
+              }
+            } else if (queue || turnId) {
+              activeCommands.add(id)
+              pendingList?.add(id)
+            }
+          }
           if (p.item?.type === 'contextCompaction' && p.item.source === 'manual') {
             manualCompaction = m.method === 'item/started'
             followupChanged()
@@ -1024,6 +1083,10 @@ export class CodexAdapter implements Adapter {
           break
         }
         case 'turn/completed':
+          if (p.threadId === session.sessionId) {
+            activeCommands.clear()
+            void readTerminals()
+          }
           clearQuestions(undefined, p.turn?.id)
           if (acknowledgedInterrupts.delete(p.turn?.id)) break
           if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexErrorCode(p.turn.error.codexErrorInfo), codexBlock(p.turn.error.codexErrorInfo)))
@@ -1102,6 +1165,7 @@ export class CodexAdapter implements Adapter {
       if (remote.available) await remote.read().catch(error => log.warn('codex', `remote status error: ${String(error)}`))
       initialApprovalPolicy = r.approvalPolicy
       session.sessionId = r.thread.id
+      if (opts.resumeId) void readTerminals()
       session.ready = Promise.resolve()
       return session
     } catch (e) { await rpc.close(); throw e }

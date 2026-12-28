@@ -1,7 +1,7 @@
 import { t } from '../../../shared/i18n'
 import { useEffect, useState } from 'react'
 import { combineWorkActivity, workActivityLabel, type WorkActivity, type WorkerViewTask } from '@shared/ipc-types'
-import { activeWorkerCards, elapsedMs, formatElapsed, workerProgressLabel, type ProgressCard } from '../progress'
+import { activeWorkerCards, elapsedMs, formatElapsed, leadProgressLabel, workerProgressLabel, type ProgressCard } from '../progress'
 import { workerName } from './WorkerTabs'
 import type { SubagentTask } from './SubagentTranscript'
 import { ProgressDiffs } from './ProgressCards'
@@ -15,7 +15,9 @@ export function ActiveChatProgress({ cards, leadActivity, leadStartedAt, workers
   const runningWorkers = workers?.filter(task => task.status === 'running')
   const runningCards = activeWorkerCards(cards).filter(card => card.status === 'running')
   const running = runningWorkers?.length ?? runningCards.length
-  const leadLabel = workActivityLabel(leadActivity)
+  const leadLabel = leadProgressLabel(leadActivity)
+  const backgroundTexts = leadActivity.backgroundTexts?.filter(Boolean) ?? []
+  const showBackgroundList = backgroundTexts.length > 0 && ((leadActivity.background ?? 0) > 1 || !!leadActivity.subagents)
   const workerLabel = workerProgressLabel(combineWorkActivity((runningWorkers ?? runningCards).map(item => item.workActivity ?? { worker: true })))
   // 팀원 줄에는 가장 오래 걸리는 팀원의 시간을 보인다(목록에는 팀원마다)
   const starts = (runningWorkers ?? runningCards).map(item => item.startedAt)
@@ -35,12 +37,13 @@ export function ActiveChatProgress({ cards, leadActivity, leadStartedAt, workers
   if (!leadLabel && !running && !runningSubagents.length) return null
   const lead = leadLabel && <>
     <span className="dots" aria-hidden="true"><i /><i /><i /></span>
-    <strong>{leadLabel}</strong>
+    <strong title={leadActivity.background ? leadLabel : undefined}>{leadLabel}</strong>
     {leadStartedAt !== undefined && <span> · {formatElapsed(Math.max(0, now - leadStartedAt))}</span>}
   </>
-  const list = runningSubagents.length > 0 || running > 0 && runningWorkers && onView
+  const expandLead = runningSubagents.length > 0 || showBackgroundList
+  const list = expandLead || running > 0 && runningWorkers && onView
   return <div className="active-chat-progress">
-    {lead && (runningSubagents.length > 0
+    {lead && (expandLead
       ? <button type="button" className="ghost small active-chat-lead" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{lead}</button>
       : <span className="active-chat-lead">{lead}</span>)}
     {list
@@ -50,6 +53,7 @@ export function ActiveChatProgress({ cards, leadActivity, leadStartedAt, workers
           {runningSubagents.length > 0 && !lead && (running > 0 ? ` · ${t('chat:subagentCount', { count: runningSubagents.length })}` : workActivityLabel({ subagents: runningSubagents.length }))}
         </button>}
         {expanded && <ul className="worker-progress-list">
+          {showBackgroundList && backgroundTexts.map((text, index) => <li key={`background-${index}`} className="background-progress" title={text}>{text}</li>)}
           {onView && runningWorkers?.map(task => <li key={task.id}>
             <button type="button" className="ghost small" title={task.title} onClick={() => { setExpanded(false); onView(task.id) }}>{task.title}{runningSubagents.length ? ` · ${t('chat:teammate')}` : ''}{workerName(task) && ` · ${workerName(task)}`} · {formatElapsed(elapsedMs(task, now))}</button>
           </li>)}

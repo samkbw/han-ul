@@ -1,6 +1,8 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { events } from '../src/main/events'
+import { Notifier } from '../src/main/notify/notifier'
 import { ChatTabs, type SavedChatTabs } from '../src/main/chatTabs'
 import { WindowRegistry, type RoutedWindow } from '../src/main/windowRegistry'
 import { PermissionQueue } from '../src/main/permission'
@@ -115,6 +117,54 @@ test('background updates leave selection alone, and rekey preserves the tab and 
   assert.equal(tabs.activate(first.changed!.tabs[0].conversation!), true)
   assert.equal(first.changed?.tabs[0].unread, 0)
   assert.equal(first.flashes.at(-1), false)
+})
+
+test('only Codex background commands allow a completion notification while the tab remains active', async () => {
+  const { tabs, first } = fixture()
+  await tabs.restore(first, 'project', true, false)
+  tabs.change(first, 'project', { type: 'open', conversation: { ...conversation('codex'), provider: 'codex' } })
+  const background = { background: 1, backgroundTexts: ['first'] }
+  tabs.activityChanged('codex', 'lead', background)
+  assert.equal(tabs.running('codex'), true)
+  assert.equal(tabs.runningForNotification('codex'), false)
+  tabs.activityChanged('codex', 'lead', { ...background, backgroundTexts: ['second'] })
+  assert.deepEqual(first.changed?.tabs[0].workActivity?.backgroundTexts, ['second'])
+  tabs.activityChanged('codex', 'lead', { ...background, lead: true })
+  assert.equal(tabs.runningForNotification('codex'), true)
+  tabs.activityChanged('codex', 'lead', { ...background, subagents: 1 })
+  assert.equal(tabs.runningForNotification('codex'), true)
+  tabs.activityChanged('codex', 'lead', background)
+  tabs.activityChanged('codex', 'worker', { worker: true })
+  assert.equal(tabs.runningForNotification('codex'), true)
+  tabs.change(first, 'project', { type: 'open', conversation: conversation('claude') })
+  tabs.activityChanged('claude', 'lead', background)
+  assert.equal(tabs.runningForNotification('claude'), true)
+})
+
+test('only the finished Codex lead with background commands alone sends a reply notification', async () => {
+  const { tabs, first } = fixture()
+  await tabs.restore(first, 'project', true, false)
+  const shown: string[] = []
+  const callbacks: (() => void)[] = []
+  const notifier = new Notifier({
+    enabled: () => true, seen: () => false, show: note => { shown.push(note.body); return true },
+    activity: () => ({ leads: 0, workers: 1, questions: 0, queued: 0 }),
+    tabRunning: id => tabs.runningForNotification(id), conversationTitle: id => id,
+    conversationOfSession: () => undefined, open: () => {}, now: () => 100000,
+    later: fn => { callbacks.push(fn); return () => {} }
+  })
+  notifier.start()
+  try {
+    for (const id of ['codex', 'team', 'claude']) {
+      const provider = id === 'claude' ? 'claude' : 'codex'
+      tabs.change(first, 'project', { type: 'open', conversation: { ...conversation(id), provider }, newTab: true })
+      tabs.activityChanged(id, 'lead', { background: 1, backgroundTexts: ['command'] })
+      if (id === 'team') tabs.activityChanged(id, 'worker', { worker: true })
+      events.emit('turn.finished', { conversationId: id, status: 'done' })
+    }
+    for (const callback of callbacks) callback()
+    assert.deepEqual(shown, ['codex: 답이 왔습니다'])
+  } finally { notifier.stop() }
 })
 
 test('a running tab publishes new official counts even when its active dot stays on', async () => {

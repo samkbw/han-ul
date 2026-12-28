@@ -1091,7 +1091,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {latestButton}
     {transition && <LeadTransitionStatus transition={transition} />}
     {leadStatus && !leadStatus.checking && (!leadStatus.installed || leadStatus.login !== 'ok') && <p className="error-text" role="alert">{!leadStatus.installed ? t('chat:notInstalled') : t('chat:notSignedIn')}</p>}
-    <ActiveChatProgress cards={cards} leadActivity={leadActivity} leadStartedAt={snapshot?.startedAt} workers={workerTasks}
+    <ActiveChatProgress cards={cards} leadActivity={leadActivity} leadStartedAt={leadActivity.lead || leadActivity.preparing ? snapshot?.startedAt : undefined} workers={workerTasks}
       onView={workerView ? onViewWorker : undefined} subagents={subagents} onViewSubagent={setSubagentId} />
     {conversationId && (snapshot?.followups || canQueueCodex) && <CodexFollowups
       snapshot={snapshot?.followups ?? { items: [], paused: false }} running={canQueueCodex} behavior={snapshot?.followUp} canResume={snapshot?.account?.provider === 'codex'}

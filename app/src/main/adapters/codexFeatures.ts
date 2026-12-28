@@ -7,18 +7,18 @@ import type { Account } from './types'
 import { log } from '../log'
 
 // requestUserInput is part of the default app-server schema; the others need initialize capabilities.experimentalApi.
-export const codexFeatureNames = ['item/tool/requestUserInput', 'collaborationMode', 'additionalContext', 'thread/prediction/request', 'thread/queue', 'turn/steer', 'turn/interrupt'] as const
+export const codexFeatureNames = ['item/tool/requestUserInput', 'collaborationMode', 'additionalContext', 'thread/prediction/request', 'thread/queue', 'thread/backgroundTerminals/list', 'turn/steer', 'turn/interrupt'] as const
 export type FeatureName = typeof codexFeatureNames[number]
-export const experimentalFeatures: readonly FeatureName[] = ['collaborationMode', 'additionalContext', 'thread/prediction/request', 'thread/queue']
+export const experimentalFeatures: readonly FeatureName[] = ['collaborationMode', 'additionalContext', 'thread/prediction/request', 'thread/queue', 'thread/backgroundTerminals/list']
 export interface CodexFeatures {
   version: string
   enabled: Record<'item/tool/requestUserInput' | 'collaborationMode' | 'thread/prediction/request', boolean> & Partial<Record<FeatureName, boolean>>
   shapes: Record<string, any>
 }
 /** 공식 JSON-RPC 코드(없는 메서드). 설치된 Codex에 있는지는 공식 스키마로 먼저 정한다 */
-export const noCodexFeatures = (): CodexFeatures => ({ version: '', enabled: { 'item/tool/requestUserInput': false, collaborationMode: false, additionalContext: false, 'thread/prediction/request': false, 'thread/queue': false, 'turn/steer': false, 'turn/interrupt': false }, shapes: {} })
+export const noCodexFeatures = (): CodexFeatures => ({ version: '', enabled: { 'item/tool/requestUserInput': false, collaborationMode: false, additionalContext: false, 'thread/prediction/request': false, 'thread/queue': false, 'thread/backgroundTerminals/list': false, 'turn/steer': false, 'turn/interrupt': false }, shapes: {} })
 
-export function inspectCodexSchema(server: any, turn: any, request: any, response: any, completed?: any, prediction?: { client?: any; notification?: any }): CodexFeatures {
+export function inspectCodexSchema(server: any, turn: any, request: any, response: any, completed?: any, prediction?: { client?: any; notification?: any; backgroundResponse?: any }): CodexFeatures {
   const result = noCodexFeatures()
   const q = request?.definitions?.ToolRequestUserInputQuestion
   const answer = response?.definitions?.ToolRequestUserInputAnswer
@@ -58,6 +58,16 @@ export function inspectCodexSchema(server: any, turn: any, request: any, respons
     return !!shape && Object.entries(fields).every(([field, type]) => [shape.properties?.[field]?.type].flat().includes(type))
       && (shape.required ?? []).every((field: string) => allowed.includes(field))
   }
+  const terminals = prediction?.backgroundResponse
+  const data = terminals?.properties?.data
+  const terminal = terminals?.definitions?.ThreadBackgroundTerminal
+  const command = completed?.definitions?.ThreadItem?.oneOf?.find((item: any) => item.properties?.type?.enum?.includes('commandExecution'))
+  result.enabled['thread/backgroundTerminals/list'] = [command?.properties?.processId?.type].flat().includes('string')
+    && has('thread/backgroundTerminals/list')
+    && params('ThreadBackgroundTerminalsListParams', { threadId: 'string', cursor: 'string' })
+    && data?.type === 'array' && data.items?.$ref === '#/definitions/ThreadBackgroundTerminal'
+    && ['processId', 'command'].every(field => terminal?.properties?.[field]?.type === 'string')
+    && [terminals?.properties?.nextCursor?.type].flat().includes('string')
   result.enabled['thread/queue'] = ['add', 'list', 'update', 'delete', 'reorder', 'start'].every(name => has(`thread/queue/${name}`))
     && !!note?.oneOf?.find((b: any) => b.properties?.method?.enum?.includes('thread/queue/changed'))
     && params('ThreadQueueAddParams', { threadId: 'string', clientUserMessageId: 'string', input: 'array' })
@@ -110,7 +120,7 @@ export async function detectCodexFeatures(spawn: SpawnCli, acc: Account, cacheFi
         await command(spawn, 'codex', ['app-server', 'generate-json-schema', '--experimental', '--out', experimental], acc)
         const read = (base: string, file: string) => { try { return JSON.parse(readFileSync(path.join(base, file), 'utf8')) } catch { return undefined } }
         result = inspectCodexSchema(read(stable, 'ServerRequest.json'), read(experimental, 'v2/TurnStartParams.json'), read(stable, 'ToolRequestUserInputParams.json'), read(stable, 'ToolRequestUserInputResponse.json'), read(experimental, 'v2/ItemCompletedNotification.json'),
-          { client: read(experimental, 'ClientRequest.json'), notification: read(experimental, 'ServerNotification.json') })
+          { client: read(experimental, 'ClientRequest.json'), notification: read(experimental, 'ServerNotification.json'), backgroundResponse: read(experimental, 'v2/ThreadBackgroundTerminalsListResponse.json') })
       } catch (e) { log.warn('codex', `feature probe error duration=${Date.now() - started}ms: ${String(e)}`) }
       finally { await rm(dir, { recursive: true, force: true }).catch(e => log.warn('codex', `temp dir remove: ${String(e)}`)) }
       result.version = version

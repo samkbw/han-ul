@@ -9,7 +9,14 @@
   color: var(--muted);
   font-size: 12px;
 }
-.active-chat-lead { display: inline-flex; align-items: center; gap: 4px; }
+.active-chat-lead { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.active-chat-lead strong, .worker-progress-list .background-progress {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.active-chat-lead > span { flex-shrink: 0; }
+.worker-progress-list .background-progress { padding: 4px 8px; }
 .app.advanced .active-chat-progress { padding: 6px 18px; border-top: 0; background: var(--bg); }
 .app.advanced .active-chat-progress .active-chat-lead { gap: 8px; }
 .app.advanced .active-chat-progress button.active-chat-lead { padding: 0; }

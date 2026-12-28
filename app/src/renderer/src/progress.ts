@@ -137,6 +137,15 @@ export function cardsByRequest(cards: ProgressCard[], messages: Message[]): Map<
 
 /** '팀에 맡김' 카드: 알림의 작업 번호로 기존 작업 카드와 결과 메시지를 찾는다(새 상태를 따로 두지 않음) */
 export const DISPATCH_LABEL: Record<CardStatus, string> = { get running() { return t('chat:teamRunning') }, get done() { return t('common:done') }, get error() { return t('chat:failed') }, get stopped() { return t('chat:stopped') }, get question() { return t('chat:needsAttention') } }
+export function leadProgressLabel(activity: WorkActivity): string | undefined {
+  const { background, backgroundTexts, subagents, lead, preparing, stopping, stopFailed } = activity
+  if (!background || stopping || stopFailed) return workActivityLabel(activity)
+  const label = background === 1 && !subagents && backgroundTexts?.[0]
+    ? t('chat:backgroundRunning', { text: backgroundTexts[0] })
+    : workActivityLabel(activity)
+  return lead || preparing ? `${workActivityLabel({ lead, preparing })} · ${label}` : label
+}
+
 export const workerProgressLabel = (activity?: WorkActivity): string => workActivityLabel(activity) ?? DISPATCH_LABEL.running
 export function dispatchView(message: Message, cards: ProgressCard[], messages: Message[]): { card?: ProgressCard; result?: Message } | undefined {
   if (message.kind !== 'task_dispatch' || !message.taskId) return

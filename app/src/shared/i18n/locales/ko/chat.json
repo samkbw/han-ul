@@ -37,6 +37,7 @@
   "thinkingSteps": "차근차근 살피는 중…",
   "thinkingWeaving": "한 땀 한 땀 엮는 중…",
   "restoreTabsFailed": "대화 탭을 복원하지 못했습니다: {{error}}",
+  "backgroundRunning": "백그라운드 실행 중: {{text}}",
   "subagentCount_other": "서브에이전트 {{count}}개",
   "teammate": "팀원",
   "subagent": "서브에이전트",
