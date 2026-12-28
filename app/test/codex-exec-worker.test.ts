@@ -266,5 +266,9 @@ test('orchestra stores the exec thread id as the worker session and resumes it o
     assert.equal(fake.calls().length, 2)
     assert.deepEqual(fake.calls()[1].args.slice(0, 3), ['exec', 'resume', '01fake00-0000-7000-8000-000000000001'])
     assert.ok(!fake.calls()[1].args.some(arg => arg.startsWith('--image=')))
-  } finally { await f.cleanup(); fake.cleanup() }
+  } finally {
+    // 프로세스가 작업 폴더를 쓰는 동안에는 폴더를 지울 수 없다
+    await Promise.all(fake.spawned.map(s => s.exited))
+    await f.cleanup(); fake.cleanup()
+  }
 })
