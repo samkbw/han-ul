@@ -22,6 +22,19 @@ In Han-ul, one AI is the **lead**. It talks with you, checks how much usage is l
 
 There are no fixed roles like "Claude codes, Codex reviews". Either one can lead, write code or review it.
 
+## Make your own add-ons
+
+**Describe what you need, and the AI makes it and keeps it as your own button.**
+
+![Han-ul with add-on buttons on the left, a bouquet quote add-on open in the middle and the chat that made it on the right](.github/images/addons.png)
+
+- **Create**: Just ask, for example "Make an add-on that works out bouquet prices". It can be a small app, a script, a saved prompt or a shortcut.
+- **Keep a good answer**: Click the petal button under an answer to turn it into an add-on.
+- **Style**: Change the shape, border, color and size, or show only the icon.
+- **Share**: Export add-ons as files and share them with each other. Only open add-ons from people you trust. A marketplace is only under consideration, as security and other questions need to be worked out first.
+
+Storing passwords in add-ons is not recommended, as they can leak. If you still need to, always encrypt them before saving.
+
 ## Features
 
 - **AI team**: The lead hands out work and shows progress and results in the chat.
@@ -30,7 +43,7 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 - **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
 - **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder.
-- **Add-ons**: Describe what you need, and the AI makes it and keeps it as your own button. It can be a small app, a script, a saved prompt or a shortcut, and you can style its card however you like. You can export add-ons as files and share them with each other. Only open add-ons from people you trust. A marketplace is only under consideration, as security and other questions need to be worked out first. Storing passwords in add-ons is not recommended, as they can leak. If you still need to, always encrypt them before saving.
+- **Add-ons**: Describe what you need, and the AI [turns it into your own button](#make-your-own-add-ons).
 - **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
