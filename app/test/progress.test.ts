@@ -215,6 +215,18 @@ test('Claude background activity follows the official snapshot and skips ambient
   level(ambient, { task_id: 'shell', task_type: 'local_bash' })
   level(ambient, { task_id: 'shell', task_type: 'local_bash', description: 'first' }, { task_id: 'agent', task_type: 'local_agent', description: 'agent' })
   assert.deepEqual(session.backgroundTexts!(), ['first'])
+  assert.deepEqual(session.backgroundIds!(), ['shell'])
+  let responseId = 'other'
+  child.onWrite = m => {
+    assert.equal(m.request.subtype, 'get_task_output')
+    assert.equal(m.request.task_id, 'shell')
+    child.emitMessage({ type: 'control_response', response: { request_id: m.request_id, subtype: 'success',
+      response: { task_id: responseId, output: '\x1b[31m<test>\x1b[0m', truncated: true } } })
+  }
+  assert.equal(await session.backgroundOutput!('shell'), undefined)
+  responseId = 'shell'
+  assert.deepEqual(await session.backgroundOutput!('shell'), { text: '<test>', truncated: true })
+  child.onWrite = () => undefined
   level(ambient, { task_id: 'shell', task_type: 'local_bash', description: 'second' }, { task_id: 'agent', task_type: 'local_agent' })
   assert.deepEqual(session.backgroundTexts!(), ['second'])
   child.emitMessage({ type: 'system', subtype: 'task_started', task_id: 'agent', task_type: 'local_agent', is_backgrounded: true })

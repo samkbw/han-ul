@@ -116,7 +116,7 @@ type Handlers = {
 const sessionPickerSubscriptions = new WeakSet<object>()
 
 /** 자주 불리는 채널은 오류만 남기고, 나머지는 시작·완료·소요시간을 남긴다 */
-const QUIET: IpcChannel[] = ['fs.tree', 'fs.mentions', 'fs.readEditor', 'projects.list', 'conversations.list', 'terminal.write', 'terminal.resize', 'cli.state', 'editor.files', 'rules.reviewUsage', 'git.repositories']
+const QUIET: IpcChannel[] = ['fs.tree', 'fs.mentions', 'fs.readEditor', 'projects.list', 'conversations.list', 'terminal.write', 'terminal.resize', 'cli.state', 'editor.files', 'rules.reviewUsage', 'git.repositories', 'chat.backgroundOutput']
 
 /** 부른 창(IPC 처리 중) — 대화 상자의 부모·터미널·브라우저 탭·프로젝트 선택이 이 창을 쓴다 */
 const callers = new AsyncLocalStorage<BrowserWindow | undefined>()
@@ -1292,6 +1292,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       return conversations.sendFromComposer(id, text, attachments, invert, choice, ideContext)
     },
     'chat.muteLeadUsage': id => conversations.muteLeadUsage(id),
+    'chat.backgroundOutput': (id, taskId, opening) => conversations.backgroundOutput(id, taskId, opening),
     'chat.permissionMode': id => conversations.readPermissionMode(id),
     'chat.setPermissionMode': (id, mode) => conversations.setPermissionMode(id, mode),
     'settings.codexFollowUp': mode => conversations.followUpSettings(mode),

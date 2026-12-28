@@ -56,7 +56,7 @@ test('Claude official tool detail blocks reach the event stream; unknown tools a
  } finally { await session.close() }
 })
 const terminalMethod = 'thread/backgroundTerminals/list'
-const terminal = (processId: string) => ({ processId, command: `run ${processId}` })
+const terminal = (processId: string) => ({ processId, itemId: processId, command: `run ${processId}` })
 
 test('Codex probes the experimental terminal list and rejects incompatible schemas', () => {
   const string = { type: 'string' }
@@ -107,7 +107,19 @@ test('Codex reads all pages after a turn and excludes completed, foreign and new
     child.reply(lists[1], { data: [terminal('second'), terminal('foreground')], nextCursor: null })
     await updated
     assert.deepEqual(session.backgroundTexts!(), ['run first', 'run second'])
+    assert.deepEqual(session.backgroundIds!(), ['first', 'second'])
+    const delta = (threadId: string, delta: string) => child.emitMessage({ method: 'item/commandExecution/outputDelta',
+      params: { threadId, itemId: 'first', delta } })
+    delta('thread', 'a'.repeat(40000))
+    delta('thread', 'end')
+    delta('other', 'wrong')
+    const output = await session.backgroundOutput!('first')
+    assert.equal(output?.text.length, 32768)
+    assert.equal(output?.text.endsWith('end'), true)
+    assert.equal(output?.truncated, true)
+    assert.equal((await session.backgroundOutput!('second'))?.missing, true)
     event('item/completed', 'first')
+    assert.equal(await session.backgroundOutput!('first'), undefined)
     assert.deepEqual(session.backgroundTexts!(), ['run second'])
   } finally { await session.close() }
   assert.deepEqual(session.backgroundTexts!(), [])

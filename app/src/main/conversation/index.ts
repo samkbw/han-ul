@@ -505,13 +505,19 @@ export class Conversations {
     const d = this.drafts.get('advanced')
     return d ? { draftId: d.draftId, provider: d.account.provider, projectId: d.projectId, model: d.model, ready: d.ready } : null
   }
+  async backgroundOutput(id: string, taskId: string, opening: boolean) {
+    if (opening) log.info('conversation', 'background output start')
+    const session = this.runningFor(id)?.session
+    const output = await session?.backgroundOutput?.(taskId)
+    return this.runningFor(id)?.session === session ? output : undefined
+  }
   leadWork(id: string): WorkActivity {
     const state = this.runningFor(id)
     const tasks = claudeTaskActivity(state?.session)
     const backgroundTexts = state?.session?.backgroundTexts?.()
     const active = !!state?.active && !state.switching && !state.rewinding && !state.leadTurnEnded
     const preparing = active && !!state?.firstUserEchoId
-    return { preparing, lead: active && state?.firstInputConfirmed !== false, background: tasks?.background ?? backgroundTexts?.length, backgroundTexts,
+    return { preparing, lead: active && state?.firstInputConfirmed !== false, background: tasks?.background ?? backgroundTexts?.length, backgroundTexts, backgroundIds: state?.session?.backgroundIds?.(),
       subagents: tasks?.subagents ?? [...state?.session?.subagents?.().values() ?? []].filter(status => status === 'started').length }
   }
   leadAccountWork(accountId: string): WorkActivity {

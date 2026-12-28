@@ -16,7 +16,22 @@
   text-overflow: ellipsis;
 }
 .active-chat-lead > span { flex-shrink: 0; }
-.worker-progress-list .background-progress { padding: 4px 8px; }
+.worker-progress-list .background-progress button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.background-progress button[aria-expanded="true"] { background: var(--bg-active); }
+.background-lead::after { content: '▸'; margin-inline-start: 6px; }
+.background-lead[aria-expanded="true"]::after { content: '▾'; }
+.background-output { flex: 1 0 100%; min-width: 0; }
+.background-output pre {
+  margin: 0;
+  padding: 8px;
+  max-height: min(24vh, 12rem);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-soft);
+  color: var(--fg);
+  user-select: text;
+}
 .app.advanced .active-chat-progress { padding: 6px 18px; border-top: 0; background: var(--bg); }
 .app.advanced .active-chat-progress .active-chat-lead { gap: 8px; }
 .app.advanced .active-chat-progress button.active-chat-lead { padding: 0; }

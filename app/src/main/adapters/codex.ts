@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util'
 import { t } from '../../shared/i18n'
 import { CodexProxyTransport } from './codexProxyTransport'
 import { CodexRemoteControl } from './codexRemoteControl'
@@ -611,7 +612,16 @@ export class CodexAdapter implements Adapter {
       enabled: () => !!features.enabled['thread/queue'], idle: () => !dead && !queue && !turnId })
     officialQueue.onChange(() => followupChanged())
     let dead = false
-    let terminals = new Map<string, string>()
+    type Terminal = { command: string; itemId: string }
+    let terminals = new Map<string, Terminal>()
+    const outputs = new Map<string, { text: string; truncated?: boolean; missing?: boolean }>()
+    const outputLimit = 32768
+    const appendOutput = (id: string, delta: string) => {
+      const output = outputs.get(id)
+      if (!output) return
+      if (output.text.length + delta.length > outputLimit) output.truncated = true
+      output.text = (output.text + delta.slice(-outputLimit)).slice(-outputLimit)
+    }
     let terminalsChanged = () => {}
     let pendingList: Set<string> | undefined
     const activeCommands = new Set<string>()
@@ -621,7 +631,7 @@ export class CodexAdapter implements Adapter {
       const started = Date.now()
       // 새 목록이 이전 요청을 대체한다. 응답 중 끝난 명령과 다음 턴에서 시작한 명령은 제외한다.
       const excluded = pendingList = new Set(activeCommands)
-      const next = new Map<string, string>()
+      const next = new Map<string, Terminal>()
       let cursor: string | undefined
       log.info('codex', `${method} start thread=${session.sessionId}`)
       try {
@@ -631,7 +641,7 @@ export class CodexAdapter implements Adapter {
           if (!Array.isArray(page?.data) || (page.nextCursor != null && typeof page.nextCursor !== 'string')) throw new Error()
           for (const item of page.data) {
             if (typeof item?.processId !== 'string' || typeof item.command !== 'string') throw new Error()
-            next.set(item.processId, item.command)
+            next.set(item.processId, { command: item.command, itemId: typeof item.itemId === 'string' ? item.itemId : '' })
           }
           cursor = page.nextCursor
         } while (cursor)
@@ -643,12 +653,19 @@ export class CodexAdapter implements Adapter {
         log.warn('codex', `${method} error duration=${Date.now() - started}ms`)
       }
       pendingList = undefined
+      for (const [pid, terminal] of terminals) {
+        if (next.get(pid)?.itemId !== terminal.itemId) outputs.delete(terminal.itemId)
+      }
+      for (const { itemId } of next.values()) {
+        if (itemId && !outputs.has(itemId)) outputs.set(itemId, { text: '', missing: true })
+      }
       terminals = next
       terminalsChanged()
     }
     const clearTerminals = () => {
       pendingList = undefined
       activeCommands.clear()
+      outputs.clear()
       if (terminals.size) {
         terminals.clear()
         terminalsChanged()
@@ -744,7 +761,12 @@ export class CodexAdapter implements Adapter {
       },
       subagents() { return new Map([...subagents].map(([id, agent]) => [id, agent.state])) },
       onSubagents(h) { subagentsChanged = h },
-      backgroundTexts: () => [...terminals.values()],
+      backgroundTexts: () => [...terminals.values()].map(item => item.command),
+      backgroundIds: () => [...terminals.values()].map(item => item.itemId),
+      async backgroundOutput(id) {
+        const output = outputs.get(id)
+        if (output) return { ...output, text: stripVTControlCharacters(output.text) }
+      },
       onBackgroundChanged(h) { terminalsChanged = h },
       queueFollowup: (prompt, images) => officialQueue.add(prompt, images),
       deleteFollowup: (id, edit) => officialQueue.delete(id, edit),
@@ -985,7 +1007,10 @@ export class CodexAdapter implements Adapter {
       }
       switch (m.method) {
         case 'item/commandExecution/outputDelta':
-          if (typeof p.itemId === 'string' && typeof p.delta === 'string') queue?.push({ t: 'toolOutput', id: p.itemId, text: p.delta.slice(-20000), append: true })
+          if (typeof p.itemId === 'string' && typeof p.delta === 'string') {
+            appendOutput(p.itemId, p.delta)
+            if ((!turnId || !p.turnId || turnId === p.turnId) && ![...terminals.values()].some(item => item.itemId === p.itemId)) queue?.push({ t: 'toolOutput', id: p.itemId, text: p.delta.slice(-20000), append: true })
+          }
           break
         case 'turn/diff/updated':
           if ((!turnId || p.turnId === turnId) && typeof p.diff === 'string') queue?.push({ t: 'diff', text: p.diff.slice(0, 20000) })
@@ -1032,6 +1057,12 @@ export class CodexAdapter implements Adapter {
         }
         case 'item/started':
         case 'item/completed': {
+          const wasBackground = terminals.has(p.item?.processId)
+          if (!dead && features.enabled['thread/backgroundTerminals/list'] && p.threadId === session.sessionId &&
+              p.item?.type === 'commandExecution' && typeof p.item.id === 'string') {
+            if (m.method === 'item/completed') outputs.delete(p.item.id)
+            else outputs.set(p.item.id, { text: '' })
+          }
           if (p.threadId === session.sessionId && p.item?.type === 'commandExecution' && typeof p.item.processId === 'string') {
             const id = p.item.processId
             if (m.method === 'item/completed') {
@@ -1083,7 +1114,7 @@ export class CodexAdapter implements Adapter {
           if (m.method === 'item/completed' && p.item?.type === 'fileChange') {
             if (p.item.status === 'completed') for (const f of fileChangeList(p.item.changes ?? approvalItem?.changes)) queue?.push({ t: 'file', ...f })
           }
-          if (m.method === 'item/completed' && p.item?.type === 'commandExecution' && typeof p.item.id === 'string' && typeof p.item.aggregatedOutput === 'string') queue?.push({ t: 'toolOutput', id: p.item.id, text: p.item.aggregatedOutput.slice(-20000) })
+          if (!wasBackground && m.method === 'item/completed' && p.item?.type === 'commandExecution' && typeof p.item.id === 'string' && typeof p.item.aggregatedOutput === 'string') queue?.push({ t: 'toolOutput', id: p.item.id, text: p.item.aggregatedOutput.slice(-20000) })
           subagentEvents(codexSubagentEvents(p.item, subagents, seenSubagents))
           if (activity && activity.type !== 'subAgentActivity' && activity.type !== 'contextCompaction' && activity.type !== 'functionCallOutput') queue?.push({ t: 'tool',
             ...(typeof p.item?.id === 'string' ? { id: p.item.id } : {}), name: (opts.role === 'worker' ? p.item?.command : undefined) ?? p.item?.tool ?? p.item?.type ?? t('ai:task'), server: p.item?.server,

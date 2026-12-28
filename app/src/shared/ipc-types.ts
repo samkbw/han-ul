@@ -171,10 +171,11 @@ export function claudeSendNowLabel(count: number, last: boolean, state?: SendNow
   return count > 1 ? t('main:sendAll') : t('main:sendNow')
 }
 export type ClaudePendingInput = { pendingSends: string[]; sendNow?: SendNowState; queuedInputs?: { id: string; index: number; images: number }[]; pendingSendReason?: 'background-turn' | 'compacting' }
-export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number; backgroundTexts?: string[]; stopping?: boolean; stopFailed?: boolean }
+export type BackgroundOutput = { text: string; truncated?: boolean; missing?: boolean }
+export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number; backgroundTexts?: string[]; backgroundIds?: string[]; stopping?: boolean; stopFailed?: boolean }
 export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity {
   const combined: WorkActivity = {}
-  for (const { preparing, lead, worker, subagents, background, backgroundTexts, stopping, stopFailed } of items) {
+  for (const { preparing, lead, worker, subagents, background, backgroundTexts, backgroundIds, stopping, stopFailed } of items) {
     if (stopping) combined.stopping = true
     if (stopFailed) combined.stopFailed = true
     if (preparing) combined.preparing = true
@@ -182,6 +183,7 @@ export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity
     if (worker) combined.worker = true
     if (subagents) combined.subagents = (combined.subagents ?? 0) + subagents
     if (background) combined.background = (combined.background ?? 0) + background
+    if (backgroundIds?.length) (combined.backgroundIds ??= []).push(...backgroundIds)
     if (backgroundTexts?.length) (combined.backgroundTexts ??= []).push(...backgroundTexts)
   }
   return combined
@@ -422,6 +424,7 @@ export interface IpcChannels {
   'chat.snapshot': (conversationId: string, recheckHistory?: boolean) => ChatSnapshot
   'chat.send': (conversationId: string, text: string, attachments?: Attachment[], invert?: boolean, choice?: import('./leadUsage').LeadUsageChoice, ideContext?: CodexIdeContext) => import('./leadUsage').ComposerSendResult
   'chat.muteLeadUsage': (conversationId: string) => void
+  'chat.backgroundOutput': (conversationId: string, taskId: string, opening: boolean) => BackgroundOutput | undefined
   'chat.permissionMode': (conversationId: string) => ChatPermissionState | undefined
   'worker.view': (conversationId: string, action?: WorkerTabAction) => WorkerViewState
   'worker.history': (conversationId: string, taskId: string) => WorkerHistory

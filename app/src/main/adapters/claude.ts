@@ -346,6 +346,8 @@ export class ClaudeAdapter implements Adapter {
     let hasBackgroundSnapshot = false
     let heldText: string | undefined
     const backgroundActive = () => hasBackgroundSnapshot ? backgroundTasks.size > 0 : [...subagents.values()].some(sub => sub.background && !sub.ambient && sub.state === 'started')
+    const backgroundIds = () => [...backgroundTasks].filter(([, description]) => description !== null).map(([id]) => id)
+    let outputUnsupported = false
     const taskActivity = () => {
       const agents = new Set<string>()
       const backgroundTexts: string[] = []
@@ -670,6 +672,24 @@ export class ClaudeAdapter implements Adapter {
       onUnsolicited(h) { unsolicited = h },
       backgroundActive,
       taskActivity,
+      backgroundIds: () => outputUnsupported ? [] : backgroundIds(),
+      async backgroundOutput(task_id) {
+        if (dead || outputUnsupported || !backgroundIds().includes(task_id)) return
+        try {
+          const result = await control({ subtype: 'get_task_output', task_id })
+          if (dead || !backgroundTasks.has(task_id)) return
+          if (result.task_id !== task_id || typeof result.output !== 'string') {
+            log.warn('claude', 'get_task_output invalid task or output')
+            return
+          }
+          return { text: stripVTControlCharacters(result.output), truncated: result.truncated === true }
+        } catch (error) {
+          outputUnsupported = /Unsupported control request subtype/i.test(String(error))
+          log.warn('claude', 'get_task_output ' + (outputUnsupported ? 'unsupported' : /timed out/.test(String(error)) ? 'timeout' : 'request failed'))
+          if (outputUnsupported) backgroundChanged()
+          return
+        }
+      },
       backgroundTexts: () => taskActivity().backgroundTexts,
       onBackgroundChanged(h) { backgroundChanged = h },
       subagents() { return new Map([...subagents].flatMap(([id, sub]) => sub.background && !sub.ambient ? [[id, sub.state] as const] : [])) },
@@ -1198,12 +1218,14 @@ export class ClaudeAdapter implements Adapter {
               ? [[t.task_id, t.task_type === 'local_agent' && t.subagent_type !== 'main-session' ? null : typeof t.description === 'string' ? t.description : '']] : []))
             for (const id of backgroundTasks.keys()) if (!next.has(id)) log.info('claude', `background work ended task=${id}`)
             for (const id of next.keys()) if (!backgroundTasks.has(id)) log.info('claude', `background work started task=${id}`)
+            const priorIds = backgroundIds()
             hasBackgroundSnapshot = true
             backgroundTasks.clear()
             movingToBackground.clear()
             for (const [id, description] of next) backgroundTasks.set(id, description)
             const current = taskActivity()
-            if (previous.subagents !== current.subagents || previous.background !== current.background ||
+            const currentIds = backgroundIds()
+            if (priorIds.some((id, index) => id !== currentIds[index]) || previous.subagents !== current.subagents || previous.background !== current.background ||
               previous.backgroundTexts.some((text, index) => text !== current.backgroundTexts[index])) backgroundChanged()
           }
           else if (m.subtype === 'task_updated') {

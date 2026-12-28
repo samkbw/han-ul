@@ -194,6 +194,8 @@ export class ChatTabs<W extends RoutedWindow> {
     const previous = tab.workActivity
     if (!alert && tab.active === !!jobs.size && previous?.lead === workActivity.lead && previous?.worker === workActivity.worker
       && previous?.subagents === workActivity.subagents && previous?.background === workActivity.background
+      && previous?.backgroundIds?.length === workActivity.backgroundIds?.length
+      && previous?.backgroundIds?.every((id, index) => id === workActivity.backgroundIds?.[index]) !== false
       && previous?.backgroundTexts?.length === workActivity.backgroundTexts?.length
       && previous?.backgroundTexts?.every((text, index) => text === workActivity.backgroundTexts?.[index]) !== false) return
     this.commit(workspace, state.tabs.map(item => item === tab ? { ...item, active: !!jobs.size, workActivity, unread: item.unread + Number(alert) } : item),
