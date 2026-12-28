@@ -37,14 +37,14 @@ Storing passwords in add-ons is not recommended, as they can leak. If you still 
 
 ## Features
 
-- **AI team**: The lead hands out work and shows progress and results in the chat.
+- **AI team**: The lead hands out work and shows progress and results in the chat. The **AI task** tab shows the files, pages and add-ons the AI is working with.
 - **Everything on one screen**: Keep files, the editor, a terminal, a browser and Git changes next to the chat.
 - **Built-in browser**: Search Google right from the address bar, and click the star to bookmark the sites you use often.
 - **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
 - **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder. If you turn on suggestions, the AI also suggests what to do when you open the reminder's chat in Han-ul Mini.
 - **Add-ons**: Describe what you need, and the AI [turns it into your own button](#make-your-own-add-ons).
-- **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
+- **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window. You can choose which AI leads there.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
 ![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.en.png)
