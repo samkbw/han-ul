@@ -91,8 +91,10 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
             </div>
             {index === tabs.length - 1 && workList}
           </div>
-          <ActivityFileBar kind={kind} tab={content} t={t} diff={diff} gitMarks={gitMarks} />
-          <div className="activity-content">{renderTab(content)}</div>
+          <div className="activity-page">
+            <ActivityFileBar kind={kind} tab={content} t={t} diff={diff} gitMarks={gitMarks} />
+            <div className="activity-content">{renderTab(content)}</div>
+          </div>
         </section>
       })}
     </div>

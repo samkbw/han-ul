@@ -4,10 +4,14 @@
   --tab-lit: color-mix(in srgb, var(--bg-hover) 92%, var(--fg));
   --tab-end: var(--bg);
   --tab-curve: 8px;
+  --page-radius: calc(var(--radius) - 1px);
+  --tab-inset: calc(var(--page-radius) + var(--tab-curve));
 }
 
 .app.app.advanced :is(
   .workspace-kind[data-active="true"],
+  .activity-kind-tab,
+  .terminal-tab.on,
   .workspace-tab.active,
   .sidebar-tabs > button[aria-selected="true"],
   .center-tabs > button.on,
@@ -15,6 +19,7 @@
   .worker-tab:has(> [aria-selected="true"])
 ) {
   position: relative;
+  z-index: 1;
   border: 1px solid var(--border);
   border-bottom-color: var(--tab-end);
   border-radius: 8px 8px 0 0;
@@ -22,12 +27,6 @@
   color: var(--fg);
   box-shadow: none;
 }
-/* 곡선까지 이웃 책갈피 위에 그린다. */
-.app.advanced :is(
-  .workspace-kind[data-active="true"],
-  .worker-tabs > [role="tab"][aria-selected="true"],
-  .worker-tab:has(> [aria-selected="true"])
-) { z-index: 1; }
 
 /* 나눈 화면에서 선택된 칸: 책갈피 윗선만 강조한다(윗줄은 나란히 보기, 파일 책갈피는 한 종류 안의 분할) */
 .app.app.advanced .workspace-kind[data-active="true"][data-beside="true"],
@@ -36,6 +35,8 @@
 
 .app.advanced :is(
   .workspace-kind[data-active="true"],
+  .activity-kind-tab,
+  .terminal-tab.on,
   .workspace-tab.active,
   .sidebar-tabs > button[aria-selected="true"],
   .center-tabs > button.on,
@@ -53,16 +54,29 @@
   pointer-events: none;
 }
 
-/* 둘째 줄과 화면 */
+/* 페이지 바깥 1px에 선을 그려 패널 테두리를 공유하고 탭 아래로 잇는다. */
+.app.advanced :is(.workspace-pane-body, .workspace-content, .activity-page,
+  .sidebar-view, .conversation-view, .worker-view-bar ~ .chat, .terminal-body,
+  .term-tab > .center-editor, .term-tab > .terminal-panel) {
+  position: relative;
+  border-radius: var(--page-radius);
+  box-shadow: 0 0 0 1px var(--border);
+  background: var(--bg);
+  overflow: hidden;
+}
+.app.advanced .activity-page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .app.advanced .workspace-pane-body .workspace-strip { background: var(--bg); }
-.app.advanced .sidebar-view { background: var(--bg); }
 .app.advanced .chat-head { border-bottom: 0; }
 .app.advanced .worker-transcript-head { background: var(--bg); }
 
-/* 곡선이 잘리지 않을 자리 */
-.app.advanced :is(.workspace-group-strip, .workspace-kinds) { padding-inline: 0 8px; }
-.app.advanced :is(.workspace-file-tabs, .workspace-kind-tabs) { padding-inline: 8px; }
-.app.advanced .sidebar-head { padding-inline: 9px 5px; }
+.app.advanced :is(.workspace-file-tabs, .workspace-kind-tabs) { padding-inline: var(--tab-curve); }
+.app.advanced :is(.worker-tabs, .terminal-tabs) {
+  padding-inline: var(--tab-inset) var(--tab-curve);
+}
+.app.advanced :is(.sidebar-head, .center-tabs) { padding-inline-start: var(--tab-inset); }
+.app.advanced .terminal-head { padding: 6px 6px 0 0; min-height: var(--head-h); }
+.app.advanced .terminal-tabs { align-self: flex-end; scrollbar-width: none; }
+.app.advanced .terminal-tab { height: 30px; border: 1px solid transparent; }
 
 /* 좁은 칸: 책갈피가 화면에 바로 붙도록 버튼을 윗줄로 올린다 */
 @container (max-width: 420px) {

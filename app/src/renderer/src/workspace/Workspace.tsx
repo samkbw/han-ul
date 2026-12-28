@@ -204,7 +204,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
         return <Fragment key={child.type === 'group' ? child.group : `split-${i}`}>
           {i > 0 && !zoom && <SplitHandle layout={layout} index={i} onResize={sizes => w.resize(path, sizes, kind)} />}
           <div className={hidden ? 'workspace-keep hidden' : 'workspace-child'} aria-hidden={hidden} inert={hidden}
-            style={{ flex: `${layout.sizes[i]} 1 0` }}>{render(kind, child, [...path, i])}</div>
+            style={{ flex: paneFlex(layout.sizes, i) }}>{render(kind, child, [...path, i])}</div>
         </Fragment>
       })}
     </div>
@@ -385,7 +385,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
       const index = split?.order.indexOf(kind) ?? 0
       return <div key={kind} className={visible ? 'workspace-child workspace-pane' : 'workspace-keep hidden'} aria-hidden={!visible} inert={!visible}
         data-replaced={hover?.replaced === kind || undefined}
-        style={visible && split && !zoom ? { order: index * 2, flex: `${split.sizes[index]} 1 0` } : undefined}>
+        style={visible && split && !zoom ? { order: index * 2, flex: paneFlex(split.sizes, index) } : undefined}>
         {beside?.order.includes(kind) && paneStrip(kind)}
         <div className="workspace-pane-body">{render(kind, w.state.kinds[kind].layout)}</div>
       </div>
@@ -402,6 +402,14 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     })()}
   </div></div>
 }
+// 손잡이의 클릭 영역은 그대로 두고 선을 제외한 너비를 양쪽 칸에 돌려준다.
+const dividerWidth = 1
+function paneFlex(sizes: number[], index: number) {
+  const half = (SPLIT_HANDLE_SIZE - dividerWidth) / 2
+  const basis = (index > 0 ? half : 0) + (index < sizes.length - 1 ? half : 0)
+  return `${sizes[index]} 1 ${basis}px`
+}
+
 function SplitHandle({ layout, index, onResize, outer }: { layout: Extract<Layout, { type: 'split' }>; index: number; onResize: (sizes: number[]) => void; outer?: true }) {
   const [dragging, setDragging] = useState(false)
   const sizes = layout.sizes, pair = sizes[index - 1] + sizes[index]
@@ -419,7 +427,7 @@ function SplitHandle({ layout, index, onResize, outer }: { layout: Extract<Layou
     return (horizontal ? parent.clientWidth : parent.clientHeight) - (sizes.length - 1) * SPLIT_HANDLE_SIZE
   }
   return <div className={`workspace-handle ${layout.dir}${dragging ? ' dragging' : ''}`} role="separator" tabIndex={0}
-    style={{ flexBasis: SPLIT_HANDLE_SIZE, order: outer ? 1 : undefined }} aria-label={translate('workspace:resizePane')} title={translate('workspace:resizeGroupHint')} aria-orientation={horizontal ? 'vertical' : 'horizontal'}
+    style={{ flexBasis: dividerWidth, ['--hit-size' as string]: `${SPLIT_HANDLE_SIZE}px`, order: outer ? 1 : undefined }} aria-label={translate('workspace:resizePane')} title={translate('workspace:resizeGroupHint')} aria-orientation={horizontal ? 'vertical' : 'horizontal'}
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(sizes[index - 1] / pair * 100)}
     onKeyDown={e => {
       const keys = horizontal ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']

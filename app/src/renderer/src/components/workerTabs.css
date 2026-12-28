@@ -52,11 +52,10 @@
   min-height: var(--head-h);
   align-items: flex-end;
   gap: 2px;
-  padding: 6px 8px 0;
+  padding-block: 6px 0;
   scrollbar-width: thin;
   border-bottom: 0;
   background: var(--bg-side);
-  box-shadow: inset 0 -1px var(--border);
 }
 .app.advanced .worker-view-bar {
   display: flex;
@@ -64,9 +63,8 @@
   min-width: 0;
   min-height: var(--head-h);
   background: var(--bg);
-  box-shadow: inset 0 -1px var(--border);
 }
-.app.advanced .worker-view-bar > .worker-tabs { flex: 0 1 auto; min-width: 0; background: none; box-shadow: none; }
+.app.advanced .worker-view-bar > .worker-tabs { flex: 0 1 auto; min-width: 0; background: none; }
 .worker-view-controls {
   display: flex;
   align-items: center;
@@ -82,13 +80,6 @@
 .worker-view-controls .cli-info { flex: 0 1 auto; }
 .worker-view-controls .cli-info, .worker-view-transition { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app.advanced .worker-tab > [role="tab"] { height: 100%; padding: 0; border: 0; background: transparent; }
-.app.advanced .worker-tabs > [aria-selected="true"],
-.app.advanced .worker-tab:has(> [aria-selected="true"]) {
-  background: var(--bg);
-  color: var(--fg);
-  border-color: var(--border);
-  border-bottom-color: var(--bg);
-}
 .app.advanced .worker-tabs > [role="tab"]:hover,
 .app.advanced .worker-tab:hover { background: var(--bg-hover); }
 .app.advanced .worker-tab-pin { padding-block: 2px; font-size: 11px; }

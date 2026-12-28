@@ -852,11 +852,11 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .center-area.term-right > .terminal-panel { grid-row: 1; grid-column: 2; border-left: 1px solid var(--border); }
 .center-area.term-tab { grid-template-rows: auto minmax(0, 1fr); }
 .center-area.term-tab > .center-editor, .center-area.term-tab > .terminal-panel { grid-row: 2; grid-column: 1; }
-.center-tabs { display: flex; align-items: flex-end; gap: 2px; height: var(--head-h); padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--bg-side); }
+.center-tabs { display: flex; align-items: flex-end; gap: 2px; height: var(--head-h); padding: 0 8px; border-bottom: var(--strip-border, 1px solid var(--border)); background: var(--bg-side); }
 .center-tabs button { border: none; background: transparent; padding: 5px 12px; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; border-radius: 0; }
 .center-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
 .terminal-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
-.terminal-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-bottom: 1px solid var(--border); background: var(--bg-side); flex: none; min-width: 0; }
+.terminal-head { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-bottom: var(--strip-border, 1px solid var(--border)); background: var(--bg-side); flex: none; min-width: 0; }
 .terminal-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; }
 .terminal-tab { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: var(--radius-sm); font-size: 12px; color: var(--muted); cursor: default; white-space: nowrap; }
 .terminal-tab.on { background: var(--bg); color: var(--fg, inherit); box-shadow: inset 0 -2px 0 var(--accent); }
@@ -1033,7 +1033,7 @@ details.progress-diff { cursor: default; }
   overflow: hidden;
 }
 .app.advanced .advanced-side-panel { grid-column: 1; }
-.app.advanced .center-area { grid-column: 2; margin-inline: var(--pane-inset); background: var(--bg); }
+.app.advanced .center-area { grid-column: 2; margin-inline: var(--pane-inset); background: var(--bg-side); --strip-border: 0; }
 .app.advanced .chat-column { grid-column: 3; margin-inline: var(--pane-inset) 8px; }
 .app.advanced .pane-handle { top: 6px; bottom: 8px; }
 .app.advanced .chat-column .chat-title { font-size: 12px; font-weight: 600; }
