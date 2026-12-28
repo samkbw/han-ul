@@ -88,6 +88,7 @@ function UpdateDialog({ state }: { state: UpdateState }) {
     {ready ? <>
       <p className="update-versions">{t('update:version', { current: state.currentVersion, next: state.version ?? '' })}</p>
       <p>{state.installerFallback ? t('update:useInstaller') : t('update:restartHint')}</p>
+      <p>{t('update:restartStops')}</p>
     </> : <>
       <p className="update-versions">{t('update:current', { version: state?.currentVersion ?? '…' })}</p>
       {state?.version && <p>{t('update:newVersion', { version: state.version })}</p>}

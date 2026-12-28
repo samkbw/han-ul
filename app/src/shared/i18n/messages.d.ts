@@ -1866,6 +1866,7 @@ declare module 'i18next' {
         "noVersion": "No new version available.",
         "ready": "Han-ul update ready",
         "restartHint": "Restart Han-ul to install the new version.",
+        "restartStops": "Restarting ends any running AI tasks and terminals.",
         "disabled": "Update checks are disabled.",
         "notPublished": "The installer is not available yet. Check again later.",
         "connectionError": "Could not reach the update server. Check your connection and try again.",

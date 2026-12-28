@@ -265,7 +265,6 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     allowed(event)
     if (settings.mode === 'none' || installing !== undefined || quitting || releaseOwner === event.sender.id) return
     openPopup(event.sender.id)
-    if (state.status === 'ready' && quietUpdate(settings) && !stagingFailed) return install(true)
     if ((!downloadedFile || retryStaging()) && !staged && state.status !== 'downloading') void check()
   })
   const cancelScheduledCheck = () => {
@@ -409,7 +408,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       }
     }
     retrying = false
-    if (quietUpdate(settings) || settings.mode === 'none') popupOwner = undefined
+    if (settings.mode === 'none') popupOwner = undefined
     publish({ status: 'ready', version, percent: 100, deferred: false, installerFallback: false, message: undefined })
     if (!quitting && !sessionEnding && settings.mode !== 'none' && !quietUpdate(settings)) {
       openReady()

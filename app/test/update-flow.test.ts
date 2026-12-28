@@ -24,7 +24,6 @@ test('update settings default to automatic and quiet, and none disables the read
   assert.equal(quietUpdate({ ...defaults, enableWindowsBackgroundUpdates: false }), false)
   assert.equal(updateMenuLabel({ currentVersion: '1', status: 'ready', settings: { ...defaults, mode: 'none' } }), '업데이트 확인…')
   const main = source('main/update.ts')
-  assert.match(main, /quietUpdate\(settings\) \|\| settings.mode === 'none'\) popupOwner = undefined/)
   assert.match(main, /settings.mode === 'none' \|\| \(!downloadedFile && !staged\)/)
   assert.match(main, /info.releaseNotes/)
   assert.match(main, /pending\?\.version === state.currentVersion/)
@@ -97,6 +96,16 @@ test('only transition progress uses a separate sandboxed window', async () => {
   assert.equal(progressMessage('starting'), '한울 시작 중…')
   assert.equal(progressMessage('preparing'), '업데이트 준비 중…')
   assert.doesNotMatch(entry, /import\('\.\/notice'\)/)
+})
+
+test('an open check window stays for the ready update and the ready menu opens it instead of restarting', () => {
+  const main = source('main/update.ts')
+  assert.match(main, /if \(settings.mode === 'none'\) popupOwner = undefined\s*publish\(\{ status: 'ready'/)
+  const check = /ipcMain.handle\(UPDATE_CHECK_CHANNEL[\s\S]*?\n  \}\)/.exec(main)?.[0] ?? ''
+  assert.match(check, /openPopup\(event.sender.id\)/)
+  assert.doesNotMatch(check, /install\(/)
+  const popup = source('renderer/src/update/UpdateNotice.tsx')
+  assert.match(popup, /ready \? <>[\s\S]*?t\('update:restartStops'\)[\s\S]*?<\/> : <>/)
 })
 
 test('update popup belongs to one renderer and waits for a visible window', () => {
