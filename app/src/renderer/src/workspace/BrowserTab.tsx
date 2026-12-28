@@ -214,7 +214,7 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
     {browser && !!bookmarks.items.length && onOpen && <BookmarkBar {...bookmarks} go={go} open={onOpen} />}
     <AiUseBar view={view} />{error && <div role="alert">{error}</div>}
     <div className="browser-body"><div className="browser-page">
-      {src ? <webview ref={view as never} className="browser-view" src={src} partition={local ? 'hanul-preview' : 'persist:hanul-browser'} /> : <div className="browser-view" />}
+      {src ? <webview ref={view as never} className="browser-view" src={src} allowpopups={local ? undefined : 'true' as never} partition={local ? 'hanul-preview' : 'persist:hanul-browser'} /> : <div className="browser-view" />}
       {!src && <div className="browser-page-note"><BrowserIcon name="globe" /><strong>{t('workspace:enterUrlPrompt')}</strong><span>{t('workspace:urlExample')}</span></div>}
       {failure && <div className="browser-page-note" role="alert"><BrowserIcon name="warning" /><strong>{t('workspace:pageFailed')}</strong>
         <span>{failure.url} <code>{failure.description}</code></span>

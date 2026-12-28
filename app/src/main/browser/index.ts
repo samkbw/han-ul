@@ -45,7 +45,7 @@ export class BrowserTabs {
         prefs.webSecurity = true
         // webview는 기본이 투명이라 한울 테마색이 비친다. 배경은 브라우저 기본값과 페이지가 정하게 한다
         prefs.transparent = false
-        // 화면이 준 위험 속성은 버리고, 새 창 요청은 받아서(allowpopups) 아래 setWindowOpenHandler가 새 탭으로 연다(Codex 데스크톱 앱과 같은 방식)
+        // 화면이 준 위험 속성은 버린다. 새 창 요청은 BrowserTab의 allowpopups 태그 속성으로 받아(여기서 넣으면 늦다) 아래 setWindowOpenHandler가 새 탭으로 연다(Codex 데스크톱 앱과 같은 방식)
         delete params.disablewebsecurity
         delete params.webpreferences
         try {
@@ -61,10 +61,7 @@ export class BrowserTabs {
           params.partition = prefs.partition = local ? PREVIEW_PARTITION : BROWSER_PARTITION
           prefs.plugins = local
           if (local) delete params.allowpopups
-          else {
-            params.allowpopups = ''
-            params.src = browserUrl(params.src)
-          }
+          else params.src = browserUrl(params.src)
         } catch { log.warn('browser', `attach blocked ${params.src}`); event.preventDefault() }
       })
       contents.on('did-attach-webview', (_e, guest) => { if (guest.session !== session.fromPartition(DEVTOOLS_PARTITION)) this.guard(guest, contents) })
