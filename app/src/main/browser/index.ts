@@ -69,7 +69,7 @@ export class BrowserTabs {
     })
   }
   send(event: BrowserEvent, target?: BrowserWindow): void { const win = target ?? this.window(); if (win && !win.isDestroyed()) win.webContents.send(BROWSER_EVENT, event) }
-  openResult(win: BrowserWindow, projectId: string, target: ResultTarget): Promise<string> {
+  openResult(win: BrowserWindow, projectId: string, target: ResultTarget, source: OpenResultRequest['source']): Promise<string> {
     return new Promise((resolve, reject) => {
       const sender = win.webContents
       const requestId = randomUUID()
@@ -85,7 +85,7 @@ export class BrowserTabs {
       const timer = setTimeout(closed, timeout)
       this.resultRequests.set(requestId, { sender, projectId, finish })
       sender.once('destroyed', closed)
-      try { sender.send(BROWSER_EVENT, { type: 'openResult', requestId, projectId, expiresAt: Date.now() + timeout, target } satisfies OpenResultRequest) }
+      try { sender.send(BROWSER_EVENT, { type: 'openResult', source, requestId, projectId, expiresAt: Date.now() + timeout, target } satisfies OpenResultRequest) }
       catch { finish(null) }
     })
   }

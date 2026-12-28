@@ -372,7 +372,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
     external: async () => assert.fail('unexpected external browser'),
     open: async (_, target) => new Promise<string>(resolve => {
       replyResult = id => { assert.ok(id); resolve(id) }
-      sendBrowser({ type: 'openResult', projectId: project, target, requestId: file, expiresAt: Date.now() + 5000 })
+      sendBrowser({ type: 'openResult', source: 'ai', projectId: project, target, requestId: file, expiresAt: Date.now() + 5000 })
     })
   })
   const tabIdOf = (result: Awaited<ReturnType<typeof openResult>>) => 'tabId' in result ? result.tabId : undefined
@@ -780,6 +780,23 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   await flush()
   render()
   assert.equal(state.tabs[tabIdOf(await nextPage)!].kind, 'activity')
+
+  // 사용자가 누른 대화 링크는 따라보는 중에도 자기 탭에서 앞에 열린다.
+  const activityPage = activityTab(state, 'browser')?.key
+  for (const target of [{ kind: 'browser', url: 'https://example.test/clicked' }, { kind: 'preview', path: 'clicked.md', format: 'markdown', outside: false }] as const) {
+    assert.equal(render().active, true)
+    const opened = new Promise<string | null>(resolve => { replyResult = resolve })
+    sendBrowser({ type: 'openResult', source: 'user', projectId: project, target, requestId: target.kind, expiresAt: Date.now() + 5000 })
+    await flush()
+    render()
+    const id = await opened
+    assert.equal(state.tabs[id!].kind, target.kind)
+    assert.equal(state.outer.active, target.kind)
+    assert.equal(activityTab(state, 'browser')?.key, activityPage)
+    tabs.selectWorkspaceKind('activity')
+  }
+  await tabs.closeTabs({ tabId: FILE_PREVIEW_ID })
+  assert.equal(render().active, true)
 
   const savedProject = project
   project = 'saved-preview'

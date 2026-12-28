@@ -151,9 +151,9 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
     if (event.projectId !== projectId || event.expiresAt <= Date.now()) { reply(null); return }
     if (ready !== projectId) return
-    const { target } = event
+    const { target, source } = event
     if (appliedResult.current?.id !== event.requestId) {
-      const activity = interaction?.current?.canFollow(target.kind) === true
+      const activity = source === 'ai' && interaction?.current?.canFollow(target.kind) === true
       appliedResult.current = { id: event.requestId, activity }
       if (activity) {
         const w = current.current.store
@@ -165,9 +165,10 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
         else w.open({ kind: 'activity', key: target.path, title: target.path.split('/').at(-1) ?? target.path,
           state: { view: 'preview', format: target.format, outside: target.outside } }, { background: true })
       } else {
-        if (target.kind === 'browser') current.current.store.open(newBrowserTab(target.url), { preview: false, background: !!interaction?.current?.enabled })
-        else showFilePreview(target.path, { format: target.format, outside: target.outside }, 'ai')
-        if (!interaction?.current?.enabled) current.current.revealResult?.()
+        const background = source === 'ai' && !!interaction?.current?.enabled
+        if (target.kind === 'browser') workspace.open(newBrowserTab(target.url), { preview: false, background })
+        else showFilePreview(target.path, { format: target.format, outside: target.outside }, source)
+        if (!background) current.current.revealResult?.()
       }
       return
     }

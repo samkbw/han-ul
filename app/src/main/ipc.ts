@@ -577,7 +577,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       external: url => openOutside(url, shell),
       open: (win, target) => {
         if (!workspaceWindow(win, projectId!)) throw new Error(t('main:projectWindowChanged'))
-        return browsers.openResult(win, projectId!, target)
+        return browsers.openResult(win, projectId!, target, 'ai')
       }
     })
     if (!result.opened && result.reason === 'advanced_mode_required') {
@@ -842,9 +842,9 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'links.openInWorkspace': (id, kind, input) => logOp('links', `open ${kind}`, async () => {
       const win = caller()
       if (!win || !workspaceWindow(win, id)) throw new Error(t('main:advancedOnly'))
-      if (kind === 'browser') return browsers.openResult(win, id, { kind, url: browserUrl(webUrl(input)) })
+      if (kind === 'browser') return browsers.openResult(win, id, { kind, url: browserUrl(webUrl(input)) }, 'user')
       if (kind !== 'preview') throw new Error(t('main:openMethod'))
-      return browsers.openResult(win, id, { kind, ...await preparePreview(win, id, input) })
+      return browsers.openResult(win, id, { kind, ...await preparePreview(win, id, input) }, 'user')
     }),
     'accounts.list': async () => {
       await windowShown

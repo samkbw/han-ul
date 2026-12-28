@@ -758,7 +758,8 @@ export interface ActiveInputSession {
 export type PreviewFileTarget = { path: string; format: 'markdown' | 'web' | 'mermaid'; outside: boolean }
 export type ResultTarget = { kind: 'browser'; url: string } | ({ kind: 'preview' } & PreviewFileTarget)
 export type ResolvedFile = { absolutePath: string; outside: boolean; relPath: string; isDirectory: boolean; previewFormat?: PreviewFileTarget['format'] }
-export type OpenResultRequest = { type: 'openResult'; requestId: string; projectId: string; expiresAt: number; target: ResultTarget }
+/** source: 사용자가 대화 링크를 눌렀는지, AI가 화면을 열었는지 */
+export type OpenResultRequest = { type: 'openResult'; source: 'user' | 'ai'; requestId: string; projectId: string; expiresAt: number; target: ResultTarget }
 export type BrowserEvent = { type: 'open'; url: string }
   | { type: 'resultNotice'; message: string } | { type: 'shortcut'; id: ShortcutId } | { type: 'shortcutKeys'; keys: ShortcutKeys } | OpenResultRequest
   /** AI가 브라우저 탭을 쓰는 중. conversationId가 없으면 다 씀 */
