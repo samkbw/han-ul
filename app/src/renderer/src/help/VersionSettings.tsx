@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { UpdateWindow } from '../update/UpdateNotice'
 import { checkUpdates } from './actions'
 import { useUpdateState } from '../update/useUpdateState'
-import { updateMenuLabel, type UpdateSettings } from '@shared/update'
+import { updateInProgress, updateMenuLabel, type UpdateSettings } from '@shared/update'
 
 export function VersionSettings() {
   const [version, setVersion] = useState('')
@@ -22,7 +22,7 @@ export function VersionSettings() {
     <h3>{t('settings:updates')}</h3>
     <div className="card-row">
       <span>{t('settings:version', { version })}</span>
-      <button type="button" disabled={settings?.mode === 'none'} onClick={() => void checkUpdates()}>{updateMenuLabel(update)}</button>
+      <button type="button" disabled={settings?.mode === 'none'} onClick={() => void checkUpdates()}>{updateMenuLabel(update)}{updateInProgress(update) && <span className="spinner update-menu-progress" aria-hidden="true" />}</button>
     </div>
     {settings && <>
       <label className="field"><span>{t('settings:updateMode')}</span>

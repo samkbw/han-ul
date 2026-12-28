@@ -25,12 +25,12 @@ function Key({ id }: { id: ShortcutId }) {
   const label = useKeyLabel(id)
   return label ? <kbd>{label}</kbd> : null
 }
-function Item({ label, shortcut, keys, action, onRun, title }: {
+function Item({ label, shortcut, keys, action, onRun, title, busy }: {
   /** keys: 바꿀 수 없는 고정 키(확대/축소처럼 본체가 받는 키) */
-  label: string; shortcut?: ShortcutId; keys?: string; action?: () => void; onRun: (fn: () => void) => void; title?: string
+  label: string; shortcut?: ShortcutId; keys?: string; action?: () => void; onRun: (fn: () => void) => void; title?: string; busy?: boolean
 }) {
   return <button type="button" role="menuitem" className="open-menu-entry" disabled={!action} title={title} onClick={() => action && onRun(action)}>
-    <span>{label}</span>{shortcut ? <Key id={shortcut} /> : keys && <kbd>{keys}</kbd>}
+    <span>{label}{busy && <span className="spinner update-menu-progress" aria-hidden="true" />}</span>{shortcut ? <Key id={shortcut} /> : keys && <kbd>{keys}</kbd>}
   </button>
 }
 const separator = <div className="menu-sep" role="separator" />
@@ -157,7 +157,7 @@ export function MenuBar({ current, recent, onOpen, onRemove, actions }: {
       <Item label={t('menu:reportIssue')} action={() => void openGithub('issue')} onRun={run} />
       <Item label={t('menu:openLogs')} action={() => void openLogs()} onRun={run} />
       {separator}
-      <Item label={updateMenuLabel(update)} action={update?.settings?.mode === 'none' ? undefined : () => void checkUpdates()} onRun={run} />
+      <Item label={updateMenuLabel(update)} busy={updateInProgress(update)} action={update?.settings?.mode === 'none' ? undefined : () => void checkUpdates()} onRun={run} />
       <Item label={t('menu:licenses')} action={() => setLicenses(true)} onRun={run} />
       <Item label={t('menu:about')} action={() => setAbout(true)} onRun={run} />
     </>

@@ -76,3 +76,10 @@ test('GitHub release notes use the public API without credentials', () => {
   assert.match(help, /https:\/\/api\.github\.com\/repos\/samkbw\/han-ul\/releases\/tags\/v/)
   assert.doesNotMatch(help, /Authorization|GH_TOKEN|GITHUB_TOKEN/)
 })
+
+test('the update menu item and the settings button show the spinner while an update is prepared', () => {
+  const menu = source('renderer/src/components/MenuBar.tsx')
+  assert.match(menu, /<Item label=\{updateMenuLabel\(update\)\} busy=\{updateInProgress\(update\)\}/)
+  assert.match(menu, /\{label\}\{busy && <span className="spinner update-menu-progress"/)
+  assert.match(source('renderer/src/help/VersionSettings.tsx'), /updateMenuLabel\(update\)\}\{updateInProgress\(update\) && <span className="spinner update-menu-progress"/)
+})
