@@ -212,7 +212,8 @@ export type CodexRow =
   | { kind: 'message'; message: Message; turn?: CodexTurn }
   | { kind: 'turn'; turn: CodexTurn; open: boolean }
   | { kind: 'elapsed'; id: string; elapsedMs: number }
-  | { kind: 'group'; id: string; entries: CodexEntry[]; turn?: CodexTurn }
+  /** live: 진행 중인 턴의 마지막 작업 구간이라 뒤에 도구가 더 이어질 수 있다 */
+  | { kind: 'group'; id: string; entries: CodexEntry[]; turn?: CodexTurn; live?: boolean }
   | { kind: 'images'; id: string; messages: Message[] }
 
 export function codexRows(items: (Message | ClaudeGroup)[], turns: ReadonlyMap<string, CodexTurn>, isOpen: (turn: CodexTurn) => boolean): (CodexRow | ClaudeGroup)[] {
@@ -251,10 +252,13 @@ export function codexRows(items: (Message | ClaudeGroup)[], turns: ReadonlyMap<s
       else rows.push(group = { kind: 'group', id: message.id, entries, turn })
     } else {
       // 글이 아직 없는 답변은 화면에 없으므로 묶음을 끊지 않는다
-      if (message.activity || message.role !== 'lead' || message.text.trim()) group = undefined
+      // 진행 중인 압축도 묶음을 끊지 않는다. 끝나면 끊는다
+      const compacting = message.activity?.type === 'contextCompaction' && message.activity.status === 'inProgress'
+      if (!compacting && (message.activity || message.role !== 'lead' || message.text.trim())) group = undefined
       rows.push({ kind: 'message', message, turn })
     }
   }
+  if (group?.turn?.state === 'working') group.live = true
   return rows
 }
 
@@ -358,9 +362,22 @@ export function groupSummary(entries: CodexEntry[]): string {
 
 const calledTools = (count: number) => count === 1 ? t('chat:codexCalledOnce') : t('chat:codexCalledTimes', { number: count })
 
-export function groupTitle(entries: CodexEntry[]): string {
-  const running = entries.findLast(entry => entry.state === 'running')
-  if (!running) return groupSummary(entries)
+/** 도구 사이에 멈춘 묶음이 생각 문구로 바뀌기까지의 시간(공식 값). 읽기·검색·목록은 그 제목을 유지한다 */
+export function thinkingDelay(entries: CodexEntry[], live = false): number | undefined {
+  const last = entries.at(-1)!
+  if (!live || exploration(last) || entries.some(entry => entry.state === 'running')) return
+  return last.action && last.state === 'done' ? 1000 : 5000
+}
+
+export function groupTitle(entries: CodexEntry[], live = false): string {
+  let running = entries.findLast(entry => entry.state === 'running')
+  if (!running) {
+    if (!live) return groupSummary(entries)
+    // 도구가 끝나도 구간이 이어지는 동안은 직전 제목을 남긴다
+    const last = entries.at(-1)!
+    if (last.action?.type === 'unknown' && last.state === 'done') return commandTitle(last, { grouped: true })
+    running = { ...last, state: 'running' }
+  }
   if (running.activity.type === 'fileChange') return t('chat:codexEditing')
   if (running.action?.type !== 'unknown') return entryTitle(running)
   const commands = entries.filter(entry => entry.action?.type === 'unknown').length
@@ -428,18 +445,26 @@ export function changeTitle({ state }: CodexEntry, { path, change }: NonNullable
   return t(change === 'create' ? 'chat:codexCreatedFile' : change === 'delete' ? 'chat:codexDeletedFile' : 'chat:codexEditedFile', { name })
 }
 
+/** 표시 제목이 없는 도구는 이름을 문장처럼 읽히게 바꾼다 */
+function readableName(name: string): string {
+  const words = name.replace(/([a-z\d])([A-Z])/g, '$1 $2').split(/[\s_-]+/).filter(Boolean).join(' ').toLowerCase()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
+}
+
 /** 명령 원문을 펼칠 수 있는 항목(unknown 명령)은 commandTitle을 쓴다 */
 export function entryTitle(entry: CodexEntry): string {
   const { activity, action } = entry
   const running = entry.state === 'running'
   if (action?.type === 'read') {
     const skill = skillName(entry)
-    if (running) return t('chat:codexReading', { target: skill ?? action.name })
+    if (running) return skill ? t('chat:codexReadingSkill', { name: skill }) : t('chat:codexReading', { target: action.name })
     return skill ? t('chat:codexReadSkill', { name: skill }) : t('chat:codexReadPath', { path: action.name })
   }
-  if (action?.type === 'listFiles') return running ? t('chat:codexListing') : action.path ? t('chat:codexListedPath', { path: action.path }) : t('chat:codexListed')
+  const folder = action?.type !== 'unknown' && action?.path ? fileName(action.path.replace(/[\\/]+$/, '')) : ''
+  if (action?.type === 'listFiles') return running ? folder ? t('chat:codexListingFolder', { folder }) : t('chat:codexListing') : action.path ? t('chat:codexListedPath', { path: action.path }) : t('chat:codexListed')
   if (action?.type === 'search') {
-    if (running) return t('chat:codexSearching')
+    if (running) return action.query ? t('chat:codexSearchingQuery', { query: action.query })
+      : folder ? t('chat:codexSearchingFolder', { folder }) : t('chat:codexSearching')
     if (!action.query) return t('chat:codexSearchedFiles')
     return action.path ? t('chat:codexSearchedPath', { query: action.query, path: action.path }) : t('chat:codexSearchedQuery', { query: action.query })
   }
@@ -448,7 +473,7 @@ export function entryTitle(entry: CodexEntry): string {
       if (activity.changes?.length === 1) return changeTitle(entry, activity.changes[0])
       return running ? t('chat:codexEditing') : groupSummary([entry])
     case 'webSearch': return t(running ? 'chat:codexWebSearching' : 'chat:codexWebSearched', { detail: webSearchDetail(activity) })
-    case 'mcpToolCall': return [activity.server, activity.name].filter(Boolean).join(' ')
+    case 'mcpToolCall': case 'dynamicToolCall': return activity.displayTitle ?? readableName(activity.name)
     default: return activity.name
   }
 }

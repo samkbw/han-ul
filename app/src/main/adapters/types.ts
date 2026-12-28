@@ -161,7 +161,7 @@ function codexItemContent(item: any): Partial<TranscriptActivity> {
     case 'fileChange': return item.changes ? { changes: fileChangeList(item.changes) } : {}
     case 'mcpToolCall': return {
       ...value('input', item.arguments), ...value('output', item.result), ...value('error', item.error),
-      ...text('appName', item.appContext?.appName ?? item.appContext?.connectorId), ...text('mcpAppResourceUri', item.mcpAppResourceUri)
+      ...text('appName', item.appContext?.appName ?? item.appContext?.connectorId), ...text('displayTitle', item.appContext?.actionName), ...text('mcpAppResourceUri', item.mcpAppResourceUri)
     }
     case 'dynamicToolCall': return { ...text('namespace', item.namespace), ...value('input', item.arguments), ...value('output', item.contentItems) }
     case 'webSearch': return { ...text('query', item.query), ...value('action', item.action) }

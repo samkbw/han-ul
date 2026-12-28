@@ -1034,7 +1034,8 @@ export class CodexAdapter implements Adapter {
           const activity = codexActivityWithDiffs(p.item, p.item?.changes ?? approvalItem?.changes)
           if (opts.role === 'lead' && typeof p.item?.id === 'string') {
             if (activity) queue?.push({ t: 'activity', id: p.item.id, activity: activity.type === 'commandExecution' && m.method === 'item/started' && typeof p.startedAtMs === 'number'
-              ? { ...activity, startedAtMs: p.startedAtMs } : activity })
+              ? { ...activity, startedAtMs: p.startedAtMs }
+              : activity.type === 'contextCompaction' ? { ...activity, status: m.method === 'item/started' ? 'inProgress' : 'completed' } : activity })
             if (m.method === 'item/started' && (p.item.type === 'agentMessage' || p.item.type === 'plan'))
               queue?.push({ t: 'text', id: p.item.id, delta: '', ...(typeof p.item.phase === 'string' ? { phase: p.item.phase } : {}) })
           }

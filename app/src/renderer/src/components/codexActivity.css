@@ -20,5 +20,18 @@
 .codex-activity .codex-copy { position: absolute; top: 0; right: 0; opacity: 0; }
 .codex-command:hover .codex-copy, .codex-output:hover .codex-copy, .codex-activity .codex-copy:focus-visible { opacity: 1; }
 .codex-result { min-height: 1.4em; margin-top: 4px; }
+.codex-raw-button { justify-self: start; }
+.codex-tool-image { justify-self: start; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.codex-tool-image > img { display: block; max-width: 100%; max-height: 12rem; border-radius: var(--radius); object-fit: contain; }
+.codex-raw { width: min(88vw, 900px); }
+.codex-raw-title { margin-inline-end: 32px; overflow-wrap: anywhere; }
+.codex-activity .codex-raw pre { max-height: 32rem; margin-top: 8px; }
+.codex-stats { margin-inline-start: 6px; }
+.codex-diff { margin-top: 4px; }
+.codex-diff > .codex-stats { margin-inline-start: 0; }
+.codex-diff pre { max-height: 15rem; overflow: auto; }
+.codex-file-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.codex-file-dot[data-change="delete"] { background: var(--danger); }
 .codex-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }
 .codex-tool pre { max-height: 9rem; overflow: auto; padding: 8px 10px; border-radius: var(--radius); background: var(--bg-soft); white-space: pre-wrap; }
+.codex-tool .codex-tool-error { max-height: 12rem; }

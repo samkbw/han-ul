@@ -7,7 +7,7 @@ import path from 'node:path'
 import { mapClaudeMessages, parseCodexTurns } from '../src/main/transcript'
 import { withLocalCommands } from '../src/main/transcript/local-command'
 import {
-  codexEntries, codexRows, codexTurns, commandLabel, commandParts, commandResult, commandTitle, entryTitle, groupSummary, groupTitle,
+  codexEntries, codexRows, codexTurns, commandLabel, commandParts, commandResult, commandTitle, entryTitle, groupSummary, groupTitle, thinkingDelay,
   repeatedCommands, singleEntry, turnTitle, webSearchDetail
 } from '../src/renderer/src/codexActivities'
 import { appendCommandOutput, applyTranscriptEvent, type Message, type TranscriptEvent } from '../src/shared/ipc-types'
@@ -180,7 +180,7 @@ test('Codex group summaries count by type in the official order', () => {
   assert.equal(groupSummary(entries), new Intl.ListFormat('ko', { type: 'unit' }).format(parts))
   const title = (id: string) => entryTitle(entries.find(entry => entry.id === id)!)
   assert.deepEqual(['r', 'r3', 's', 's2', 'l', 'm', 'w'].map(title),
-    ['a.ts 읽음', 'pdf 스킬 읽음', 'src에서 x 검색함', '파일 검색함', '파일 목록 작성함', 'desk open', '웹 검색 완료 q'])
+    ['a.ts 읽음', 'pdf 스킬 읽음', 'src에서 x 검색함', '파일 검색함', '파일 목록 작성함', 'Open', '웹 검색 완료 q'])
   assert.deepEqual([singleEntry([entries[0]])?.id, singleEntry(entries.filter(entry => entry.id === 'r'))], ['a', undefined])
   const [stopped] = entriesOf([user('u'), { ...edit('n', []), status: 'inProgress', changes: [{ path: 'new.ts', kind: { type: 'add' }, diff: '' }] }], 'interrupted')
   assert.equal(groupSummary([stopped]), '파일 생성을 중지했습니다')
@@ -207,6 +207,28 @@ test('Codex command titles, results and repeats follow status', () => {
   const repeats = entriesOf([user('u'), same('1'), same('2'), same('3', { exitCode: 1, status: 'failed' }), same('4'), same('5'), same('6', { cwd: 'D:/other' })])
   assert.deepEqual(repeatedCommands(repeats, () => false).map(entries => entries.map(entry => entry.id)), [['1', '2'], ['3'], ['4', '5'], ['6']])
   assert.deepEqual(repeatedCommands(repeats, entry => entry.id === '2').map(entries => entries.map(entry => entry.id)), [['1'], ['2'], ['3'], ['4', '5'], ['6']])
+})
+
+test('Codex keeps the last title between tools and only a finished compaction ends the group', () => {
+  const read = run('r', { commandActions: [{ type: 'read', command: 'cat a.ts', name: 'a.ts', path: 'a.ts' }] })
+  const live = (...items: object[]) => {
+    const messages = history(codexTurn([user('u'), ...items], 'inProgress'))
+    const row = codexRows(messages, codexTurns(messages, true), () => false).findLast(row => 'kind' in row && row.kind === 'group')
+    assert.ok(row && 'entries' in row)
+    return row
+  }
+  const check = (row: ReturnType<typeof live>) => [groupTitle(row.entries, row.live), thinkingDelay(row.entries, row.live)]
+  assert.deepEqual(check(live(run('a'), run('b', { durationMs: 2000 }))), ['2초 만에 cmd b 실행됨', 1000])
+  assert.deepEqual(check(live(run('a'), edit('c', ['x.ts', 'y.ts']))), ['파일 수정 중', 5000])
+  assert.deepEqual(check(live(run('a'), read)), ['읽는 중인 a.ts', undefined])
+  assert.deepEqual(check(live(run('a'), run('b', { status: 'inProgress', exitCode: null }))), ['명령 2개 실행 중', undefined])
+  // 뒤에 글이 나오면 구간이 닫혀 완료 집계로 바뀐다
+  assert.deepEqual(check(live(run('a'), run('b'), say('mid', 'commentary'))), ['명령 2개를 실행했습니다', undefined])
+  const messages = history(codexTurn([user('u'), run('a'), { type: 'contextCompaction', id: 'zip' }, run('b')], 'inProgress'))
+  const zip = messages.find(message => message.id === 'zip')!
+  const groups = (status: string) => layout(messages.map(message => message === zip ? { ...zip, activity: { ...zip.activity!, status } } : message), { active: true })
+  assert.deepEqual(groups('inProgress'), ['u', ['a', 'b'], 'zip'])
+  assert.deepEqual(groups('completed'), ['u', ['a'], 'zip', ['b']])
 })
 
 test('Codex splits a command only when every part surely ran', () => {

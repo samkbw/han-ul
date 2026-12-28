@@ -1,13 +1,14 @@
 import { t } from '../../../shared/i18n'
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { Message } from '@shared/ipc-types'
 import {
-  changeTitle, commandResult, commandTitle, entryTitle, groupTitle, repeatedCommands, repeatedTitle, singleEntry, turnDuration, turnTitle,
+  changeTitle, commandResult, commandTitle, entryTitle, groupTitle, repeatedCommands, repeatedTitle, singleEntry, thinkingDelay, turnDuration, turnTitle,
   type CodexEntry, type CodexRow, type CodexTurn
 } from '../codexActivities'
 import { formatElapsed } from '../progress'
 import { CopyButton } from './CopyButton'
-import { ProgressDiffs } from './ProgressCards'
+import { activityDiffFiles } from './ProgressCards'
+import { ImagePreview } from './SentFiles'
 import { useWorkerClock } from './WorkerTabs'
 import './codexActivity.css'
 
@@ -21,26 +22,34 @@ export interface CodexExpansion {
   toggleTurn: (turn: CodexTurn) => void
 }
 
-export function useCodexExpansion(scope: string | undefined): CodexExpansion {
-  const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map())
-  const full = useCallback((key: string) => `${scope ?? ''}\n${key}`, [scope])
+/** 대화를 옮겨 다녀도 남고, 앱을 끄면 사라진다 */
+const expansionChoices = new Map<string, Map<string, boolean>>()
+
+export function useCodexExpansion(scope = ''): CodexExpansion {
+  const [version, changed] = useReducer((n: number) => n + 1, 0)
   return useMemo(() => {
-    const isOpen = (key: string) => choices.get(full(key)) ?? false
+    const choices = expansionChoices.get(scope) ?? new Map<string, boolean>()
+    const set = (key: string, open: boolean) => {
+      expansionChoices.set(scope, choices.set(key, open))
+      changed()
+    }
+    const isOpen = (key: string) => choices.get(key) ?? false
     // 턴의 작업을 하나라도 펼쳐 본 적이 있으면 턴이 끝나도 접지 않는다
-    const isTurnOpen = (turn: CodexTurn) => choices.get(full(`turn:${turn.id}`)) ?? isOpen(`used:${turn.id}`)
+    const isTurnOpen = (turn: CodexTurn) => choices.get(`turn:${turn.id}`) ?? isOpen(`used:${turn.id}`)
     return {
       isOpen, isTurnOpen,
-      toggle: (key, turn) => setChoices(previous => {
-        const next = new Map(previous).set(full(key), !previous.get(full(key)))
-        return turn && next.get(full(key)) ? next.set(full(`used:${turn.id}`), true) : next
-      }),
-      toggleTurn: turn => setChoices(previous => new Map(previous).set(full(`turn:${turn.id}`), !isTurnOpen(turn)))
+      toggle: (key, turn) => {
+        if (turn && !isOpen(key)) set(`used:${turn.id}`, true)
+        set(key, !isOpen(key))
+      },
+      toggleTurn: turn => set(`turn:${turn.id}`, !isTurnOpen(turn))
     }
-  }, [choices, full])
+    // version: 저장한 선택이 바뀌면 새 객체를 돌려줘 대화를 다시 그린다
+  }, [scope, version])
 }
 
 function Disclosure({ title, open, onToggle, running, children, className = '' }: {
-  title: string; open: boolean; onToggle: () => void; running?: boolean; children: ReactNode; className?: string
+  title: ReactNode; open: boolean; onToggle: () => void; running?: boolean; children: ReactNode; className?: string
 }) {
   return <div className={`chat-activity codex-activity ${className}`}>
     <button type="button" className="codex-summary" aria-expanded={open} onClick={onToggle}>
@@ -61,10 +70,18 @@ export function CodexElapsed({ elapsedMs }: { elapsedMs: number }) {
 
 export function CodexGroup({ row, expansion }: { row: Extract<CodexRow, { kind: 'group' }>; expansion: CodexExpansion }) {
   const single = singleEntry(row.entries)
+  const delay = single ? undefined : thinkingDelay(row.entries, row.live)
+  const last = row.entries.at(-1)!.id
+  const [thinkingAfter, setThinkingAfter] = useState<string>()
+  useEffect(() => {
+    if (delay === undefined) return
+    const timer = setTimeout(() => setThinkingAfter(last), delay)
+    return () => clearTimeout(timer)
+  }, [delay, last])
   if (single) return <CodexItem entry={single} turn={row.turn} expansion={expansion} grouped={false} />
   const key = `group:${row.id}`
   const open = expansion.isOpen(key)
-  return <Disclosure title={groupTitle(row.entries)} open={open} running={row.entries.some(entry => entry.state === 'running')} onToggle={() => expansion.toggle(key, row.turn)}>
+  return <Disclosure title={delay !== undefined && thinkingAfter === last ? t('chat:codexThinking') : groupTitle(row.entries, row.live)} open={open} running={row.entries.some(entry => entry.state === 'running')} onToggle={() => expansion.toggle(key, row.turn)}>
     <div className="codex-group">
       {repeatedCommands(row.entries, entry => expansion.isOpen(`command:${entry.id}`)).map(entries => entries.length > 1
         ? <RepeatedCommands key={entries[0].id} entries={entries} turn={row.turn} expansion={expansion} />
@@ -86,25 +103,78 @@ export function CodexItem({ entry, turn, expansion, grouped }: { entry: CodexEnt
   const command = entry.action?.type === 'unknown'
   const key = `${command ? 'command' : 'item'}:${entry.id}`
   const open = expansion.isOpen(key)
+  const changes = entry.activity.type === 'fileChange' ? entry.activity.changes ?? [] : []
+  if (changes.length === 1) return <FileChange entry={entry} change={changes[0]} open={open} onToggle={() => expansion.toggle(key, turn)} />
   const title = command ? commandTitle(entry, { grouped, expanded: open, now }) : entryTitle(entry)
-  const body = command ? <ShellBody entry={entry} /> : itemBody(entry)
+  const body = command ? <ShellBody entry={entry} /> : changes.length ? <div className="codex-group">{changes.map((change, index) => {
+    const file = `file:${entry.id}:${index}`
+    return <FileChange key={index} entry={entry} change={change} open={expansion.isOpen(file)} onToggle={() => expansion.toggle(file, turn)} />
+  })}</div> : toolBody(entry)
   if (!body) return <div className="chat-activity codex-activity" role={running ? 'status' : undefined}>{title}</div>
   return <Disclosure title={title} open={open} running={running} onToggle={() => expansion.toggle(key, turn)}>{body}</Disclosure>
 }
 
-function itemBody(entry: CodexEntry): ReactNode {
+const MAX_DIFF = 1_048_576
+
+function FileChange({ entry, change, open, onToggle }: { entry: CodexEntry; change: NonNullable<Activity['changes']>[number]; open: boolean; onToggle: () => void }) {
+  const diffs = entry.activity.diffs?.filter(diff => diff.path === change.path) ?? []
+  const large = diffs.some(diff => diff.text.length > MAX_DIFF)
+  const lines = large ? [] : activityDiffFiles(diffs).flatMap(file => file.lines)
+  const added = lines.filter(line => line.kind === 'add').length, deleted = lines.filter(line => line.kind === 'del').length
+  const stats = (added > 0 || deleted > 0) && <span className="codex-stats"><span className="diff-add">+{added}</span> <span className="diff-del">-{deleted}</span></span>
+  // 적용이 끝난 파일을 펼치면 수치는 상세로 옮긴다
+  const inside = open && entry.state === 'done'
+  const title = <span title={change.path}>{changeTitle(entry, change)}{change.change !== 'edit' && <span className="codex-file-dot" data-change={change.change} aria-hidden="true" />}{!inside && stats}</span>
+  const running = entry.state === 'running'
+  if (!large && !lines.length) return <div className="chat-activity codex-activity" role={running ? 'status' : undefined}>{title}</div>
+  return <Disclosure title={title} open={open} running={running} onToggle={onToggle}>
+    <div className="codex-diff">
+      {inside && stats}
+      {large ? <div>{t('chat:codexDiffTooLarge')}</div>
+        : <pre>{lines.map((line, index) => <span key={index} className={`diff-line diff-${line.kind}`}>{line.text}{'\n'}</span>)}</pre>}
+    </div>
+  </Disclosure>
+}
+
+/** 결과를 먼저 보이고, 입력값은 원본 보기에만 둔다 */
+function toolBody(entry: CodexEntry): ReactNode {
   const { activity } = entry
-  if (activity.type === 'fileChange') {
-    if (activity.diffs?.length) return <ProgressDiffs diffs={activity.diffs} />
-    return (activity.changes?.length ?? 0) > 1 && <div className="codex-group">{activity.changes!.map((change, index) => <div key={index} title={change.path}>{changeTitle(entry, change)}</div>)}</div>
-  }
   if (activity.type !== 'mcpToolCall' && activity.type !== 'dynamicToolCall') return null
-  const output = [activity.error, activity.output].map(contentText).filter(Boolean).join('\n')
+  const mcp = activity.type === 'mcpToolCall'
+  const result = (mcp ? activity.output ?? {} : { content: activity.output }) as { content?: unknown; structuredContent?: unknown }
+  const blocks = Array.isArray(result.content) ? result.content : []
+  const structured = result.structuredContent ?? undefined
+  const error = contentText((activity.error as { message?: unknown } | undefined)?.message ?? activity.error)
   return <div className="codex-tool">
-    {activity.input !== undefined && <pre>{contentText(activity.input)}</pre>}
-    {activity.server && <div>{t('chat:codexRawOutput', { server: activity.server, tool: activity.name })}</div>}
-    {output ? <pre aria-label={t('chat:toolResult')}>{output}</pre> : entry.state !== 'running' && <div>{t('chat:codexNoContent')}</div>}
+    {error && <pre className="codex-tool-error">{error}</pre>}
+    {blocks.map((block, index) => <ContentBlock key={index} block={block} />)}
+    {!error && !blocks.length && structured === undefined && entry.state !== 'running' && <div>{t('chat:codexNoContent')}</div>}
+    {structured !== undefined && <pre aria-label={t('chat:toolResult')}>{JSON.stringify(structured, null, 2)}</pre>}
+    {mcp && entry.state !== 'running' && <RawOutput entry={entry} />}
   </div>
+}
+
+function ContentBlock({ block }: { block: any }) {
+  const [broken, setBroken] = useState(false)
+  const image = block?.type === 'image' && typeof block.data === 'string' ? `data:${block.mimeType};base64,${block.data}`
+    : block?.type === 'inputImage' && typeof block.imageUrl === 'string' && block.imageUrl.startsWith('data:image/') ? block.imageUrl : undefined
+  if (image && !broken) return <ImagePreview image={image} name={t('chat:codexToolImage')} className="codex-tool-image" onError={() => setBroken(true)} />
+  return <pre aria-label={t('chat:toolResult')}>{contentText([block])}</pre>
+}
+
+function RawOutput({ entry: { message, activity } }: { entry: CodexEntry }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => { if (open) dialog.current?.showModal() }, [open])
+  const { server, name: tool, input, durationMs, output } = activity
+  return <>
+    <button type="button" className="ghost small codex-raw-button" onClick={() => setOpen(true)}>{t('chat:codexShowRaw')}</button>
+    {open && <dialog ref={dialog} className="sent-file-dialog codex-raw" onClose={() => setOpen(false)} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
+      <button type="button" className="icon-btn sent-file-close" aria-label={t('common:close')} title={t('chat:closeEsc')} autoFocus onClick={() => dialog.current?.close()}>×</button>
+      <div className="codex-raw-title">{t('chat:codexRawOutput', { server: server ?? '', tool })}</div>
+      <pre>{JSON.stringify({ callId: message.id, invocation: { server, tool, arguments: input }, durationMs, result: output }, null, 2)}</pre>
+    </dialog>}
+  </>
 }
 
 function contentText(content: unknown): string {
