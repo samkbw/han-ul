@@ -18,7 +18,7 @@ import { useFollowDiff, workingDiffTab } from '../follow/diffTabs'
 import { followFileComparison, isFollowDiffTab } from '../follow/changes'
 import { editorPreviewFormat, FILE_PREVIEW_ID, isLockedPreview, samePreviewPath } from '../preview/files'
 import './workspace.css'
-import { BROWSER_DEVTOOLS_EVENT } from './BrowserTab'
+import { BROWSER_DEVTOOLS_EVENT, BrowserTabIcon } from './BrowserTab'
 import { EmptyBrowser } from './EmptyBrowser'
 import { ActivityWorkspace } from './ActivityWorkspace'
 import { activityTabs } from './activityTabs'
@@ -237,7 +237,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
             w.pin(id); console.info(`[작업 영역] pin ${id}`)
           }}
           onKeyDown={e => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); w.activate(id) } }}>
-          {getTabKind(item.kind)?.icon}{(() => { const file = t.getViewFile(id); const kind = gitKindOf(gitMarks, file?.relPath); return <span className={`${item.preview ? 'preview' : ''}${kind ? ` git-name git-${kind}` : ''}`}>{isFollow && followDiff ? followDiff.path.split('/').at(-1) ?? tabTitle(item) : tabTitle(item)}</span> })()}
+          <BrowserTabIcon id={id}>{getTabKind(item.kind)?.icon}</BrowserTabIcon>{(() => { const file = t.getViewFile(id); const kind = gitKindOf(gitMarks, file?.relPath); return <span className={`${item.preview ? 'preview' : ''}${kind ? ` git-name git-${kind}` : ''}`}>{isFollow && followDiff ? followDiff.path.split('/').at(-1) ?? tabTitle(item) : tabTitle(item)}</span> })()}
           {/* 브라우저 탭은 Chrome처럼 고정 개념이 없다 */}
           {kind === 'preview' && <button type="button" data-workspace-control className={`workspace-pin workspace-lock ${isLockedPreview(id) ? 'pinned' : ''}`} aria-pressed={isLockedPreview(id)}
             aria-label={isLockedPreview(id) ? translate('workspace:unlockPreview') : translate('workspace:lockPreview')} title={isLockedPreview(id) ? translate('workspace:unlockPreviewHint') : translate('workspace:lockPreviewHint')}

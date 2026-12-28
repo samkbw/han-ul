@@ -147,7 +147,7 @@ export class BrowserTabs {
     while (!win.isDestroyed() && Date.now() < until && Date.now() - (this.typedAt.get(win.webContents) ?? 0) < 800) await new Promise(ok => setTimeout(ok, 100))
   }
   private guard(guest: WebContents, host: WebContents): void {
-    const started = performance.now()
+    let started = performance.now()
     const addon = this.addons?.guard(guest, host) === true
     const local = addon || guest.session === this.local.session
     log.info('browser', `attach ${guest.id}`)
@@ -180,9 +180,24 @@ export class BrowserTabs {
     }
     guest.on('will-navigate', (e, url) => check(e, url))
     guest.on('will-redirect', (e, url, _sameDocument, mainFrame) => { if (!local || mainFrame) check(e, url) })
-    guest.on('did-finish-load', () => { if (local) log.info('preview', `load complete ${guest.id} ${Math.round(performance.now() - started)}ms`) })
-    guest.on('did-fail-load', (_e, code, description, _url, mainFrame) => {
-      if (mainFrame && code !== -3) log.error('browser', `load error ${guest.id} ${description} ${Math.round(performance.now() - started)}ms`)
+    let loading = true
+    guest.on('did-start-navigation', details => {
+      if (!details.isMainFrame || details.isSameDocument) return
+      started = performance.now()
+      loading = true
+    })
+    const elapsed = () => Math.round(performance.now() - started)
+    const site = (url: string) => URL.parse(url)?.host ?? ''
+    guest.on('did-finish-load', () => {
+      if (!loading) return
+      loading = false
+      if (local) log.info('preview', `load complete ${guest.id} ${elapsed()}ms`)
+      else log.info('browser', `load complete ${guest.id} ${site(guest.getURL())} ${elapsed()}ms`)
+    })
+    guest.on('did-fail-load', (_e, code, description, url, mainFrame) => {
+      if (!mainFrame || code === -3 || !loading) return
+      loading = false
+      log.error('browser', `load error ${guest.id} ${site(url)} ${description} ${elapsed()}ms`)
     })
     guest.once('destroyed', () => log.info('browser', `detach ${guest.id}`))
   }

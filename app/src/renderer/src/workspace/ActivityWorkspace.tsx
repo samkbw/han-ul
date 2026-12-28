@@ -1,6 +1,7 @@
 import { t as translate } from '../../../shared/i18n'
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { activityContentName, activityTab, activityTabs } from './activityTabs'
+import { BrowserTabIcon } from './BrowserTab'
 import { ActivityKindIcon, closeIcon, FollowIcon, followStatusTitle } from './tabIcons'
 import { FollowGit, showTurnList } from '../follow/gitLink'
 import { followFileComparison, pinnedFollowDiffKey } from '../follow/changes'
@@ -70,7 +71,7 @@ export function ActivityWorkspace({ t, follow, diff, gitMarks, renderTab }: Prop
                   const rect = e.currentTarget.getBoundingClientRect()
                   dispatch({ type: 'reorderActivity', source: moving, target: kind, after: e.clientX >= rect.left + rect.width / 2 })
                 }}>
-                <ActivityKindIcon kind={kind} />
+                <BrowserTabIcon id={content.id}><ActivityKindIcon kind={kind} /></BrowserTabIcon>
                 <button type="button" role="tab" aria-selected={selected} aria-label={title} draggable
                   data-dragging={moving === kind || undefined}
                   onDragStart={e => { e.dataTransfer.setData(dragType, kind); e.dataTransfer.effectAllowed = 'move'; setMoving(kind) }}

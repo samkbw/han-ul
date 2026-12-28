@@ -1,6 +1,7 @@
 import { t } from '../../../shared/i18n'
 import { createElement, type ReactNode } from 'react'
 import { fileModelId, type Tab, type TabKind } from './types'
+import { BrowserIcon } from './browserIcons'
 import { BrowserTab } from './BrowserTab'
 import { DiffTab } from './DiffTab'
 import { AddonTab } from '../addons/AddonTab'
@@ -25,7 +26,7 @@ registerTabKind({ kind: 'preview', label: 'Preview', render: (tab, ctx) => {
   return createElement(FilePreview, { key: `${ctx.projectId}:${tab.key}`, tab, projectId: ctx.projectId, onFile: ctx.openFile })
 } })
 
-registerTabKind({ kind: 'browser', get label() { return t('workspace:browser') }, render: (tab, ctx) => createElement(BrowserTab, {
+registerTabKind({ kind: 'browser', get label() { return t('workspace:browser') }, icon: createElement(BrowserIcon, { name: 'globe' }), render: (tab, ctx) => createElement(BrowserTab, {
   key: tab.id, tab, onOpen: ctx.openBrowser,
   onUpdate: (url?: string, title?: string) => ctx.updateBrowser(tab.id, url, title)
 }) })

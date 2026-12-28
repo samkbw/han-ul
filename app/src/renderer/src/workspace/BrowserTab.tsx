@@ -1,7 +1,7 @@
 // 작업 영역 브라우저 탭: Electron <webview>(DOM 안의 페이지라 메뉴·창이 그 위에 그대로 뜬다).
 // 보안 설정(분리 세션·sandbox 등)은 메인의 will-attach-webview가 강제한다. src는 처음 한 번만 주고 이후 이동은 loadURL로 한다(바꾸면 다시 읽음).
 import { t } from '../../../shared/i18n'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useKeyLabel, useShortcut } from '../shortcuts'
 import { BrowserIcon } from './browserIcons'
 import './browser.css'
@@ -14,7 +14,7 @@ import { AiUseBar } from './AiUseBar'
 import { addBrowserView, removeBrowserView } from './browserViews'
 import type { Tab } from './types'
 
-type Status = { ready: boolean; loading: boolean; canGoBack: boolean; canGoForward: boolean }
+type Status = { ready: boolean; canGoBack: boolean; canGoForward: boolean }
 type Failure = { description: string; url: string }
 /** 그룹 ⋯ 메뉴에서 이 탭의 개발자 도구를 여닫을 때 보내는 이벤트(detail: 탭 ID) */
 export const BROWSER_DEVTOOLS_EVENT = 'hanul:browser-devtools'
@@ -27,17 +27,39 @@ function addressParts(address: string): { site: string; rest: string; secure: bo
     return { site: url.host, rest: `${url.pathname === '/' ? '' : url.pathname}${url.search}${url.hash}`, secure: url.protocol === 'https:' }
   } catch { return { site: address, rest: '', secure: false } }
 }
+// 로딩 중인 탭. 저장되는 작업 영역 상태에는 넣지 않는다.
+const loadingTabs = new Set<string>()
+const listeners = new Set<() => void>()
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function setLoading(id: string, loading: boolean) {
+  if (loadingTabs.has(id) === loading) return
+  if (loading) loadingTabs.add(id)
+  else loadingTabs.delete(id)
+  for (const listener of listeners) listener()
+}
+function useLoading(id: string) {
+  return useSyncExternalStore(subscribe, () => loadingTabs.has(id))
+}
+/** 탭 아이콘(children) 자리에 로딩 중에는 도는 표시 */
+export function BrowserTabIcon({ id, children }: { id: string; children: ReactNode }) {
+  return useLoading(id) ? <span className="spinner browser-loading" aria-hidden="true" /> : children
+}
+
 export function BrowserTab({ tab, onUpdate, local, onOpen }: {
   onOpen?: (url: string) => void; tab: Tab; onUpdate?: (url?: string, title?: string) => void; local?: { revision: number }
 }) {
   const url = (tab.state as { url: string }).url
   const [src, setSrc] = useState(url)
   const [address, setAddress] = useState(url)
-  const [status, setStatus] = useState<Status>({ ready: false, loading: false, canGoBack: false, canGoForward: false })
+  const [status, setStatus] = useState<Status>({ ready: false, canGoBack: false, canGoForward: false })
   const [error, setError] = useState('')
   const browser = !local && tab.kind === 'browser'
   const bookmarks = useBookmarks(browser, setError)
   const icon = useRef<string | undefined>(undefined)
+  const loading = useLoading(tab.id)
   const current = bookmarkUrl(url)
   const saved = bookmarks.items.some(item => item.url === current)
   const starLabel = saved ? t('workspace:bookmarkRemove') : t('workspace:bookmarkAdd')
@@ -73,7 +95,7 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
     const el = view.current; if (!el) return
     const started = performance.now()
     // webview 메서드는 페이지가 붙기 전(dom-ready 전)에 부르면 오류를 던진다
-    const sync = () => { try { setStatus({ ready: true, loading: el.isLoading(), canGoBack: el.canGoBack(), canGoForward: el.canGoForward() }) } catch { /* 아직 안 붙음 */ } }
+    const sync = () => { try { setStatus({ ready: true, canGoBack: el.canGoBack(), canGoForward: el.canGoForward() }) } catch { /* 아직 안 붙음 */ } }
     const loaded = () => {
       sync()
       try { update.current?.(el.getURL(), el.getTitle()) } catch { /* 아직 안 붙음 */ }
@@ -100,9 +122,11 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
     }
     const events: [string, (e: Event) => void][] = [
       ['page-favicon-updated', e => { icon.current = (e as Event & { favicons: string[] }).favicons.find(url => /^(https?:|data:)/i.test(url)) }],
-      ['did-start-loading', sync], ['did-stop-loading', loaded], ['did-navigate', navigated], ['did-navigate-in-page', navigated], ['page-title-updated', titled], ['did-fail-load', failed], ['dom-ready', ready]]
+      ['did-start-loading', () => { if (!local) setLoading(tab.id, true) }],
+      ['did-stop-loading', () => { if (!local) setLoading(tab.id, false); loaded() }],
+      ['did-navigate', navigated], ['did-navigate-in-page', navigated], ['page-title-updated', titled], ['did-fail-load', failed], ['dom-ready', ready]]
     for (const [name, fn] of events) el.addEventListener(name, fn)
-    return () => { removeBrowserView(tab.id, el); for (const [name, fn] of events) el.removeEventListener(name, fn) }
+    return () => { removeBrowserView(tab.id, el); setLoading(tab.id, false); for (const [name, fn] of events) el.removeEventListener(name, fn) }
   }, [tab.id, !!src])
   const loadedRevision = useRef(local?.revision)
   useEffect(() => {
@@ -170,7 +194,7 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
   return <div className="browser-tab" ref={root}>{!local && tab.kind !== 'activity' && <form className="browser-toolbar" onSubmit={e => { e.preventDefault(); input.current?.blur(); go(address) }}>
     <button type="button" className="icon-btn" aria-label={t('workspace:back')} disabled={!status.canGoBack} title={status.canGoBack ? t('workspace:back') : t('workspace:noPreviousPage')} onClick={() => el()?.goBack()}><BrowserIcon name="back" /></button>
     <button type="button" className="icon-btn" aria-label={t('workspace:forward')} disabled={!status.canGoForward} title={status.canGoForward ? t('workspace:forward') : t('workspace:noNextPage')} onClick={() => el()?.goForward()}><BrowserIcon name="forward" /></button>
-    <button type="button" className="icon-btn" aria-label={status.loading ? t('workspace:stopLoading') : t('workspace:browserReload')} disabled={!!toolUnavailable} title={toolUnavailable ?? (status.loading ? t('workspace:stopLoading') : t('workspace:browserReload'))} onClick={() => status.loading ? el()?.stop() : el()?.reload()}><BrowserIcon name={status.loading ? 'stop' : 'reload'} /></button>
+    <button type="button" className="icon-btn" aria-label={loading ? t('workspace:stopLoading') : t('workspace:browserReload')} disabled={!loading && !!toolUnavailable} title={loading ? t('workspace:stopLoading') : toolUnavailable ?? t('workspace:browserReload')} onClick={() => loading ? el()?.stop() : el()?.reload()}><BrowserIcon name={loading ? 'stop' : 'reload'} /></button>
     <div className="browser-address" onMouseDown={e => { if (e.target !== input.current && !(e.target as Element).closest('button')) { e.preventDefault(); focusAddress.current = true; setEditing(true); if (editing) { input.current?.focus(); input.current?.select() } } }}>
       {src && <BrowserIcon name={parts.secure ? 'lock' : 'globe'} />}
       {showText && <span className="browser-address-text" title={address}><b>{parts.site}</b>{parts.rest}</span>}

@@ -23,3 +23,8 @@
 .browser-empty-start > .browser-icon { width:36px; height:36px; color:var(--accent); stroke-width:1.2; }
 .browser-empty-start strong { color:var(--fg); font-size:14px; font-weight:600; }
 .browser-empty-start .browser-address { flex:none; width:min(420px, 80%); }
+
+.spinner.browser-loading { flex:none; width:16px; height:16px; box-sizing:border-box; }
+@media (prefers-reduced-motion: reduce) {
+  .spinner.browser-loading { animation:none; }
+}
