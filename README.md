@@ -8,7 +8,7 @@ Han-ul is a Windows desktop app that puts Claude Code and Codex on one screen. G
 
 It runs the Claude Code and Codex already installed on your PC, so you keep your existing accounts and settings.
 
-![Han-ul showing project files, the editor and an AI chat side by side](.github/images/main.png)
+![Han-ul showing project files, the editor and an AI chat side by side](.github/images/main.en.png)
 
 ## Why Han-ul?
 
@@ -26,7 +26,7 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 
 **Describe what you need, and the AI makes it and keeps it as your own button.**
 
-![Han-ul with add-on buttons on the left, a bouquet quote add-on open in the middle and the chat that made it on the right](.github/images/addons.png)
+![Han-ul with add-on buttons on the left, a bouquet quote add-on open in the middle and the chat that made it on the right](.github/images/addons.en.png)
 
 - **Create**: Just ask, for example "Make an add-on that works out bouquet prices". It can be a small app, a script, a saved prompt or a shortcut.
 - **Keep a good answer**: Click the petal button under an answer to turn it into an add-on.
@@ -47,7 +47,7 @@ Storing passwords in add-ons is not recommended, as they can leak. If you still 
 - **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
-![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.png)
+![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.en.png)
 
 ## Which account gets the work?
 
