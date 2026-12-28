@@ -215,9 +215,9 @@ test('no usable teammate with known overage → waiting with reasons', () => {
   const mode = teamMode([fullLead, acc('a', 'Codex', { usage: usage(99) }), acc('b', 'Codex2', { excluded: true }), acc('c', 'Codex3', { login: 'logged_out' }), acc('d', 'Codex4', { usage: null }), acc('e', 'Codex5', { usage: usage(90) })], 'lead', false)
   assert.equal(mode.phase, 'waiting')
   assert.equal(mode.solo, false)
-  assert.deepEqual(mode.reasons, ['Codex 한도', 'Codex2 팀원 제외', 'Codex3 로그인 안 됨', 'Codex4 사용량 모름', 'Codex5 사용량 90% 이상'])
+  assert.deepEqual(mode.reasons, ['Codex 한도 도달', 'Codex2 팀원 제외', 'Codex3 로그인 안 됨', 'Codex4 사용량 모름', 'Codex5 사용량 90% 이상'])
   // 자동 제외는 직접 제외(b)와 따로, reasons의 같은 글로
-  assert.deepEqual(mode.autoExcluded, { a: 'Codex 한도', c: 'Codex3 로그인 안 됨', d: 'Codex4 사용량 모름', e: 'Codex5 사용량 90% 이상' })
+  assert.deepEqual(mode.autoExcluded, { a: 'Codex 한도 도달', c: 'Codex3 로그인 안 됨', d: 'Codex4 사용량 모름', e: 'Codex5 사용량 90% 이상' })
 })
 test('팀원 배정 중단 기준을 5시간·7일에 따로 적용한다', () => {
   const mode = (fiveHours: number, week: number, stop?: number) =>
@@ -233,7 +233,7 @@ test('무료 계정(30일 창 하나)도 팀원으로 쓰고 멈춤·한도는 �
   const monthly = (percent: number) => ({ windows: [{ label: '30일', minutes: 43200, percent }], checkedAt: Date.now() })
   assert.equal(teamMode([lead, acc('f', 'Free', { usage: monthly(3) })], 'lead', false).solo, false)
   assert.equal(teamMode([fullLead, acc('f', 'Free', { usage: monthly(90) })], 'lead', false).stoppedByUsage, true)
-  assert.deepEqual(teamMode([lead, acc('f', 'Free', { usage: monthly(99) })], 'lead', false).reasons, ['Free 한도'])
+  assert.deepEqual(teamMode([lead, acc('f', 'Free', { usage: monthly(99) })], 'lead', false).reasons, ['Free 한도 도달'])
 })
 test('only lead → solo', () => { assert.deepEqual(teamMode([lead], 'lead', false).reasons, ['다른 계정 없음']) })
 test('keep team allows teammates at the stop threshold and excludes unavailable accounts', () => {

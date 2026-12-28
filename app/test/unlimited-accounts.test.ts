@@ -44,7 +44,7 @@ test('팀원 모드 계속은 가장 높은 사용률을 비교하고 동률이�
   const unavailable = teamMode([row(paid('lead', 99)), row(paid('at-limit', 99)), row(blocked)], 'lead', false)
   assert.equal(unavailable.limit?.canContinue, false)
   assert.deepEqual(unavailable.limit?.accounts, [])
-  assert.deepEqual(unavailable.limit?.unavailable?.map(row => row.reason), ['한도', '한도', '한도에 막힘(limit)'])
+  assert.deepEqual(unavailable.limit?.unavailable?.map(row => row.reason), ['한도 도달', '한도 도달', '한도에 막힘(limit)'])
 })
 
 test('한도 없는 팀원만 있어도 팀으로 일하고, 막히면 이유와 함께 빠진다', () => {

@@ -67,8 +67,8 @@ test('대화 탭은 전달된 목록을 표시하고 Git 탭은 저장소 상태
   const loading = renderGit(explorer)
   assert.match(loading, /aria-labelledby="sidebar-tab-git".*소스 제어.*Git 저장소 찾는 중/)
   assert.match(loading, /class="sidebar-git-badge"[^>]*>3/)
-  assert.doesNotMatch(loading, /Git 저장소 가져오기|현재 프로젝트의 대화/)
-  assert.match(renderGit(), /Git 저장소 가져오기/)
+  assert.doesNotMatch(loading, /Git 저장소 복제|현재 프로젝트의 대화/)
+  assert.match(renderGit(), /Git 저장소 복제/)
 })
 
 test('저장된 탭 제목 중 한울이 붙인 글자는 지금 언어로 보인다', () => {

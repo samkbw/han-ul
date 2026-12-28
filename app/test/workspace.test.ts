@@ -660,5 +660,5 @@ test('picking a hidden kind swaps only the pane that holds the bookmarks', () =>
 test('탭 설명은 저장된 키를 바꾸지 않고 한울 언어로 보인다', () => {
   const hints = () => [['diff', FOLLOW_DIFF_KEY], ['diff', pinnedFollowDiffKey('src/a.ts')], ['diff', '작업 파일:src/a.ts'],
     ['diff', 'src/a.ts (스테이징됨)'], ['diff', 'src/a.ts (작업 트리)'], ['file', 'AI 작업:memo.txt']].map(([kind, key]) => tabTooltip({ kind, key } as Parameters<typeof tabTooltip>[0]))
-  assert.deepEqual(hints(), ['따라 보기', 'AI 작업:src/a.ts', '작업 파일:src/a.ts', 'src/a.ts (스테이징됨)', 'src/a.ts (작업 트리)', 'AI 작업:memo.txt'])
+  assert.deepEqual(hints(), ['따라보기', 'AI 작업:src/a.ts', '작업 파일:src/a.ts', 'src/a.ts (스테이징됨)', 'src/a.ts (작업 트리)', 'AI 작업:memo.txt'])
 })

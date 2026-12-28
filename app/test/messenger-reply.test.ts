@@ -46,6 +46,6 @@ test('목록과 방 머리줄의 새 창 열기는 같은 IPC를 사용한다', 
   assert.match(list, /<RoomMenuRow[^>]*onNewWindow=\{onNewWindow\}/)
   assert.match(list, /roomAction\.run\(\)[\s\S]*?onNewWindow\(\) \}\}>\{t\('messenger:openWindow'\)\}/)
   assert.match(row, /roomAction\.run\(\)[\s\S]*?onNewWindow\(\) \}\}>\{t\('chat:openInWindow'\)\}[\s\S]*?t\('chat:remove'\)/)
-  assert.deepEqual([t('chat:openInWindow'), t('chat:remove')], ['새 창으로 열기', '지우기'])
+  assert.deepEqual([t('chat:openInWindow'), t('chat:remove')], ['새 창으로 열기', '삭제'])
   assert.doesNotMatch(list, /api\.invoke\('window\.openRoom'/)
 })

@@ -16,7 +16,7 @@ test('고급 머리줄 열기 메뉴는 기존 파일·폴더·최근 프로젝�
   assert.match(app, /clone: \(\) => \{[^}]*setCloning\(true\)/)
   assert.match(menu, /main:newChat[\s\S]*menu:openFile'[\s\S]*menu:openFolder[\s\S]*main:recentProjects[\s\S]*menu:cloneRepository[\s\S]*menu:settings[\s\S]*onOpen\(p\)/)
   assert.deepEqual([t('main:newChat'), t('menu:openFile'), t('menu:openFolder'), t('main:recentProjects'), t('menu:cloneRepository'), t('menu:settings')],
-    ['새 대화', '파일 열기…', '폴더 열기…', '최근 프로젝트', 'Git 저장소 가져오기…', '설정…'])
+    ['새 대화', '파일 열기…', '폴더 열기…', '최근 프로젝트', 'Git 저장소 복제…', '설정…'])
   assert.doesNotMatch(renderer('components/Explorer.tsx'), /onPickFile|menu:openFile|파일 열기…/)
 })
 

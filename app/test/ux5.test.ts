@@ -16,7 +16,7 @@ const run = (events: any[]): ProgressState => {
 test('맡긴 일 상태: 실행 중 → 단계 → 질문/완료/오류/취소', () => {
   let s = run([{ t: 'task', status: 'running' }, { t: 'tool', name: 'Glob', phase: 'start' }])
   assert.equal(s[0].status, 'running'); assert.equal(STATUS_LABEL[s[0].status], '실행 중'); assert.match(s[0].step, /Glob/); assert.match(s[0].who, /리드가 acc에게 맡겼습니다/)
-  for (const [st, label] of [['question', '질문'], ['done', '완료'], ['error', '오류'], ['stopped', '중지']] as const) {
+  for (const [st, label] of [['question', '질문'], ['done', '완료'], ['error', '오류'], ['stopped', '중지됨']] as const) {
     s = run([{ t: 'task', status: 'running' }, { t: 'idle', status: st }])
     assert.equal(s[0].status, st); assert.equal(STATUS_LABEL[s[0].status], label)
   }
@@ -40,7 +40,7 @@ test('CLI 화면: 닫기 배너·버튼 없음, 리드 바꾸기는 끄기 → s
   const src = readFileSync(new URL('../src/renderer/src/components/ChatColumn.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(src, /CLI를 닫아 주세요/); for (const [, key] of src.matchAll(/t\('(chat:\w+)'/g)) assert.doesNotMatch(t(key as 'chat:closeNow'), /CLI를 닫아 주세요/); assert.doesNotMatch(src, /cli-close/)
   assert.match(src, /t\('chat:closeAfterReply'\)/); assert.match(src, /t\('chat:closeNow'\)/);
-  assert.equal(t('chat:closeAfterReply'), '답이 끝나면 끄기'); assert.equal(t('chat:closeNow'), '지금 끄기'); assert.match(src, /<TeamStrip/)
+  assert.equal(t('chat:closeAfterReply'), '답변 후 닫기'); assert.equal(t('chat:closeNow'), '지금 닫기'); assert.match(src, /<TeamStrip/)
   const body = src.slice(src.indexOf('const changeLead'), src.indexOf('const toggle'))
   const [a, b, c] = ['await close()', "api.invoke('chat.switchLead', conversation.id, next, 'default', accountId, true)", "open('resume', next, result)"].map(x => body.indexOf(x))
   assert.ok(a >= 0 && a < b && b < c)

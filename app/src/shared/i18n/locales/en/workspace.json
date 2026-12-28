@@ -405,7 +405,7 @@
   "addonStopped": "{{name}} stopped",
   "addonFailed": "{{name}} failed (exit code {{code}})",
   "addonNoOutput": "Finished with no output.",
-  "addonInsert": "Put in message box",
+  "addonInsert": "Insert into message box",
   "addonNotAllowed": "Not opened because it was not allowed.",
   "addonOpen": "Open",
   "addonEmpty": "Choose an add-on from the list on the left."

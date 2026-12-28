@@ -20,7 +20,7 @@ test('popup data keeps account name, Korean kinds, and excludes protected persis
   assert.equal(queue.current()?.canAlwaysAllow, true)
   assert.equal(permissionKind(request), '명령 실행')
   assert.equal(permissionKind({ ...request, kind: 'file', tool: 'Write' }), '파일 만들기')
-  assert.equal(permissionKind({ ...request, kind: 'file', tool: 'Edit' }), '파일 고치기')
+  assert.equal(permissionKind({ ...request, kind: 'file', tool: 'Edit' }), '파일 편집')
   assert.equal(permissionKind({ ...request, kind: 'mcp' }), '외부 도구(MCP) 사용')
   assert.equal(permissionKind({ ...request, kind: 'other' }), '기타')
   queue.answer('test', 'always'); assert.equal(await pending, 'always')
