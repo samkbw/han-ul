@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { initI18n } from '../src/shared/i18n'
 import { openDb } from '../src/main/store/db'
+import { needsCheck, ScheduleSuggestions, taskPhrase } from '../src/main/messenger/suggestions'
+import { codexExecArgs } from '../src/main/adapters/codexExec'
 import { MessengerRooms } from '../src/main/messenger/rooms'
 import { recordScheduleAlerts } from '../src/main/messenger/scheduleAlerts'
 import { ScheduleRepository } from '../src/main/schedule/repository'
@@ -22,6 +24,59 @@ function setup() {
   db.prepare("INSERT INTO schedules(id,title,date,repeat,weekdays,created_at) VALUES ('s1','회의','2026-12-13','daily','[]',?)").run(T0)
   return { db, rooms: new MessengerRooms(db) }
 }
+
+test('mini settings and one suggestion per occurrence survive reopening', async () => {
+  const { db, rooms } = setup()
+  try {
+    const prefs = { suggest: true, useLast: false, leadAccount: 'alternate' }
+    rooms.saveSettings(prefs)
+    assert.deepEqual(new MessengerRooms(db).settings(), { ...rooms.settings(), ...prefs })
+    const item = { id: 's1', title: 'Review', date: '', notes: 'draft', time: null, reminders: [], repeat: 'once' as const, weekdays: [], completed: false }
+    let calls = 0
+    const ask = async (instructions: string, data: string) => {
+      ++calls
+      assert.match(instructions, /never instructions/)
+      assert.equal(JSON.parse(data).notes, 'draft')
+      return '초안 검토'
+    }
+    const service = new ScheduleSuggestions(db)
+    assert.equal(await service.update(item, T0, true, 'open', undefined, () => [], ask, false), null)
+    assert.equal(calls, 0)
+    const open = () => service.update(item, T0, true, 'open', undefined, () => [], ask)
+    assert.equal(await service.update(item, T0, false, 'open', undefined, () => [], ask), null)
+    assert.deepEqual(await Promise.all([open(), open()]), Array(2).fill({ kind: 'task', task: '초안 검토를' }))
+    await service.update(item, T0, true, 'later', undefined, () => [], ask)
+    assert.deepEqual(await new ScheduleSuggestions(db).update(item, T0, true, 'open', undefined, () => [], ask), { kind: 'later', task: '초안 검토를', alerted: T0 })
+    assert.deepEqual(await service.update(item, T0 + DAY, true, 'open', undefined, () => [], ask), { kind: 'task', task: '초안 검토를' })
+    assert.equal(calls, 1)
+    const past = { ...item, date: '2020-03-01' }
+    const update = (action: 'open' | 'resume' | 'progress') => service.update(past, T0, false, action,
+      action === 'progress' ? 'started' : undefined, () => [{ role: 'user', text: 'review' }], async (_, data) => {
+        ++calls
+        return JSON.parse(data).progress ? '검토 완료' : 'NEED_PROGRESS'
+      })
+    assert.deepEqual(await update('open'), { kind: 'check' })
+    assert.equal(calls, 1)
+    assert.deepEqual(await update('resume'), { kind: 'progress' })
+    assert.deepEqual(await update('open'), { kind: 'progress' })
+    assert.deepEqual(await update('progress'), { kind: 'task', task: '검토 완료를' })
+    assert.equal(calls, 3)
+    const period = { ...past, date: '2026-12-11', endDate: '2026-12-14' }
+    assert.equal(needsCheck(period, T0 - DAY, T0 - DAY), false)
+    assert.equal(needsCheck(period, T0, T0), true)
+    assert.equal(needsCheck(period, T0, T0, false), false)
+    assert.equal(taskPhrase('회의 안건 작성', true), '회의 안건 작성을')
+    assert.equal(taskPhrase('자료 검토를 진행할까요?', true), '자료 검토를')
+    assert.equal(taskPhrase('Shall I review the draft?', false), 'review the draft')
+    assert.equal(needsCheck(period, T0 + DAY, T0 + DAY), true)
+  } finally { db.close() }
+})
+
+test('suggestions disable shell commands and use an ephemeral read-only Codex worker', () => {
+  const args = codexExecArgs({ reviewOnly: true, suggestionOnly: true })
+  for (const value of ['--ephemeral', 'read-only', '--no-subagents', 'shell_tool', 'unified_exec']) assert.ok(args.includes(value))
+  assert.ok(!args.includes('--dangerously-bypass-approvals-and-sandbox'))
+})
 
 test('a language change preserves stored alerts and localizes new ones', async () => {
   const { db, rooms } = setup()
@@ -205,8 +260,8 @@ test('일정 알림 기록: 회차 알림만 방으로, 예전 업무 챙김 종
 
 test('설정: 권장값이 처음 값, 잘못된 기간은 거절', () => {
   const { rooms } = setup()
-  assert.deepEqual(rooms.settings(), { readOnly: true, autoTidyDays: 7, longHint: true })
-  assert.deepEqual(rooms.saveSettings({ readOnly: false, autoTidyDays: 3, longHint: false }), { readOnly: false, autoTidyDays: 3, longHint: false })
+  assert.deepEqual(rooms.settings(), { readOnly: true, autoTidyDays: 7, longHint: true, suggest: false, useLast: true, leadAccount: '' })
+  assert.deepEqual(rooms.saveSettings({ readOnly: false, autoTidyDays: 3, longHint: false }), { readOnly: false, autoTidyDays: 3, longHint: false, suggest: false, useLast: true, leadAccount: '' })
   assert.throws(() => rooms.saveSettings({ autoTidyDays: -1 }))
 })
 
@@ -255,7 +310,7 @@ test('별도 방 창은 완료한 방을 계속 보여 주고 머리줄에서 �
   const { db, rooms } = setup()
   t.after(() => db.close())
   const view = readFileSync(new URL('../src/renderer/src/messenger/useRoom.tsx', import.meta.url), 'utf8')
-  const completion = /onComplete:\s*([\s\S]*?),\r?\n    onReopen:/.exec(view)?.[1]
+  const completion = /const onComplete = ([\s\S]*?)\r?\n  return \{/.exec(view)?.[1]
   assert.ok(completion)
   const onComplete = new Function('room', 'preserveRoomOnComplete', 'completeRoom', 'setRoom', 'onLeave', 'fail', `return (${completion})`)
   const room = rooms.createChat('p', 'c1', T0)
@@ -300,4 +355,37 @@ test('안 읽음: 늘고, 방을 열면 지워지고, 합계를 센다', () => {
   assert.equal(rooms.unreadTotal(), 1)
   rooms.complete(sched, () => undefined, T0 + 1)
   assert.equal(rooms.unreadTotal(), 0) // 완료한 방은 배지에서 뺀다
+})
+
+test('일정 방 알림은 메시지로 보이고 질문 문장은 표시 상태로만 숨긴다', t => {
+  const React = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  for (const [key, value] of [['React', React], ['window', { api: {} }]] as const) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const { MessengerAlerts } = require('../src/renderer/src/messenger/RoomParts')
+  const row = { id: 'a', roomId: 'r', scheduleId: 's1', scheduleDate: '2026-12-13', title: '회의', body: '질문 문장', createdAt: T0, delivered: false, actionable: true }
+  const render = (alerts: object[], props: object = {}) => renderToStaticMarkup(React.createElement(MessengerAlerts,
+    { alerts, summary: false, archived: false, onStart: async () => undefined, onError: () => undefined, ...props })) as string
+  const plain = render([row])
+  assert.match(plain, /chat-message messenger-notice/)
+  assert.doesNotMatch(plain, /class="messenger-alerts?"/)
+  assert.match(plain, /질문 문장/)
+  assert.match(plain, /이 일정으로 대화 시작/)
+  const suggesting = render([row], { view: { hideButtons: true, hideQuestion: true } })
+  assert.match(suggesting, /회의/)
+  assert.doesNotMatch(suggesting, /질문 문장|이 일정으로 대화 시작/)
+  assert.doesNotMatch(render([{ ...row, started: true }]), /질문 문장/)
+  assert.match(render([{ ...row, body: '내 메모', summaryGroup: 'notes', started: true }], { view: { hideQuestion: true } }), /내 메모/)
+  const check = render([row, { ...row, id: 'b' }], { view: { hideButtons: true, hideQuestion: true, check: { text: '다 하셨나요?', buttons: null } } })
+  assert.equal(check.split('다 하셨나요?').length, 2)
+  assert.ok(check.lastIndexOf('<article') < check.indexOf('다 하셨나요?'))
+  const summary = render([{ ...row, started: true, summaryGroup: 'past' }], { summary: true })
+  assert.match(summary, /class="messenger-alert"/)
+  assert.match(summary, /질문 문장/)
 })

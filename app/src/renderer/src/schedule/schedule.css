@@ -30,7 +30,9 @@
 .schedule-form :is(.schedule-title-field, .schedule-inline-field, .schedule-date-time > span, .schedule-reminders > span) { color: var(--muted); font-weight: 500; }
 .schedule-form .schedule-title-field > input { min-height: 40px; font-size: 1.12em; font-weight: 600; }
 .schedule-form .schedule-content-field { align-items: start; }
+.schedule-notes { display: grid; gap: 4px; width: 100%; }
 .schedule-content-field textarea { min-height: 120px; resize: vertical; }
+.schedule-content-field textarea::placeholder { color: var(--muted); opacity: .7; }
 .schedule-when > :is(.schedule-overlap, .error-text) { margin: 0 0 0 calc(var(--schedule-label-width) + var(--space-2)); padding: var(--space-2); border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger-fg); overflow-wrap: anywhere; }
 .schedule-reminder-editor { grid-column: 2; }
 .schedule-form .schedule-week, .schedule-when > small { margin-left: calc(var(--schedule-label-width) + var(--space-2)); }

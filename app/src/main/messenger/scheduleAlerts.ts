@@ -10,7 +10,9 @@ export function recordScheduleAlerts(rooms: MessengerRooms, projectId: string, n
     if (!SCHEDULE_NOTICE_KINDS.includes(notice.kind)) continue
     const [item] = notice.items
     if (!item) continue
-    try { result.set(notice.key, rooms.addScheduleAlert(projectId, { scheduleId: item.id, date: item.date, title: noticeTitle(notice), body: noticeText(notice) }, now)) }
+    const reminder = notice.reminder
+    const endReminder = reminder && 'basis' in reminder ? reminder.basis === 'end' && reminder.daysBefore <= 1 : undefined
+    try { result.set(notice.key, rooms.addScheduleAlert(projectId, { endReminder, scheduleId: item.id, date: item.date, title: noticeTitle(notice), body: noticeText(notice) }, now)) }
     catch (e) { log.error('messenger', `일정 알림 방 기록 실패 key=${notice.key}: ${errMsg(e)}`) }
   }
   return result

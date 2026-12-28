@@ -577,7 +577,8 @@ export interface IpcChannels {
   'messenger.unreadBadge': () => { total: number; text: string }
   'messenger.alerts': (roomId: string) => { room: import('./messenger').MessengerRoom; items: import('./messenger').MessengerAlert[] }
   'messenger.room': (roomId: string) => { room: import('./messenger').MessengerRoom; conversation: Conversation | null }
-  'messenger.startSchedule': (roomId: string, alertId: string, provider?: Provider, accountId?: string) => {
+  'messenger.suggestion': (roomId: string, action: import('./messenger').SuggestionAction, provider?: Provider, accountId?: string, progress?: string) => import('./messenger').Suggestion | null
+  'messenger.startSchedule': (roomId: string, alertId: string, provider?: Provider, accountId?: string, openOnly?: boolean) => {
     room: import('./messenger').MessengerRoom; conversation: Conversation | null; prompt?: string
   }
   'messenger.createChat': (projectId: string, conversationId: string) => import('./messenger').MessengerRoom

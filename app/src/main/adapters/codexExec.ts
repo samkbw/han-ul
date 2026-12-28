@@ -13,11 +13,12 @@ import type { AiEvent, OpenOptions, Session } from './types'
 import { codexSubagentEvents, type CodexSubagents } from './subagent'
 
 /** 첫 턴(resumeId 없음)·이어 하기 공통 인자. 지시는 stdin('-')으로 준다 */
-export function codexExecArgs(opts: { resumeId?: string; model?: string; effort?: string; instructions?: string; mcpServers?: OpenOptions['mcpServers']; reviewOnly?: boolean; imagePaths?: string[] }): string[] {
+export function codexExecArgs(opts: { resumeId?: string; model?: string; effort?: string; instructions?: string; mcpServers?: OpenOptions['mcpServers']; reviewOnly?: boolean; suggestionOnly?: boolean; imagePaths?: string[] }): string[] {
   return [
     'exec', ...(opts.resumeId ? ['resume', opts.resumeId] : []),
     '--json', '--skip-git-repo-check',
     ...(opts.reviewOnly ? ['--sandbox', 'read-only', '--ephemeral', '--ignore-user-config', '-c', 'approval_policy="never"', '-c', 'web_search="disabled"'] : ['--dangerously-bypass-approvals-and-sandbox']),
+    ...(opts.suggestionOnly ? ['--disable', 'shell_tool', '--disable', 'unified_exec', '--no-subagents', '-c', 'mcp_servers={}'] : []),
     ...(opts.model && opts.model !== 'default' ? ['-m', opts.model] : []),
     ...(opts.effort && opts.effort !== 'default' ? ['-c', `model_reasoning_effort=${JSON.stringify(opts.effort)}`] : []),
     ...(opts.instructions ? ['-c', `developer_instructions=${JSON.stringify(opts.instructions)}`] : []),

@@ -290,6 +290,7 @@ export class ClaudeAdapter implements Adapter {
       args.push('--effort', opts.effort)
     }
     if (opts.role === 'lead') args.push('--prompt-suggestions', 'true')
+    if (opts.suggestionOnly) args.push('--safe-mode', '--strict-mcp-config', '--disable-slash-commands')
     if (opts.reviewOnly) args.push('--tools', '', '--disallowedTools', 'mcp__*', '--no-session-persistence')
     const initialSessionId = opts.resumeId ?? crypto.randomUUID()
     if (opts.resumeId) args.push('--resume', opts.resumeId)

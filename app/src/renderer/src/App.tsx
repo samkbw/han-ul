@@ -31,6 +31,7 @@ import { AccountsSettings } from './components/AccountsSettings'
 import { showWindow, useWindowState } from './useScreenMode'
 import { useMiniConversation } from './useMiniConversation'
 import { MessengerList, type MessengerView, type MessengerTab } from './messenger/Messenger'
+import { useMessengerSettings } from './messenger/useMessenger'
 import { roomForCreated, useRoom } from './messenger/useRoom'
 import { openRoomWindow } from './messenger/roomActions'
 import type { MessengerRoom } from '@shared/messenger'
@@ -165,6 +166,9 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const draftProject = advanced && selected ? (selected.missing ? null : selected.id) : (advanced ? homeWorkspace : workspace)?.projectId ?? null
   const [lead, setLead] = useState<Lead | null | undefined>(undefined) // undefined = 읽는 중, null = 연결된 AI 없음
   const miniWarm = useRef<{ key: string; result: Promise<{ draftId: string; ready: boolean } | null> } | null>(null)
+  const miniSettings = useMessengerSettings(onError)
+  const fixedLead = miniSettings?.useLast === false ? miniSettings.leadAccount : undefined
+  const fixedStatus = fixedLead === undefined ? null : statuses.map(s => [s.provider, s.installed, s.login].join()).join()
   const miniLeadRequest = useRef<Promise<Lead | null> | null>(null)
   const miniOpenedAt = useRef(0)
   const [draftLeads, setDraftLeads] = useState<ReadonlyMap<string, Lead>>(new Map())
@@ -405,7 +409,8 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
 
   // 방 목록을 먼저 반영한 뒤 리드 확인을 시작한다. 목록과 입력창은 이 결과를 기다리지 않는다.
   useEffect(() => {
-    if (advanced || !win.ready || !workspace) return
+    if (advanced || !win.ready || !workspace || !miniSettings) return
+    setLead(undefined)
     let alive = true
     let preparedFrame = 0
     const frame = requestAnimationFrame(() => {
@@ -413,8 +418,12 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         console.info(`[화면] 미니 화면 표시 ${Math.round(performance.now() - miniOpenedAt.current)}ms`)
         const started = performance.now()
         console.info('[미니] 리드 준비 시작')
-        const request = Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => {
-          const next = pickLead(s, last)
+        const request = (fixedLead === undefined
+          ? Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => pickLead(s, last))
+          : api.invoke('accounts.list').then(rows => {
+            const row = rows.find(r => r.account.id === fixedLead && r.installed && r.login === 'ok')
+            return row ? { provider: row.account.provider, accountId: row.account.id, model: 'default' } : null
+          })).then(next => {
           if (alive) setLead(next)
           console.info(`[미니] 리드 선택 완료 ${Math.round(performance.now() - started)}ms`)
           return next
@@ -427,7 +436,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       })
     })
     return () => { alive = false; miniLeadRequest.current = null; cancelAnimationFrame(frame); cancelAnimationFrame(preparedFrame) }
-  }, [advanced, win.ready, workspace?.projectId, onError])
+  }, [advanced, win.ready, workspace?.projectId, onError, !!miniSettings, fixedLead, fixedStatus])
 
   useEffect(() => {
     if (advanced || room !== 'list' || roomOnly || !workspace || !lead) return
@@ -447,7 +456,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   }, [advanced, workspace?.projectId])
 
   useEffect(() => {
-    if (statuses.length) setLead(current => advanced || current !== undefined ? pickLead(statuses, current ?? null) : current)
+    if (statuses.length && (advanced || fixedLead === undefined)) setLead(current => advanced || current !== undefined ? pickLead(statuses, current ?? null) : current)
   }, [statuses])
 
   useEffect(() => {
@@ -780,9 +789,14 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(submitFrame) }
   }, [advanced, miniPending, room, !!draft])
   const activeScheduleTarget = scheduleNoticeTarget?.mode === win.mode ? scheduleNoticeTarget : undefined
-  const startSchedule = async (roomId: string, alertId: string) => {
+  const startSchedule = async (roomId: string, alertId: string, openOnly = false) => {
+    if (openOnly) {
+      const target = await api.invoke('messenger.startSchedule', roomId, alertId, undefined, undefined, true)
+      openMessengerRoom(target.room, target.conversation)
+      return
+    }
     const selectedLead: Lead | null = currentLead === undefined
-      ? await (miniLeadRequest.current ?? Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => pickLead(s, last)))
+      ? await miniLeadRequest.current
       : currentLead
     const target = await api.invoke('messenger.startSchedule', roomId, alertId, selectedLead?.provider, selectedLead?.accountId)
     if (!target.conversation) throw new Error(translate('workspace:scheduleChatMissing'))
@@ -791,6 +805,11 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   }
   const openRoomRef = useRef<(roomId: string) => void>(() => undefined)
   const roomProps = useRoom({ room: advanced ? null : messengerRoom, setRoom: setMessengerRoom, conversationTitle: conversation?.title, onError,
+    settings: miniSettings, lead: conversation?.provider ? { provider: conversation.provider, accountId: conversation.leadAccountId ?? undefined } : currentLead,
+    onProceed: text => {
+      if (!sendText.current) throw new Error(translate('workspace:cannotSend'))
+      sendText.current(text)
+    },
     onStartSchedule: startSchedule, onOpenRoom: roomId => openRoomRef.current(roomId),
     preserveRoomOnComplete: !!roomOnly, onLeave: () => setRoom('list'), onContinue: carry => startWith(carry) })
   // 한울 알림 카드에서 일정 방 열기
@@ -983,7 +1002,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         onClose={() => {
           setSettings(null); setFirstRun(false)
           // 계정을 막 연결했을 수 있으니 미니 모드 리드를 다시 고른다
-          if (!advanced && !conversation) void Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => setLead(l => pickLead(s, l ?? last))).catch(() => undefined)
+          if (!advanced && !conversation && fixedLead === undefined) void Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => setLead(l => pickLead(s, l ?? last))).catch(() => undefined)
         }} />}
     </div>
   )

@@ -14,7 +14,7 @@ const ROOM_COLUMNS = `id, CASE WHEN summary_signature IS NULL THEN kind ELSE 'su
 type RoomRow = Omit<MessengerRoom, 'autoDone' | 'reopened'> & { autoDone: number; reopened: number }
 const toRoom = (row: RoomRow): MessengerRoom => ({ ...row, autoDone: !!row.autoDone, reopened: !!row.reopened })
 
-export interface ScheduleAlertInput { scheduleId: string; date: string; title: string; body: string; summaryGroup?: MessengerAlert['summaryGroup'] }
+export interface ScheduleAlertInput { endReminder?: boolean; scheduleId: string; date: string; title: string; body: string; summaryGroup?: MessengerAlert['summaryGroup'] }
 
 export class MessengerRooms {
   constructor(private db: DB) {}
@@ -24,6 +24,9 @@ export class MessengerRooms {
     const readOnly = readSetting(this.db, 'messenger.readOnly')
     const longHint = readSetting(this.db, 'messenger.longHint')
     return {
+      suggest: readSetting(this.db, 'messenger.suggest') === '1',
+      useLast: readSetting(this.db, 'messenger.useLast') !== '0',
+      leadAccount: readSetting(this.db, 'messenger.leadAccount') ?? '',
       readOnly: readOnly === undefined ? RECOMMENDED_MESSENGER_SETTINGS.readOnly : readOnly === '1',
       autoTidyDays: readSetting(this.db, 'messenger.autoTidyDays') !== undefined && Number.isSafeInteger(days) && days >= 0 ? days : RECOMMENDED_MESSENGER_SETTINGS.autoTidyDays,
       longHint: longHint === undefined ? RECOMMENDED_MESSENGER_SETTINGS.longHint : longHint === '1'
@@ -36,6 +39,9 @@ export class MessengerRooms {
     if (patch.readOnly !== undefined) saveSetting(this.db, 'messenger.readOnly', patch.readOnly ? '1' : '0')
     if (patch.autoTidyDays !== undefined) saveSetting(this.db, 'messenger.autoTidyDays', String(patch.autoTidyDays))
     if (patch.longHint !== undefined) saveSetting(this.db, 'messenger.longHint', patch.longHint ? '1' : '0')
+    if (patch.suggest !== undefined) saveSetting(this.db, 'messenger.suggest', patch.suggest ? '1' : '0')
+    if (patch.useLast !== undefined) saveSetting(this.db, 'messenger.useLast', patch.useLast ? '1' : '0')
+    if (typeof patch.leadAccount === 'string') saveSetting(this.db, 'messenger.leadAccount', patch.leadAccount)
     const next = this.settings()
     log.info('messenger', `설정 저장 readOnly=${next.readOnly} autoTidyDays=${next.autoTidyDays} longHint=${next.longHint}`)
     return next
@@ -71,6 +77,11 @@ export class MessengerRooms {
       .map(row => ({ ...row, delivered: !!row.delivered, started: !!row.started, actionable: !!row.actionable }))
   }
 
+  endReminder(roomId: string) {
+    const value = readSetting(this.db, 'messenger.endReminder:' + roomId)
+    return value === undefined ? undefined : value === '1'
+  }
+
   createChat(projectId: string, conversationId: string, now = Date.now()): MessengerRoom {
     if (!projectId || !conversationId) throw new Error(t('messenger:invalidChat'))
     const found = this.db.prepare('SELECT id FROM messenger_rooms WHERE conversation_id=?').get(conversationId) as { id: string } | undefined
@@ -95,8 +106,9 @@ export class MessengerRooms {
         this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,schedule_id,schedule_date,title,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?,?,?)`)
           .run(roomId, projectId, input.scheduleId, input.date, input.title, now, now)
       }
-      this.db.prepare('INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at) VALUES(?,?,?,?,?,?,?)')
-        .run(randomUUID(), roomId, input.scheduleId, input.date, input.title, input.body, now)
+      if (input.endReminder !== undefined) saveSetting(this.db, 'messenger.endReminder:' + roomId, input.endReminder ? '1' : '0')
+      this.db.prepare('INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,summary_group) VALUES(?,?,?,?,?,?,?,?)')
+        .run(randomUUID(), roomId, input.scheduleId, input.date, input.title, input.body, now, input.summaryGroup ?? null)
       log.info('messenger', `일정 알림 ${open ? '기존 방에 붙임' : '새 방'} room=${roomId}`)
       return roomId
     })())

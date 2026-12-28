@@ -127,6 +127,8 @@ import { noticeTitle, SCHEDULE_EVENT, type ScheduleNotice } from '../shared/sche
 import { summaryAlertRows } from './schedule/summaryAlerts'
 import { ScheduleRepository, type OccurrenceState } from './schedule/repository'
 import { ScheduleScheduler } from './schedule/scheduler'
+import { ScheduleSuggestions } from './messenger/suggestions'
+import { ruleReviewTurn } from './rules/reviewTurn'
 import { MessengerRooms } from './messenger/rooms'
 import { recordScheduleAlerts } from './messenger/scheduleAlerts'
 import { MESSENGER_EVENT } from '../shared/messenger'
@@ -346,6 +348,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   })
   const scheduleChanged = () => registry.broadcast(SCHEDULE_EVENT, undefined)
   const messenger = new MessengerRooms(db)
+  const suggestions = new ScheduleSuggestions(db)
   let lastUnreadTotal = messenger.unreadTotal()
   const messengerChanged = () => {
     registry.broadcast(MESSENGER_EVENT, undefined)
@@ -716,15 +719,31 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'messenger.conversations': (projectId, accountId, ids) => conversations.messengerConversations(projectId, accountId, ids),
     'messenger.conversation': (projectId, id) => conversations.findMessengerConversation(projectId, id),
     'messenger.room': openRoomData,
-    'messenger.startSchedule': async (roomId, alertId, provider, accountId) => {
+    'messenger.suggestion': (roomId, action, provider, accountId, progress) => {
+      const room = messenger.room(roomId)
+      const alert = messenger.alerts(roomId).at(-1)
+      if (room.kind !== 'schedule' || room.completedAt || !alert?.actionable) return null
+      const item = scheduleDetail(schedules, alert.scheduleId, alert.scheduleDate)
+      const id = room.conversationId && conversations.currentId(room.conversationId)
+      return suggestions.update(item, alert.createdAt, messenger.settings().suggest, action, progress,
+        () => id ? conversations.snapshot(id).messages.filter(m => m.role === 'user' || m.role === 'lead')
+          .map(({ role, text }) => ({ role, text })) : [],
+        async (instructions, prompt) => {
+          const account = (id && conversations.leadAccount(id)) || (provider && conversations.accountForLead(provider, accountId))
+          if (!account) throw new Error(t('main:chooseChatAccount'))
+          return ruleReviewTurn(adapters[account.provider], account, app.getPath('temp'), instructions, prompt, true)
+        }, !!provider || !!(id && conversations.leadAccount(id)), messenger.endReminder(roomId))
+    },
+    'messenger.startSchedule': async (roomId, alertId, provider, accountId, openOnly) => {
       const source = messenger.room(roomId)
       const alert = messenger.alerts(roomId).find(item => item.id === alertId)
       if (!alert?.actionable || source.supersededBy) throw new Error(t('main:scheduleInactive'))
       const item = scheduleDetail(schedules, alert.scheduleId, alert.scheduleDate)
       const target = messenger.addScheduleAlert(source.projectId,
-        { scheduleId: item.id, date: item.date, title: item.title, body: item.notes ?? '' }, Date.now(), true)
+        { scheduleId: item.id, date: item.date, title: item.title, body: item.notes ?? '', summaryGroup: 'notes' }, Date.now(), true)
       const room = messenger.room(target)
       if (room.conversationId) return openRoomData(target)
+      if (openOnly) { messengerChanged(); return { room, conversation: null } }
       if (provider !== 'claude' && provider !== 'codex') throw new Error(t('main:chooseChatAccount'))
       // 방 연결까지 동기적으로 마쳐 다른 창이 같은 일정의 대화를 중복 생성하지 않게 한다.
       const conversation = conversations.create(room.projectId, item.title, provider, 'default', undefined, accountId)

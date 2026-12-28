@@ -1,7 +1,8 @@
 // 설정 › 한울 미니: 완료한 방·자동 정리·긴 방 안내(권장값 표시, 권장값으로 되돌리기)
 import { t } from '../../../shared/i18n'
 import { formatNumber } from '../../../shared/i18n/format'
-import { useState } from 'react'
+import { providerLabel } from '../team'
+import { useEffect, useState } from 'react'
 import { RECOMMENDED_MESSENGER_SETTINGS, type MessengerSettings } from '@shared/messenger'
 import { api, errText } from '../api'
 import { useMessengerSettings } from './useMessenger'
@@ -9,6 +10,11 @@ import { useMessengerSettings } from './useMessenger'
 export function MessengerSettingsFields({ onError }: { onError: (m: string) => void }) {
   const settings = useMessengerSettings(onError)
   const [days, setDays] = useState<string | null>(null)
+  const [accounts, setAccounts] = useState<{ id: string; label: string }[]>([])
+  useEffect(() => {
+    void api.invoke('accounts.list').then(rows => setAccounts(rows.filter(row => row.installed && row.login === 'ok')
+      .map(({ account }) => ({ id: account.id, label: providerLabel(account.provider) + ' · ' + account.name })))).catch(e => onError(errText(e)))
+  }, [onError])
   if (!settings) return <div className="skeleton-lines"><span /><span /></div>
   const save = (patch: Partial<MessengerSettings>) => {
     const started = performance.now()
@@ -25,6 +31,18 @@ export function MessengerSettingsFields({ onError }: { onError: (m: string) => v
     </div>
   const custom = settings.autoTidyDays !== 0 && settings.autoTidyDays !== R.autoTidyDays
   return <>
+    <div className="field">
+      <label><input type="checkbox" checked={settings.suggest} onChange={e => save({ suggest: e.target.checked })} /> {t('messenger:suggest')}</label>
+      <p className="muted">{t('messenger:cost')}</p>
+    </div>
+    <div className="field">
+      <label>{t('messenger:miniLead')} <select disabled={settings.useLast} value={settings.leadAccount}
+        onChange={e => save({ leadAccount: e.target.value })}>
+        {!accounts.some(row => row.id === settings.leadAccount) && <option disabled value={settings.leadAccount}>{t('main:chooseChatAccount')}</option>}
+        {accounts.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
+      </select></label>
+      <label><input type="checkbox" checked={settings.useLast} onChange={e => save({ useLast: e.target.checked })} /> {t('messenger:useLast')}</label>
+    </div>
     <div className="field"><span>{t('messenger:completedChats')}</span>
       {seg(t('messenger:completedChats'), settings.readOnly, [[true, t('messenger:readOnly', { hint: mark(R.readOnly) })], [false, t('messenger:keepWriting', { hint: mark(!R.readOnly) })]], v => save({ readOnly: v }))}
       <p className="muted">{t('messenger:readOnlyHint')}</p></div>

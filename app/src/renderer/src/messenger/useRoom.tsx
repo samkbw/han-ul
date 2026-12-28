@@ -1,25 +1,28 @@
 // 지금 연 메신저 방의 동작: 완료·다시 열기·새로 열기, 일정 알림 표시와 답장에 붙이기, 완료한 방 줄·긴 방 안내
 import { t } from '../../../shared/i18n'
-import type { MessengerAlert, MessengerRoom } from '@shared/messenger'
+import { SuggestionCard, type SuggestionLead } from './SuggestionCard'
+import type { MessengerSettings, MessengerRoom } from '@shared/messenger'
 import { scheduleReply } from '@shared/messenger'
 import { api, errText } from '../api'
-import { CompletedRoomBar, LongRoomHint, MessengerAlerts } from './RoomParts'
-import { useMessengerAlerts, useMessengerSettings } from './useMessenger'
+import { CompletedRoomBar, LongRoomHint, MessengerAlerts, type AlertView } from './RoomParts'
+import { useMessengerAlerts } from './useMessenger'
 import { completeRoom, reopenRoom, timed } from './roomActions'
 
-export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComplete, onLeave, onContinue, onStartSchedule, onOpenRoom, onError }: {
+export function useRoom({ settings, lead, onProceed, room, setRoom, conversationTitle, preserveRoomOnComplete, onLeave, onContinue, onStartSchedule, onOpenRoom, onError }: {
   room: MessengerRoom | null; setRoom: (room: MessengerRoom | null) => void; conversationTitle?: string
   preserveRoomOnComplete: boolean
   /** 완료 뒤 목록으로 */
   onLeave: () => void
   /** 결론 한 줄을 넣은 새 방 */
   onContinue: (carry: string) => void
-  onStartSchedule: (roomId: string, alertId: string) => Promise<void>
+  settings: MessengerSettings | null
+  lead: SuggestionLead
+  onProceed: (text: string) => void
+  onStartSchedule: (roomId: string, alertId: string, openOnly?: boolean) => Promise<void>
   onOpenRoom: (roomId: string) => void
   onError: (m: string) => void
 }) {
   const alertData = useMessengerAlerts(room?.id ?? null, onError)
-  const settings = useMessengerSettings(onError)
   if (!room) return {}
   const current = alertData?.room.id === room.id ? alertData : null
   room = current?.room ?? room
@@ -30,16 +33,21 @@ export function useRoom({ room, setRoom, conversationTitle, preserveRoomOnComple
     .then(({ carry }) => onContinue(carry || (conversationTitle ? t('messenger:previousTask', { title: conversationTitle }) : ''))).catch(fail)
   const readOnly = room.completedAt !== null && !room.autoDone && (settings?.readOnly ?? true)
   const onReopen = () => void reopenRoom(room.id).then(setRoom).catch(fail)
-  return {
-    title: room.title ? `📅 ${room.title}` : undefined,
-    onComplete: room.completedAt === null ? () => void completeRoom(room.id)
+  const showAlerts = (view?: AlertView) => <MessengerAlerts alerts={alerts ?? []} summary={room.kind === 'summary'} archived={!!room.supersededBy}
+    view={view} onStart={(alert, openOnly) => onStartSchedule(roomId, alert.id, openOnly)} onError={onError} />
+  const onComplete = room.completedAt === null ? () => void completeRoom(room.id)
       .then(completed => {
         if (preserveRoomOnComplete) setRoom(completed)
         else { setRoom(null); onLeave() }
-      }).catch(fail) : undefined,
+      }).catch(fail) : undefined
+  return {
+    title: room.title ? `📅 ${room.title}` : undefined,
+    onComplete,
     onReopen: room.completedAt !== null && !room.supersededBy ? onReopen : undefined,
-    intro: <MessengerAlerts alerts={alerts ?? []} summary={room.kind === 'summary'} archived={!!room.supersededBy}
-      onStart={(alert: MessengerAlert) => onStartSchedule(roomId, alert.id)} onError={onError} />,
+    intro: room.kind === 'schedule' && onComplete && alerts?.at(-1)?.actionable && settings
+      ? <SuggestionCard key={roomId} roomId={roomId} alertId={alerts.at(-1)!.id} enabled={settings.suggest} lead={lead}
+          showAlerts={showAlerts} onComplete={onComplete} onProceed={onProceed} onError={onError} />
+      : showAlerts(),
     notificationRoom: room.kind !== 'chat',
     prepare: async (text: string) => {
       if (room.kind === 'chat') return text

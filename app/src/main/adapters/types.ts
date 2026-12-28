@@ -268,7 +268,7 @@ export type AiEvent =
   | { t: 'error'; code: AiErrorCode; message: string; blocked?: UsageBlock }
 export interface OpenOptions {
   acc: Account; cwd: string; conversationId?: string; role: 'lead' | 'worker'; model?: string; effort?: string; resumeId?: string
-  title?: string; reviewOnly?: boolean
+  title?: string; reviewOnly?: boolean; suggestionOnly?: boolean
   instructions: string; instructionsFile?: string; bridge?: { url: string }; mcpServers?: McpServerConfig[]
 }
 export type McpServerConfig = { name: string } & ({ url: string } | { command: string; args: string[]; env?: Record<string, string> })

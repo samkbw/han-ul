@@ -44,7 +44,8 @@ export interface MessengerAlert {
   scheduleDate: string
   title: string
   body: string
-  summaryGroup?: 'ongoing' | 'past' | 'task' | null
+  /** 모음 방의 구역. notes는 일정 방에서 본문이 질문이 아니라 사용자의 일정 메모라는 뜻 */
+  summaryGroup?: 'ongoing' | 'past' | 'task' | 'notes' | null
   createdAt: number
   /** 답장과 함께 AI에 전달했는지 */
   delivered: boolean
@@ -52,6 +53,11 @@ export interface MessengerAlert {
   actionable?: boolean
   status?: import('./schedule').ScheduleRecordState
 }
+export type SuggestionAction = 'open' | 'resume' | 'later' | 'started' | 'progress'
+export type Suggestion = { kind: 'check' | 'progress' | 'failed' } | { kind: 'task' | 'started'; task: string }
+  /** alerted: 나중에를 누른 알림의 시각. 이보다 새 알림이 오면 같은 제안을 다시 보인다 */
+  | { kind: 'later'; task: string; alerted: number }
+
 export interface MessengerSettings {
   /** 완료한 방: 읽기 전용(권장) / 계속 쓰기 */
   readOnly: boolean
@@ -59,8 +65,11 @@ export interface MessengerSettings {
   autoTidyDays: number
   /** 긴 방 안내 */
   longHint: boolean
+  suggest: boolean
+  useLast: boolean
+  leadAccount: string
 }
-export const RECOMMENDED_MESSENGER_SETTINGS: MessengerSettings = { readOnly: true, autoTidyDays: 7, longHint: true }
+export const RECOMMENDED_MESSENGER_SETTINGS: MessengerSettings = { readOnly: true, autoTidyDays: 7, longHint: true, suggest: false, useLast: true, leadAccount: '' }
 /** 긴 방 안내를 띄울 사용자 메시지 수. 막지 않고 안내만 하는 단순 기준이다 */
 export const LONG_ROOM_USER_MESSAGES = 30
 

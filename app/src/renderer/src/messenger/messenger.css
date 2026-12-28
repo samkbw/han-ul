@@ -29,8 +29,13 @@
 .messenger-auto { flex: none; font-size: 11px; }
 .messenger-alerts { display: flex; flex-direction: column; gap: 8px; padding: 8px 4px; }
 .messenger-alert { align-self: flex-start; max-width: 85%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-hover); display: flex; flex-direction: column; gap: 2px; }
+.messenger-alert .summary-item { color: var(--accent); text-align: start; font-weight: 600; padding: 0; background: none; border: none; cursor: pointer; }
 .messenger-alert p { margin: 0; white-space: pre-wrap; }
-.messenger-alert-from { font-size: 11px; color: var(--muted); }
+/* 일정 방의 알림: 대화 답변(.chat-message)과 같은 크기·간격의 메시지 */
+.messenger-alert-from { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.messenger-alert-from time { font-weight: 400; }
+.messenger-notice p { margin: 0; white-space: pre-wrap; }
+.chat-message > .schedule-actions { margin-top: 8px; }
 .messenger-completed, .messenger-long-hint { display: flex; align-items: center; gap: 8px; padding: 8px; border-top: 1px solid var(--border); }
 .messenger-completed > span, .messenger-long-hint > span { flex: 1; }
 .messenger-long-hint { font-size: 12px; color: var(--muted); }

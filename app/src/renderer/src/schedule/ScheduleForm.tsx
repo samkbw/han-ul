@@ -132,7 +132,8 @@ export function ScheduleForm({ today, copy, editing = false, settings, busy, onS
         {overlapError && <p role="alert" className="error-text">{overlapError}</p>}
       </div>
       {start && <ScheduleReminderChips key={reminderKind} reminders={reminders} timed={timed} morning={morning} onChange={setReminders} />}
-      <label className="schedule-title-field schedule-content-field">{t('schedule:content')}<textarea value={notes} maxLength={20000} onChange={e => setNotes(e.target.value)} /></label>
+      <label className="schedule-title-field schedule-content-field">{t('schedule:content')}<span className="schedule-notes"><textarea placeholder={t('messenger:example')} value={notes} maxLength={20000} onChange={e => setNotes(e.target.value)} />
+        {!notes && <small className="muted">{t('messenger:exampleHint')}</small>}</span></label>
     </fieldset>
     <div className="schedule-actions"><button type="button" className="small" onClick={onCancel}>{t('common:cancel')}</button>
       <button className="small primary" disabled={busy || invalidStart || invalidEnd || !title.trim() || repeat === 'weekly' && !days.length}>{t('common:save')}</button></div>
