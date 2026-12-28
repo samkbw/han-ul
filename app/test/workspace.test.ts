@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -661,4 +662,12 @@ test('탭 설명은 저장된 키를 바꾸지 않고 한울 언어로 보인다
   const hints = () => [['diff', FOLLOW_DIFF_KEY], ['diff', pinnedFollowDiffKey('src/a.ts')], ['diff', '작업 파일:src/a.ts'],
     ['diff', 'src/a.ts (스테이징됨)'], ['diff', 'src/a.ts (작업 트리)'], ['file', 'AI 작업:memo.txt']].map(([kind, key]) => tabTooltip({ kind, key } as Parameters<typeof tabTooltip>[0]))
   assert.deepEqual(hints(), ['따라보기', 'AI 작업:src/a.ts', '작업 파일:src/a.ts', 'src/a.ts (스테이징됨)', 'src/a.ts (작업 트리)', 'AI 작업:memo.txt'])
+})
+
+test('좁은 편집기와 Preview는 그룹 메뉴에 파일·확대·닫기 동작을 공유한다', () => {
+  const src = readFileSync(new URL('../src/renderer/src/workspace/Workspace.tsx', import.meta.url), 'utf8')
+  assert.match(src, /actions = groupActions\(target\)/)
+  assert.match(src, /menu\.compact[\s\S]*?groupActions\(menu\)[\s\S]*?\[\.\.\.files, expand, close\]\.map/)
+  assert.match(src, /target\.kind === 'preview' \? ' folded-only'/)
+  assert.equal(src.match(/translate\('workspace:splitLeft'\)/g)?.length, 1)
 })

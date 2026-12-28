@@ -22,6 +22,7 @@ import { BROWSER_DEVTOOLS_EVENT, BrowserTabIcon } from './BrowserTab'
 import { EmptyBrowser } from './EmptyBrowser'
 import { ActivityWorkspace } from './ActivityWorkspace'
 import { activityTabs } from './activityTabs'
+import { foldRow, isFolded } from './foldRow'
 import { closeIcon, FollowIcon, followStatusTitle } from './tabIcons'
 
 const TOP_TAB = 'application/x-hanul-outer-tab'
@@ -45,7 +46,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   const { workspace: w } = t
   const followDiff = useFollowDiff(projectId ?? '')
   type MenuTarget = { kind: TabKind } | GroupTarget | (GroupTarget & { tabId: string })
-  const [menu, setMenu] = useState<({ top: number; left: number; upper?: boolean } & MenuTarget) | null>(null)
+  const [menu, setMenu] = useState<({ top: number; left: number; upper?: boolean; compact?: boolean } & MenuTarget) | null>(null)
   useMenuDismiss(!!menu, () => setMenu(null), '.workspace-menu-trigger, .workspace-menu')
   const [followMenu, setFollowMenu] = useState<{ top: number; left: number } | null>(null)
   useMenuDismiss(!!followMenu, () => setFollowMenu(null), '.follow-menu')
@@ -102,16 +103,16 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     console.info('[작업 영역]', zoom ? '칸 크기 복원' : '칸 확대', target)
     t.dispatchAll({ type: 'expand', target: zoom ? undefined : target })
   }
-  const openMenu = (target: MenuTarget, x: number, y: number, upper?: boolean) =>
-    setMenu({ ...target, upper, left: Math.max(8, Math.min(x, window.innerWidth - 278)), top: Math.max(8, Math.min(y, window.innerHeight - 420)) })
+  const openMenu = (target: MenuTarget, x: number, y: number, upper?: boolean, compact = false) =>
+    setMenu({ ...target, upper, compact, left: Math.max(8, Math.min(x, window.innerWidth - 278)), top: Math.max(8, Math.min(y, window.innerHeight - 420)) })
   const groupMenuButton = (target: GroupTarget, upper = false) => {
     const expanded = !!menu && 'groupId' in menu && !('tabId' in menu) &&
       menu.kind === target.kind && menu.groupId === target.groupId && !!menu.upper === upper
-    return <button type="button" className="icon-btn workspace-menu-trigger" aria-label={translate('workspace:groupMenu')}
+    return <button type="button" className={`icon-btn workspace-menu-trigger${!upper && target.kind === 'preview' ? ' folded-only' : ''}`} data-fold-stay={!upper && target.kind !== 'preview' || undefined} aria-label={translate('workspace:groupMenu')}
       aria-haspopup="menu" aria-expanded={expanded} title={translate('workspace:groupMenu')} onMouseDown={e => e.preventDefault()} onClick={e => {
         const rect = e.currentTarget.getBoundingClientRect()
         if (expanded) setMenu(null)
-        else openMenu(target, rect.right - 270, rect.bottom + 5, upper)
+        else openMenu(target, rect.right - 270, rect.bottom + 5, upper, !upper && isFolded(e.currentTarget))
       }}>⋯</button>
   }
   const outerDrop = (e: DragEvent): Drop | undefined => {
@@ -195,6 +196,22 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     diffPreviewPath: previewBeside('diff') ? preview?.key : undefined,
     previewDiff: t.previewDiff
   }) ?? <div className="empty">{translate('workspace:tabUnavailable')}</div>
+  const groupActions = (target: GroupTarget) => {
+    const { kind, groupId } = target
+    const active = w.state.kinds[kind].groups[groupId]?.active
+    const file = kind === 'file' && active ? t.getViewFile(active) : undefined
+    const insideSplit = w.state.kinds[kind].layout.type === 'split'
+    const files: { label: string; pressed?: boolean; act: () => void }[] = []
+    if (file && !file.outside) {
+      if (editorPreviewFormat(file.relPath)) files.push({ label: 'Preview',
+        pressed: previewBeside('file') && !!preview && samePreviewPath(preview.key, file.relPath), act: () => t.previewFile(file.id) })
+      files.push({ label: 'Diff', act: () => w.open(workingDiffTab([file.relPath])) })
+    }
+    const expand = (insideSplit || split) && { label: zoom ? translate('workspace:restorePane') : translate('workspace:maximizePane'),
+      icon: zoom ? '↙' : '↗', act: () => toggleExpand(target) }
+    const close = insideSplit && { label: translate('workspace:closeGroup'), icon: closeIcon, act: () => void t.closeTabs(target) }
+    return { files, expand, close }
+  }
   const render = (kind: TabKind, layout: Layout, path: number[] = []): React.ReactNode => {
     if (kind === 'activity') return <ActivityWorkspace t={t} follow={follow} diff={followDiff} gitMarks={gitMarks}
       renderTab={tab => renderTab(tab, kind, w.state.kinds.activity.focusedGroup)} />
@@ -211,16 +228,18 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     const g = w.state.kinds[kind].groups[layout.group]
     const active = g.active
     const tab = active ? w.state.tabs[active] : undefined
-    const file = tab?.kind === 'file' && t.getViewFile(tab.id)
     const focused = kind === activeKind && g.id === pane.focusedGroup
     const target = { kind, groupId: g.id }
-    const insideSplit = w.state.kinds[kind].layout.type === 'split'
+    const actions = groupActions(target)
+    const toolButton = (a: typeof actions.expand | typeof actions.close) => a &&
+      <button type="button" data-fold className="icon-btn" aria-label={a.label} title={a.label}
+        onMouseDown={e => e.preventDefault()} onClick={a.act}>{a.icon}</button>
     const focus = (event: { target: EventTarget }) => {
       if (!focused && !(event.target as Element).closest('[data-workspace-control], [data-workspace-tab]')) w.focusGroup(g.id, kind)
     }
     return <section data-kind={kind} className={`workspace-group${focused ? ' focused' : ''}`}
       onPointerDown={e => { if (e.button === 0) focus(e) }} onFocusCapture={focus}>
-      <div className="workspace-strip workspace-group-strip">
+      <div className="workspace-strip workspace-group-strip" ref={foldRow}>
       <ScrollTabs className="workspace-file-tabs" active={active}
         items={g.tabs.map(id => ({ id, label: tabTitle(w.state.tabs[id]), select: () => w.activate(id) }))} aria-label={translate('workspace:workspaceTabs')} {...(drag?.type === 'tab' && drag.kind === kind ? dropEvents(e => groupDrop(e, kind, g.id, true)) : {})}>
         {g.tabs.map(id => { const item = w.state.tabs[id]; const isFollow = isFollowDiffTab(item); const pinLabel = isFollow ? translate('workspace:pinFile') : item.pinned ? translate('workspace:unpin') : translate('workspace:pinTab'); return <div key={id} role="tab" tabIndex={0} aria-selected={active === id} data-workspace-tab={id} data-dragging={drag?.type === 'tab' && drag.id === id || undefined}
@@ -254,21 +273,17 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
             title={kind === 'preview' ? translate('workspace:closePreviewTab') : translate('main:closeTab')} onMouseDown={e => e.preventDefault()}
             onClick={e => { e.stopPropagation(); void t.closeTabs({ tabId: id }) }}><span className="close-mark">×</span><span className="dirty-mark">●</span></button>
         </div> })}
-        {kind === 'browser' && <button type="button" className="icon-btn workspace-new-tab" aria-label={translate('workspace:newTab')} title={translate('workspace:newTab')} onClick={e => { e.stopPropagation(); t.newBrowser(g.id) }}>+</button>}
+        {kind === 'browser' && <button type="button" data-fold-stay className="icon-btn workspace-new-tab" aria-label={translate('workspace:newTab')} title={translate('workspace:newTab')} onClick={e => { e.stopPropagation(); t.newBrowser(g.id) }}>+</button>}
       </ScrollTabs>
-        {file && !file.outside && editorPreviewFormat(file.relPath) && <button type="button" className="small workspace-file-diff"
-          aria-pressed={previewBeside('file') && !!preview && samePreviewPath(preview.key, file.relPath)} onClick={() => t.previewFile(file.id)}>Preview</button>}
-        {file && !file.outside && <button type="button" className="small workspace-file-diff" onClick={() => w.open(workingDiffTab([file.relPath]))}>Diff</button>}
+        {actions.files.map(a => <button key={a.label} type="button" data-fold className="small workspace-file-diff"
+          aria-pressed={a.pressed} onClick={a.act}>{a.label}</button>)}
         <div className="workspace-tools" data-workspace-control>
-          {focused && <button type="button" className="icon-btn" disabled={!canSplit(target)}
+          {focused && <button type="button" data-fold className="icon-btn" disabled={!canSplit(target)}
             aria-label={translate('main:split')} title={canSplit(target) ? translate('workspace:splitHint', { key: splitKey && `${splitKey}, ` }) : translate('workspace:noTabToSplit')}
             onClick={e => runSplit(target, e.altKey ? 'bottom' : 'right')}>{rowIcon}</button>}
-          {(insideSplit || split) && <button type="button" className="icon-btn" aria-label={zoom ? translate('workspace:restorePane') : translate('workspace:maximizePane')}
-            title={zoom ? translate('workspace:restorePane') : translate('workspace:maximizePane')} onMouseDown={e => e.preventDefault()}
-            onClick={() => toggleExpand(target)}>{zoom ? '↙' : '↗'}</button>}
-          {kind !== 'preview' && groupMenuButton(target)}
-          {insideSplit && <button type="button" className="icon-btn" aria-label={translate('workspace:closeGroup')} title={translate('workspace:closeGroup')}
-            onMouseDown={e => e.preventDefault()} onClick={() => void t.closeTabs(target)}>{closeIcon}</button>}
+          {toolButton(actions.expand)}
+          {groupMenuButton(target)}
+          {toolButton(actions.close)}
         </div>
       </div>
       <div className="workspace-content">{(drag?.type === 'tab' && drag.kind === kind || drag?.type === 'file' && kind === 'file') &&
@@ -343,6 +358,11 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
       <button role="menuitem" disabled={!split} title={!split ? translate('workspace:splitOnly') : undefined}
         onClick={() => run(() => t.placeWorkspace({ type: 'keepKind', kind: menu.kind }))}>{closeIcon}{translate('workspace:keepOnly', { label: getTabKind(menu.kind)?.label ?? '' })}</button>
     </> : menu.kind === 'activity' ? followChecks : <>
+      {menu.compact && (() => {
+        const { files, expand, close } = groupActions(menu)
+        return [...files, expand, close].map(a => a && <button key={a.label} role="menuitem"
+          onClick={() => run(a.act)}>{a.label}</button>)
+      })()}
       {menu.upper && <>{followChecks}<div className="menu-sep" role="separator" /></>}
       {([['right', translate('main:split'), rowIcon], ['left', translate('workspace:splitLeft'), rowIcon], ['bottom', translate('workspace:splitDown'), columnIcon], ['top', translate('workspace:splitUp'), columnIcon]] as const).map(([side, label, icon]) => {
         const id = 'tabId' in menu ? menu.tabId : undefined

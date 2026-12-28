@@ -112,20 +112,18 @@
 .activity-tab-actions > .workspace-kind-close:not(:disabled):active { background:var(--accent-soft); }
 .workspace-menu { max-height: min(410px, calc(100vh - 16px)); overflow-y:auto; }
 
-@container (max-width: 420px) {
-  .app.advanced .workspace-group-strip { flex-wrap:wrap; align-items:center; padding-block-end:4px; }
-  .workspace-group-strip .scroll-tabs { flex-basis:100%; min-height:30px; }
-  .workspace-group-strip .workspace-tools { margin-inline-start:auto; }
-  .workspace-group-strip .workspace-tools .icon-btn { width:24px; }
-}
+/* 한 줄 유지: 다 들어가지 않을 때만(foldRow가 data-folded를 붙임) 버튼을 ⋯ 메뉴로 합친다 */
+.activity-file-bar { position:relative; }
+:is(.workspace-group-strip, .activity-file-bar):not([data-folded]) .folded-only { display:none; }
+[data-folded] [data-fold] { position:absolute; inset:0 auto auto 0; visibility:hidden; }
 
 .activity-browser-frame { width:100%; height:100%; object-fit:contain; object-position:top left; }
 .activity-panes { display:flex; flex:1; min-height:0; min-width:0; }
 .activity-pane { display:flex; flex:1 1 0; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
 .app.advanced .activity-panes { gap:1px; }
 .activity-work-list { margin-inline-start:auto; }
-.activity-file-bar { display:flex; align-items:center; flex-wrap:wrap; flex:none; gap:4px 8px; padding:4px 8px; border-bottom:1px solid var(--border); }
-.activity-file-bar > span { flex:1 1 6em; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.activity-file-bar { display:flex; align-items:center; flex:none; gap:8px; padding:4px 8px; border-bottom:1px solid var(--border); }
+.activity-file-bar > span { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .activity-file-bar > button { flex:none; }
 .activity-content { display:flex; flex:1; min-width:0; min-height:0; overflow:hidden; }
 .activity-content > * { flex:1; min-width:0; }

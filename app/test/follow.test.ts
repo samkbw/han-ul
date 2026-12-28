@@ -1062,3 +1062,10 @@ test('이번 작업 줄 수: 시작 직전 내용과 지금 내용의 +추가 �
   const big = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag}${i}`).join('\n')
   assert.equal(lineDiffCounts(big(3000, 'x'), big(3000, 'y')), undefined)
 })
+
+test('AI 작업은 각 종류의 파일 버튼과 메뉴 항목에 같은 동작을 사용한다', () => {
+  const src = readFileSync(new URL('../src/renderer/src/workspace/ActivityWorkspace.tsx', import.meta.url), 'utf8')
+  for (const key of ['openFile', 'openDiff', 'openPreview', 'openInBrowserTab', 'reloadPage', 'openInAddons'])
+    assert.ok(src.includes("label: translate('"+(key === 'openFile' ? 'main:' : 'workspace:')+key+"')"))
+  assert.match(src, /actions\.map[\s\S]*?onClick=\{a\.act\}[\s\S]*?actions\.map[\s\S]*?role="menuitem"[\s\S]*?setMenu\(null\); a\.act\(\)/)
+})

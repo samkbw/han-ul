@@ -78,13 +78,6 @@
 .app.advanced .terminal-tabs { align-self: flex-end; scrollbar-width: none; }
 .app.advanced .terminal-tab { height: 30px; border: 1px solid transparent; }
 
-/* 좁은 칸: 책갈피가 화면에 바로 붙도록 버튼을 윗줄로 올린다 */
-@container (max-width: 420px) {
-  .app.app.advanced .workspace-group-strip { padding-block-end: 0; }
-  .app.advanced .workspace-group-strip .scroll-tabs { order: 1; }
-  .app.advanced .workspace-group-strip .workspace-file-diff { margin-inline-start: 8px; }
-}
-
 /* ×와 고정 안 된 📌은 선택된 책갈피와 마우스를 올린 책갈피에만 보인다(자리는 유지). 저장 안 한 파일은 × 자리에 ●. VS Code와 같다.
    브라우저 탭은 Chrome처럼 모든 탭에 ×를 보인다 */
 .app.advanced :is(.workspace-tab, .worker-tab) > .workspace-tab-close {

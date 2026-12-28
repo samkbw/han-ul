@@ -1,5 +1,8 @@
+import { createPortal } from 'react-dom'
+import { useMenuDismiss } from '../useMenuDismiss'
+import { foldRow } from './foldRow'
 import { t as translate } from '../../../shared/i18n'
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import { activityContentName, activityTab, activityTabs } from './activityTabs'
 import { BrowserTabIcon } from './BrowserTab'
 import { ActivityKindIcon, closeIcon, FollowIcon, followStatusTitle } from './tabIcons'
@@ -107,19 +110,15 @@ function ActivityFileBar({ kind, tab, t, diff, gitMarks }: Pick<Props, 't' | 'di
   const knownChange = gitKind === 'modified' || gitKind === 'added' || gitKind === 'deleted'
   const gitChanged = usePreviewGitChange(t.workspaceProjectId, preview && !preview.outside && !gitKind ? tab.key : undefined)
   if (kind === 'addon' && (tab.state as { run?: unknown }).run) return null
-  if (kind === 'addon') return <div className="activity-file-bar">
-    <span title={tab.title}>{tab.title}</span>
-    <button type="button" className="small" onClick={() => t.openFromActivity({ kind: 'addon', key: tab.key, title: tab.title })}>
-      {translate('workspace:openInAddons')}
-    </button>
-  </div>
+  if (kind === 'addon') return <ActivityActions name={tab.title} actions={[
+    { label: translate('workspace:openInAddons'), act: () => t.openFromActivity({ kind: 'addon', key: tab.key, title: tab.title }) }
+  ]} />
   if (kind === 'browser') {
     const { url } = tab.state as { url: string }
-    return <div className="activity-file-bar">
-      <span title={url}>{url}</span>
-      <button type="button" className="small" onClick={() => t.openActivityBrowser(url)}>{translate('workspace:openInBrowserTab')}</button>
-      <button type="button" className="small" onClick={() => void t.refreshActivityBrowser(tab)}>{translate('workspace:reloadPage')}</button>
-    </div>
+    return <ActivityActions name={url} actions={[
+      { label: translate('workspace:openInBrowserTab'), act: () => t.openActivityBrowser(url) },
+      { label: translate('workspace:reloadPage'), act: () => void t.refreshActivityBrowser(tab) }
+    ]} />
   }
   if (kind === 'diff' && !diff) return null
   const path = kind === 'diff' ? diff!.path : tab.key
@@ -133,11 +132,30 @@ function ActivityFileBar({ kind, tab, t, diff, gitMarks }: Pick<Props, 't' | 'di
     }
     t.openFromActivity({ kind: 'diff', key: pinnedFollowDiffKey(path), title: baseName(path), state: followFileComparison(comparison) })
   }
-  return <div className="activity-file-bar">
-    <span title={path}>{path}</span>
-    <button type="button" className="small" onClick={() => t.openActivityFile(path, preview?.outside)}>{translate('main:openFile')}</button>
-    {preview && <button type="button" className="small" onClick={() => t.openActivityPreview(path, preview)}>{translate('workspace:openPreview')}</button>}
-    {(kind === 'diff' || changed) && <button type="button" className="small" onClick={openDiff}>{translate('workspace:openDiff')}</button>}
+  const actions: ActivityAction[] = [{ label: translate('main:openFile'), act: () => t.openActivityFile(path, preview?.outside) }]
+  if (preview) actions.push({ label: translate('workspace:openPreview'), act: () => t.openActivityPreview(path, preview) })
+  if (kind === 'diff' || changed) actions.push({ label: translate('workspace:openDiff'), act: openDiff })
+  return <ActivityActions name={path} actions={actions} />
+}
+
+type ActivityAction = { label: string; act: () => void }
+
+function ActivityActions({ name, actions }: { name: string; actions: ActivityAction[] }) {
+  const [menu, setMenu] = useState<{ left: number; top: number } | null>(null)
+  const id = useId()
+  useMenuDismiss(!!menu, () => setMenu(null), `[data-activity-menu="${id}"]`)
+  const label = translate('workspace:groupMenu')
+  return <div className="activity-file-bar" ref={foldRow}>
+    <span data-fold-name title={name}>{name}</span>
+    {actions.map(a => <button key={a.label} type="button" data-fold className="small" onClick={a.act}>{a.label}</button>)}
+    <button type="button" className="small folded-only" data-activity-menu={id} aria-label={label} title={label}
+      aria-haspopup="menu" aria-expanded={!!menu} onMouseDown={e => e.preventDefault()} onClick={e => {
+        const rect = e.currentTarget.getBoundingClientRect()
+        setMenu(menu ? null : { left: Math.max(8, rect.right - 270), top: Math.max(8, Math.min(rect.bottom + 5, window.innerHeight - 130)) })
+      }}>⋯</button>
+    {menu && createPortal(<div role="menu" aria-label={label} data-activity-menu={id} className="tree-menu workspace-menu" style={menu}>
+      {actions.map(a => <button key={a.label} role="menuitem" onClick={() => { setMenu(null); a.act() }}>{a.label}</button>)}
+    </div>, document.body)}
   </div>
 }
 
