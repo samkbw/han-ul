@@ -1135,7 +1135,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {mini?.room?.replaceComposer}
     {transitionLocked && <div id={transitionHintId} className="muted small" role="status">{t('chat:changingLead')}</div>}
     {completed && <p className="muted small" role="status">{t('chat:completed')}</p>}
-    {prompt === 'team' && conversationId && teamMode?.limit && <TeamLimitPrompt key={conversationId}
+    {prompt === 'team' && conversationId && teamMode?.limit && <TeamLimitPrompt key={`team-limit:${conversationId}`}
       conversationId={conversationId} limit={teamMode.limit} percent={teamMode.teammateStopPercent} />}
     <form className="composer" hidden={!!mini?.room?.replaceComposer || completed} onSubmit={e => { e.preventDefault(); if (commandMenuOpen) closeComposerPalette(); if (!completed) void send() }}>
       <input ref={filePicker} type="file" multiple hidden onChange={e => {

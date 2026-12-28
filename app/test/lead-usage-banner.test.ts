@@ -50,3 +50,11 @@ test('CLI와 미니에서도 같은 선택 카드를 사용한다', () => {
   assert.match(app, /<ChatPanel[\s\S]*?mini=\{advanced \? undefined/)
   assert.match(chat, /<TeamStrip onMode=\{setTeamMode\}/)
 })
+
+test('팀원 한도 안내는 옆 요소와 key가 겹치지 않는다(겹치면 갱신마다 카드가 쌓인다)', () => {
+  const chat = readFileSync(join(dir, 'components/ChatPanel.tsx'), 'utf8')
+  const composer = chat.slice(chat.indexOf('<ComposerLayout'), chat.indexOf('</ComposerLayout>'))
+  const key = (name: string) => composer.match(new RegExp(`<${name} key=\\{(.+?)\\}(?=\\s)`))?.[1]
+  assert.ok(key('TeamLimitPrompt') && key('FavoriteConfirmations'))
+  assert.notEqual(key('TeamLimitPrompt'), key('FavoriteConfirmations'))
+})
