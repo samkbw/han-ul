@@ -27,7 +27,7 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 - **AI team**: The lead hands out work and shows progress and results in the chat.
 - **Everything on one screen**: Keep files, the editor, a terminal, a browser and Git changes next to the chat.
 - **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
-- **Multiple accounts**: Add several Claude and Codex accounts and see how much usage each has left.
+- **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder.
 - **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
@@ -37,7 +37,7 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 ## Which account gets the work?
 
 - **Teammate accounts come first.** The lead's account is used only when it has at least 20 percentage points more usage left than the teammates.
-- **You can change that number in Teammate rules.** Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. This keeps work from piling up on one account or bouncing between accounts too often.
+- **You can change that number in Teammate rules.** Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. A lower number means the lead takes on more work itself; a higher number sends more to teammates.
 - **Accounts without limits come after subscription accounts.** These are accounts with no 5-hour or weekly limit, such as API keys, and they are shown as "Unlimited". You can put them first in Teammate rules.
 - **Enterprise accounts haven't been tested yet.** For now, they are treated as subscription accounts if they report 5-hour or weekly limits, and as "Unlimited" if they don't.
 
