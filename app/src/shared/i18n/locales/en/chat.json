@@ -356,7 +356,6 @@
   "signedIn": "Signed in",
   "model": "Model",
   "createConversation": "Create conversation",
-  "waitTeam": "Sends after teammate results are processed",
   "waitBackground": "Sends after background tasks are processed",
   "compacting": "Compacting",
   "attachments": "Attachments: {{total}}",

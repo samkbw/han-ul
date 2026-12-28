@@ -12,7 +12,7 @@ import { sessionService, setSessionService } from '../src/main/transcript/sessio
 import { fixture, tick, waitFor } from './fakes'
 import { readSetting } from '../src/main/store/settings'
 
-test('after handoff a Claude background turn accepts input and can be stopped, while worker delivery makes input wait', async () => {
+test('after handoff a Claude background turn and a worker delivery both accept input, and the background turn can be stopped', async () => {
   const f = fixture()
   let receive!: (stream: AsyncIterable<AiEvent>) => void
   const open = f.adapters.claude.open.bind(f.adapters.claude)
@@ -70,21 +70,19 @@ test('after handoff a Claude background turn accepts input and can be stopped, w
     assert.deepEqual(finished, [{ conversationId: current, status: 'cancelled' }])
     assert.match(lead.sent[0], /^\[HANUL:task_result\]/)
     assert.equal(service.snapshot(id).awaitingFirstUserEcho, false)
-    const sending = service.send(id, '다음 질문')
-    await tick()
-    assert.equal(lead.sent.length, 1)
-    assert.deepEqual(service.snapshot(id).pendingSends, ['다음 질문'])
-    lead.emit({ t: 'done', text: '확인' })
-    await sending
-    await waitFor(() => lead.sent.length === 2)
+    await service.send(id, '다음 질문')
     assert.equal(lead.sent[1], '다음 질문')
+    await waitFor(() => !service.snapshot(id).pendingSends?.length)
+    lead.emit({ t: 'done', text: '확인' })
+    await tick()
+    assert.equal(service.snapshot(id).active, true)
     lead.emit({ t: 'done', text: '답변' })
     await waitFor(() => !service.snapshot(id).active)
-    await waitFor(() => finished.length === 3 && f.notifications.filter(item => item.event.t === 'idle').length >= 3)
+    await waitFor(() => finished.length === 2 && f.notifications.filter(item => item.event.t === 'idle').length >= 2)
     const messages = service.snapshot(id).messages
     assert.deepEqual(messages.filter(message => message.role === 'worker').map(message => message.taskId), [taskId])
     assert.equal(service.snapshot(id).progress, '')
-    assert.deepEqual(f.notifications.filter(item => item.event.t === 'idle').slice(-3).map(item => item.id), [current, current, current])
+    assert.deepEqual(f.notifications.filter(item => item.event.t === 'idle').slice(-2).map(item => item.id), [current, current])
   } finally { queue.end(); offStart(); offFinish(); await f.cleanup() }
 })
 

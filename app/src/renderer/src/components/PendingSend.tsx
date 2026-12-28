@@ -3,7 +3,6 @@ import type { ClaudePendingInput } from '@shared/ipc-types'
 import './pendingSend.css'
 
 const waitLabels = {
-  get 'team-result'() { return t('chat:waitTeam') },
   get 'background-turn'() { return t('chat:waitBackground') },
   get compacting() { return t('chat:compacting') }
 }

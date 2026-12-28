@@ -69,7 +69,6 @@ type Running = {
   unsolicitedStream?: AsyncIterable<AiEvent>
   unsolicitedReady?: Promise<void>
   unsolicitedTurn?: Promise<void>
-  workerDelivery?: Promise<void>
   inputReady?: Promise<void>
   work?: Promise<void>
   lastTurn?: Promise<void>
@@ -100,7 +99,7 @@ type Running = {
   /** 첫 응답 전에 실패한 워커 전달: 바로 다시 보내지 않고 다음 턴이 끝난 뒤나 새 결과가 올 때 보낸다 */
   deliveryFailed?: boolean
   /** 알림·팀원 결과 처리 턴이 끝나기를 기다리는 사용자 메시지 */
-  waitingSends?: { text: string; reason?: 'team-result' | 'background-turn' }[]
+  waitingSends?: { text: string; reason?: 'background-turn' }[]
 }
 type PendingSend = { text: string; userMessageId?: string; original?: import('../../shared/ipc-types').RestoredInput }
 type Notice = AiEvent | WorkActivityEvent | LeadTransitionEvent | ConversationTitleEvent | { t: 'idle' } | { t: 'refresh' } | { t: 'pendingInput' } | { t: 'unsent'; text: string; attachments: Attachment[] } | { t: 'ready'; ok: boolean; message?: string }
@@ -290,8 +289,6 @@ export class Conversations {
         log.warn('conversation', `worker delivery failed before response ${id}: ${pending.length} result(s) kept`)
         this.notify(id, { t: 'refresh' }, ++state.version)
       })
-      .finally(() => { state.workerDelivery = undefined })
-    state.workerDelivery = work
     this.track(id, work)
   }
 
@@ -1040,6 +1037,7 @@ export class Conversations {
       const outcome = await session.cancelInput(itemId)
       if (outcome === 'started') throw new Error(t('ai:alreadySent'))
       if (edit && outcome === 'cancelled') restored = original
+      this.finishLeadRequest(id)
     } else {
       restored = await session.deleteFollowup?.(itemId, edit)
     }
@@ -1137,13 +1135,11 @@ export class Conversations {
     const running = this.state(id)
     if (running.rewinding) this.busy(id)
     const claude = this.info(id).account.provider === 'claude'
-    const background = claude ? running.workerDelivery : running.unsolicitedReady
     // 알림 턴이 붙는 중이거나 정리 중이면 턴 경계까지만 기다린다.
-    const boundary = claude && !(running.active && running.cancelled)
-      ? running.unsolicitedReady ?? (running.active ? undefined : running.unsolicitedTurn) : undefined
-    const wait = background ?? boundary
+    const wait = !claude ? running.unsolicitedReady : running.active && running.cancelled ? undefined
+      : running.unsolicitedReady ?? (running.active ? undefined : running.unsolicitedTurn)
     if (wait) {
-      const reason = claude ? (background ? 'team-result' : 'background-turn') : undefined
+      const reason = claude ? 'background-turn' : undefined
       const waiting = { text: text || items.map(a => a.name).join(', '), reason } as const
       const waitingSends = running.waitingSends ??= []
       waitingSends.push(waiting)
@@ -1715,6 +1711,7 @@ export class Conversations {
       if (!this.settlePendingSends(conversationId, state, event.ids)) return
       this.notify(conversationId, { ...event, pendingSends: pendingTexts(state) }, ++state.version)
       if (awaitingInput && !state.firstUserEchoId) this.publishLeadWork(conversationId, state)
+      this.finishLeadRequest(conversationId)
     })
     session.onHistoryChanged?.(() => {
       // 턴 밖에서 공식 기록이 바뀜(Codex 압축·되돌리기): 그 세션을 다시 읽는다
@@ -2044,7 +2041,8 @@ export class Conversations {
    */
   private finishLeadRequest(id: string): void {
     const state = this.runningFor(id), request = state?.pendingLead
-    if (!state || !request || state.active || state.cli || this.stopping || this.deleting.has(id)) return
+    // Claude가 받아 둔 글이 남았으면 그 답까지 끝난 뒤 바꾼다
+    if (!state || !request || state.active || state.work || state.pendingSends?.length || state.cli || this.stopping || this.deleting.has(id)) return
     state.pendingLead = undefined
     try { this.switchLead(id, request.provider, request.model, request.accountId) }
     catch (error) { this.addNotice(id, null, errMsg(error), 'lead-switch'); this.notify(id, { t: 'refresh' }, ++state.version) }
@@ -2573,7 +2571,7 @@ export class Conversations {
       const change = archived ? service.archive : service.unarchive
       if (!change) throw new Error(t('ai:completeUnsupported'))
       const state = this.runningFor(id)
-      if (archived && (state?.active || state?.work || state?.switching || state?.cli || state?.opening || state?.pendingSends?.length || state?.pendingLead || state?.workerDelivery || state?.unsolicitedReady || state?.unsolicitedTurn || state?.rewinding || this.orchestra.hasRunningTasks(id)))
+      if (archived && (state?.active || state?.work || state?.switching || state?.cli || state?.opening || state?.pendingSends?.length || state?.pendingLead || state?.unsolicitedReady || state?.unsolicitedTurn || state?.rewinding || this.orchestra.hasRunningTasks(id)))
         throw new Error(t('ai:waitTasks'))
       ref.changingArchive = true
       try {

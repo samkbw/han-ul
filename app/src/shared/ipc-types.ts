@@ -168,7 +168,7 @@ export function claudeSendNowLabel(count: number, last: boolean, state?: SendNow
   if (!last || !state) return
   return count > 1 ? t('main:sendAll') : t('main:sendNow')
 }
-export type ClaudePendingInput = { pendingSends: string[]; sendNow?: SendNowState; queuedInputs?: { id: string; index: number; images: number }[]; pendingSendReason?: 'team-result' | 'background-turn' | 'compacting' }
+export type ClaudePendingInput = { pendingSends: string[]; sendNow?: SendNowState; queuedInputs?: { id: string; index: number; images: number }[]; pendingSendReason?: 'background-turn' | 'compacting' }
 export type WorkActivity = { preparing?: boolean; lead?: boolean; worker?: boolean; subagents?: number; background?: number; backgroundTexts?: string[]; stopping?: boolean; stopFailed?: boolean }
 export function combineWorkActivity(items: Iterable<WorkActivity>): WorkActivity {
   const combined: WorkActivity = {}

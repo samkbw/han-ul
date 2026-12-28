@@ -349,7 +349,6 @@
   "signedIn": "로그인됨",
   "model": "모델",
   "createConversation": "대화 만들기",
-  "waitTeam": "팀원 결과 처리 후 전송",
   "waitBackground": "백그라운드 작업 처리 후 전송",
   "compacting": "압축 중",
   "attachments": "첨부 {{total}}",

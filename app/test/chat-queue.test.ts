@@ -16,32 +16,27 @@ test('Claude keeps a message outside the transcript until echo, including when h
   const adapter = f.adapters.claude
   const open = adapter.open.bind(adapter)
   const delivery = new EventQueue()
-  const response = new EventQueue()
   const sent: { id?: string; text: string }[] = []
   adapter.open = async options => Object.assign(await open(options), {
-    async *send(text: string, opts?: { userMessageId?: string; synthetic?: boolean }) {
+    async *send(text: string, opts?: { userMessageId?: string }) {
       sent.push({ id: opts?.userMessageId, text })
-      yield* (opts?.synthetic ? delivery : response).read()
+      yield* delivery.read()
     }
   })
   const { id } = service.create(f.project.id, '', 'claude')
-  let sending: void | Promise<void> = undefined
   try {
     const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
     await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
     f.adapters.codex.sessions[0].emit({ t: 'done', text: '결과' })
     await waitFor(() => sent.length === 1)
 
-    sending = service.send(id, '다음 질문')
-    assert.deepEqual(service.claudePendingInput(id), { pendingSends: ['다음 질문'], pendingSendReason: 'team-result' })
-    assert.equal(service.snapshot(id).messages.some(message => message.role === 'user'), false)
-    assert.equal(sent.length, 1)
-    assert.equal(service.orchestra.status(id, taskId)[0].status, 'done')
-    delivery.push({ t: 'done', text: '' })
-    delivery.end()
-    await sending
-    await waitFor(() => sent.length === 2)
+    const session = adapter.sessions[0]
+    session.enqueue = async (text, opts) => { sent.push({ id: opts?.userMessageId, text }) }
+    await service.send(id, '다음 질문')
     assert.deepEqual(service.claudePendingInput(id), { pendingSends: ['다음 질문'], pendingSendReason: undefined })
+    assert.equal(service.snapshot(id).messages.some(message => message.role === 'user'), false)
+    assert.equal(sent.length, 2)
+    assert.equal(service.orchestra.status(id, taskId)[0].status, 'done')
 
     const userId = sent[1].id!
     const sessionId = adapter.sessions[0].sessionId
@@ -55,7 +50,7 @@ test('Claude keeps a message outside the transcript until echo, including when h
     const reply = before.messages.find(message => message.text === '응답')
     assert.ok(reply)
     const replay = { t: 'user', id: userId, text: sent[1].text } as const
-    response.push({ ...replay })
+    delivery.push({ ...replay })
     await waitFor(() => service.snapshot(id).pendingSends?.length === 0)
     const echo = f.notifications.map(({ event }) => event).find(event => event.t === 'user' && event.id === userId)
     assert.ok(echo?.t === 'user' && echo.display)
@@ -69,8 +64,6 @@ test('Claude keeps a message outside the transcript until echo, including when h
     assert.deepEqual(relevantIds(service.snapshot(id).messages), order)
   } finally {
     delivery.end()
-    response.end()
-    await sending
     await f.cleanup()
   }
 })
@@ -237,5 +230,40 @@ test('Claude only exposes confirmed local inputs and restores the selected UUID 
     respond(sent.findLast(m => m.request?.subtype === 'cancel_async_message')!.request_id!, { cancelled: false })
     await assert.rejects(late, /이미 Claude에 전달된 메시지입니다/)
     emit({ type: 'result', result: 'done' })
+  } finally { await f.cleanup() }
+})
+
+for (const ending of ['answered', 'cancelled'] as const) test(`a message sent during a worker delivery reaches Claude at once and holds a reserved lead switch until it is ${ending}`, async () => {
+  const { f, service, sent, emit } = streamingClaude()
+  f.adapters.codex.readUsage = async () => ({ windows: [{ label: 'primary', percent: 20 }], checkedAt: Date.now() })
+  try {
+    const { id } = service.create(f.project.id, '', 'claude')
+    const users = () => sent.filter(message => message.type === 'user')
+    const lifecycle = (uuid: string, state: string) => emit({ type: 'command_lifecycle', command_uuid: uuid, state })
+    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '조회', prompt: '읽기 전용', files: [], readOnly: true, worker: 'codex' }])
+    await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+    f.adapters.codex.sessions[0].emit({ t: 'done', text: '결과' })
+    await waitFor(() => users().length === 1)
+    lifecycle(users()[0].uuid, 'started')
+    await waitFor(() => service.snapshot(id).messages.some(message => message.taskId === taskId))
+
+    await service.send(id, '다음 질문')
+    assert.equal(users().length, 2)
+    const { uuid } = users()[1]
+    lifecycle(uuid, 'queued')
+    await service.orchestra.call(id, 'switch_lead', { provider: 'codex' })
+    emit({ type: 'result', user_message_uuid: users()[0].uuid, result: '결과 확인' })
+    await waitFor(() => !service.snapshot(id).active)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    assert.deepEqual(service.snapshot(id).pendingSends, ['다음 질문'])
+    assert.equal(service.snapshot(id).account?.provider, 'claude')
+
+    if (ending === 'answered') {
+      lifecycle(uuid, 'started')
+      await waitFor(() => service.snapshot(id).messages.some(message => message.id === uuid))
+      emit({ type: 'result', user_message_uuid: uuid, result: '답변' })
+    } else lifecycle(uuid, 'cancelled')
+    await waitFor(() => service.snapshot(id).account?.provider === 'codex' && !service.snapshot(id).switching)
+    assert.equal(users().length, 2)
   } finally { await f.cleanup() }
 })
