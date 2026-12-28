@@ -26,10 +26,11 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 
 - **AI team**: The lead hands out work and shows progress and results in the chat.
 - **Everything on one screen**: Keep files, the editor, a terminal, a browser and Git changes next to the chat.
+- **Built-in browser**: Search Google right from the address bar, and click the star to bookmark the sites you use often.
 - **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
 - **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder.
-- **Add-ons**: Describe what you need, and the AI makes it and keeps it as your own button. You can export add-ons as files and share them with each other. Only open add-ons from people you trust. A marketplace is only under consideration, as security and other questions need to be worked out first.
+- **Add-ons**: Describe what you need, and the AI makes it and keeps it as your own button. It can be a small app, a script, a saved prompt or a shortcut, and you can style its card however you like. You can export add-ons as files and share them with each other. Only open add-ons from people you trust. A marketplace is only under consideration, as security and other questions need to be worked out first. Storing passwords in add-ons is not recommended, as they can leak. If you still need to, always encrypt them before saving.
 - **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
@@ -97,6 +98,7 @@ Han-ul keeps settings and diagnostic logs on your PC. It does not collect or sen
 | `registry.npmjs.org` | Download the Claude Agent SDK after you agree. Check the latest Codex version when you request a Codex update. |
 | `date.nager.at` | When the calendar needs public holidays, send the country code from your system locale and the year. Cache the result for 24 hours. |
 | `127.0.0.1` | Connect local tools to Han-ul and exchange session events on your PC. |
-| Sites you open | The built-in browser loads pages and their resources. This includes sign-in and authorization pages opened by connected tools. External links open in your default browser. |
+| `www.google.com` | Search for what you typed when you press Enter in the built-in browser's address bar and it isn't a web address. |
+| Sites you open | The built-in browser loads pages and their resources. Bookmarking a page also downloads and saves the site's icon. This includes sign-in and authorization pages opened by connected tools. External links open in your default browser. |
 
 Git, project commands and other tools can contact their configured services when you run them. Claude Code and Codex handle their own network traffic under their providers’ policies. [Anthropic privacy policy](https://www.anthropic.com/legal/privacy) · [OpenAI privacy policy](https://openai.com/policies/privacy-policy/)
