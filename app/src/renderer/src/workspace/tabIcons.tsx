@@ -4,8 +4,8 @@ import type { FollowKind } from '../follow/activityKinds'
 export const closeIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
 
 const activityIconPaths: Record<FollowKind, string> = {
-  diff: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3M8 6.5v3M6.5 8h3M6.5 11.5h3',
-  preview: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3M6 8h4m-4 3h4',
+  diff: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3M6 8h4m-4 3h4',
+  preview: 'M1.5 2.5h13v11h-13zM1.5 11.5l4-4 3 3 2-2 4 3.5M9.5 5.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0',
   browser: 'M1.5 3h13v10h-13zM1.5 6h13'
 }
 
