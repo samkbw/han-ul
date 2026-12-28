@@ -731,6 +731,8 @@ declare module 'i18next' {
         "continue": "Continue",
         "rewind": "Rewind",
         "receivedFiles": "Received files",
+        "previousImage": "Previous image",
+        "nextImage": "Next image",
         "enlarge": "Enlarge {{name}}",
         "closeEsc": "Close (Esc)",
         "listFailed": "Could not load conversations: {{error}}",

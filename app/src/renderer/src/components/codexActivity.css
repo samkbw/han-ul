@@ -30,6 +30,7 @@
 .codex-diff { margin-top: 4px; }
 .codex-diff > .codex-stats { margin-inline-start: 0; }
 .codex-diff pre { max-height: 15rem; overflow: auto; }
+.codex-diff pre[data-pending] { max-height: 6.25rem; }
 .codex-file-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .codex-file-dot[data-change="delete"] { background: var(--danger); }
 .codex-tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-top: 4px; }

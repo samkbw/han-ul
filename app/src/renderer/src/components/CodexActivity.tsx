@@ -131,7 +131,7 @@ function FileChange({ entry, change, open, onToggle }: { entry: CodexEntry; chan
     <div className="codex-diff">
       {inside && stats}
       {large ? <div>{t('chat:codexDiffTooLarge')}</div>
-        : <pre>{lines.map((line, index) => <span key={index} className={`diff-line diff-${line.kind}`}>{line.text}{'\n'}</span>)}</pre>}
+        : <pre data-pending={entry.activity.awaitingApproval || undefined}>{lines.map((line, index) => <span key={index} className={`diff-line diff-${line.kind}`}>{line.text}{'\n'}</span>)}</pre>}
     </div>
   </Disclosure>
 }

@@ -26,6 +26,7 @@ import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSetti
 import { codexModelInfo, unionEfforts } from './modelInfo'
 import { codexAssistantText, codexTurnElapsed, contextUsage, elicitationCard, fileChangeList, officialFields } from './types'
 import { codexActivityWithDiffs } from '../progress/activityDiffs'
+import { codexToolTitles, readCodexToolTitles } from './codexToolTitles'
 import type { Account, Adapter, AiErrorCode, LeadInput, McpServerConfig, OpenOptions, PermissionHandler, ProviderCheck, Session, Usage, UsageBlock } from './types'
 
 export function codexSettings(value: any): ProgramSettings {
@@ -561,11 +562,22 @@ export class CodexAdapter implements Adapter {
     let planning = false
     let sentCollaborationMode = 'default'
     const permissionState = () => ({ mode: planning && features.enabled.collaborationMode ? 'plan' : permission, modes: [...(initialApprovalPolicy == null ? [] : chatPermissionModes.codex), ...(features.enabled.collaborationMode ? ['plan'] : [])] })
-    const questions = new Map<string | number, { cardId: string; turnId?: string; started: number; method?: string }>()
+    const questions = new Map<string | number, { cardId: string; turnId?: string; started: number; method?: string; fileItem?: string }>()
+    const fileApproval = (id: string | undefined, awaitingApproval: boolean) => {
+      if (id && opts.role === 'lead') queue?.push({ t: 'activity', id, activity: { type: 'fileChange', name: 'fileChange', awaitingApproval } })
+    }
+    // MCP 도구 제목은 이 세션에서 처음 부를 때 한 번 읽고, 이미 보낸 줄을 채운다
+    let toolTitles: Promise<unknown> | undefined
+    const nameTool = (id: string, server?: string, tool?: string) => {
+      const fill = () => { const titles = codexToolTitles(opts.acc.id, server, tool); if (titles) queue?.push({ t: 'activity', id, activity: { type: 'mcpToolCall', name: tool!, toolTitles: titles } }) }
+      toolTitles ??= logOp('codex', 'mcp tool titles', () => readCodexToolTitles((method, params) => rpc.call(method, params), opts.acc.id, session.sessionId)).catch(() => undefined)
+      void toolTitles.then(fill)
+    }
     const clearQuestions = (requestId?: string | number, completedTurnId?: string) => {
       for (const [id, pending] of questions) {
         if (requestId !== undefined && id !== requestId || completedTurnId && pending.turnId !== completedTurnId) continue
         questions.delete(id)
+        fileApproval(pending.fileItem, false)
         cancelPermissionRequest(pending.cardId)
         log.info('codex', `${pending.method ?? 'requestUserInput'} complete resolved duration=${Date.now() - pending.started}ms`)
       }
@@ -929,10 +941,13 @@ export class CodexAdapter implements Adapter {
             tool: server ? `${server}/${raw.tool ?? raw.toolName ?? m.method}` : m.method,
             detail: typeof raw.command === 'string' ? raw.command : JSON.stringify(raw.command ?? raw.changes ?? raw.fileChanges ?? raw.permissions ?? raw),
             raw, cwd: typeof raw.cwd === 'string' ? raw.cwd : opts.cwd }
-          questions.set(m.id, { cardId: permission.id, turnId: p.turnId, started: Date.now(), method: m.method })
+          const fileItem = m.method === 'item/fileChange/requestApproval' && approvalItems.has(p.itemId) ? p.itemId : undefined
+          questions.set(m.id, { cardId: permission.id, turnId: p.turnId, started: Date.now(), method: m.method, fileItem })
+          fileApproval(fileItem, true)
           void Promise.resolve().then(() => questions.has(m.id) ? handler(permission) : 'deny' as const)
             .catch(e => { log.warn('codex', `approval ${permission.id} handler failed: ${String(e)}`); return 'deny' as const }).then(answer => {
             if (!questions.delete(m.id)) return
+            fileApproval(fileItem, false)
             const allow = typeof answer === 'object' ? answer.decision === 'allow' : answer !== 'deny'
             const result = /permissions\/requestApproval/.test(m.method)
               ? { permissions: allow ? p.permissions : {}, scope: 'turn' }
@@ -1036,6 +1051,7 @@ export class CodexAdapter implements Adapter {
             if (activity) queue?.push({ t: 'activity', id: p.item.id, activity: activity.type === 'commandExecution' && m.method === 'item/started' && typeof p.startedAtMs === 'number'
               ? { ...activity, startedAtMs: p.startedAtMs }
               : activity.type === 'contextCompaction' ? { ...activity, status: m.method === 'item/started' ? 'inProgress' : 'completed' } : activity })
+            if (activity?.type === 'mcpToolCall' && !activity.displayTitle && m.method === 'item/started') nameTool(p.item.id, activity.server, activity.name)
             if (m.method === 'item/started' && (p.item.type === 'agentMessage' || p.item.type === 'plan'))
               queue?.push({ t: 'text', id: p.item.id, delta: '', ...(typeof p.item.phase === 'string' ? { phase: p.item.phase } : {}) })
           }

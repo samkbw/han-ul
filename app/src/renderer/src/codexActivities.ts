@@ -473,7 +473,11 @@ export function entryTitle(entry: CodexEntry): string {
       if (activity.changes?.length === 1) return changeTitle(entry, activity.changes[0])
       return running ? t('chat:codexEditing') : groupSummary([entry])
     case 'webSearch': return t(running ? 'chat:codexWebSearching' : 'chat:codexWebSearched', { detail: webSearchDetail(activity) })
-    case 'mcpToolCall': case 'dynamicToolCall': return activity.displayTitle ?? readableName(activity.name)
+    case 'mcpToolCall': case 'dynamicToolCall': {
+      const titles = activity.toolTitles
+      // 성공 문구는 끝난 호출에만 쓴다
+      return activity.displayTitle ?? (running ? titles?.invoking : entry.state === 'done' ? titles?.invoked : undefined) ?? titles?.title ?? readableName(activity.name)
+    }
     default: return activity.name
   }
 }

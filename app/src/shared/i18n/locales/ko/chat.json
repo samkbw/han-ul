@@ -397,6 +397,8 @@
   "continue": "계속",
   "rewind": "되돌리기",
   "receivedFiles": "받은 파일",
+  "previousImage": "이전 이미지",
+  "nextImage": "다음 이미지",
   "enlarge": "{{name}} 크게 보기",
   "closeEsc": "닫기 (Esc)",
   "listFailed": "대화 목록을 읽지 못했습니다: {{error}}",

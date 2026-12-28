@@ -3,6 +3,7 @@ import { FileChanges } from '../results/changes'
 import { codexSubagentEvents, type CodexSubagents } from '../adapters/subagent'
 import { claudeQuestionResult, withCodexAgentStates } from '../adapters/types'
 import { claudeActivity, claudeActivityResult, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, codexAssistantText, codexTurnElapsed, fileChangeList } from '../adapters/types'
+import { codexToolTitles } from '../adapters/codexToolTitles'
 import { claudeActivityDiffs, claudeResultFields, claudeToolOutput, codexActivityWithDiffs } from '../progress/activityDiffs'
 import { parseHandoff } from '../conversation/handoff'
 // 공식 SDK 메시지와 app-server turns를 화면 메시지로 바꾼다.
@@ -311,7 +312,8 @@ export function parseCodexTurns(turns: unknown[], accountId: string, cwd = proce
           items.push(reply)
         } else {
           const activity = codexActivityWithDiffs(item)
-          if (activity) items.push({ ...base, role: 'activity', text: '', activity })
+          const toolTitles = activity?.type === 'mcpToolCall' ? codexToolTitles(accountId, activity.server, activity.name) : undefined
+          if (activity) items.push({ ...base, role: 'activity', text: '', activity: { ...activity, ...(toolTitles ? { toolTitles } : {}) } })
           if (item?.type === 'fileChange' && item.status === 'completed')
             for (const f of fileChangeList(item.changes)) changes.add(f.path, f.change)
         }

@@ -86,6 +86,8 @@ export function appendCommandOutput(current: string, delta: string): string {
   return (cut || text.length > OUTPUT_LIMIT || delta.length >= OUTPUT_LIMIT ? OUTPUT_TRUNCATED : '') + text.slice(-OUTPUT_LIMIT)
 }
 
+export interface ToolTitles { title?: string; invoking?: string; invoked?: string }
+
 /** Apply official items in arrival order and update existing rows by ID. */
 export function applyTranscriptEvent(messages: Message[], event: TranscriptEvent,
     accountId: string | null, provider: Provider | null, createdAt = Date.now()): Message[] {

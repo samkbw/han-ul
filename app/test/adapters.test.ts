@@ -570,6 +570,36 @@ test('Codex approvals preserve the official command, file, and MCP item fields',
   } finally { await session.close() }
 })
 
+test('Codex marks a file change while it waits for approval and names MCP tools from the official definitions', async () => {
+  const { child, adapter } = codexFixture()
+  const session = await adapter.open(options('codex'))
+  try {
+    let answer!: (value: 'allow') => void
+    session.onPermission(() => new Promise(resolve => { answer = resolve }))
+    const events: AiEvent[] = []
+    const reading = (async () => { for await (const event of session.send('go')) events.push(event) })()
+    await tick()
+    const waiting = () => events.flatMap(e => e.t === 'activity' && e.id === 'edit' && e.activity.awaitingApproval !== undefined ? [e.activity.awaitingApproval] : [])
+    child.emitMessage({ method: 'item/started', params: { item: { id: 'edit', type: 'fileChange', status: 'inProgress', changes: [{ path: 'note.txt', kind: { type: 'update' }, diff: '-old\n+new' }] } } })
+    child.emitMessage({ id: 700, method: 'item/fileChange/requestApproval', params: { itemId: 'edit' } })
+    await tick()
+    assert.deepEqual(waiting(), [true])
+    answer('allow')
+    await tick()
+    assert.deepEqual(waiting(), [true, false])
+    child.emitMessage({ method: 'item/started', params: { item: { id: 'call', type: 'mcpToolCall', status: 'inProgress', server: 'docs', tool: 'get_page', arguments: {} } } })
+    await tick()
+    const request = child.sent.find((m: any) => m.method === 'mcpServerStatus/list')
+    assert.equal(request?.params.detail, 'toolsAndAuthOnly')
+    child.emitMessage({ id: request.id, result: { data: [{ name: 'docs', tools: { get_page: { name: 'get_page', title: 'Get page', inputSchema: {}, _meta: { 'openai/toolInvocation/invoking': 'Opening the page', 'openai/toolInvocation/invoked': 'Opened the page' } } } }], nextCursor: null } })
+    await tick()
+    const named = events.findLast(e => e.t === 'activity' && e.id === 'call') as any
+    assert.deepEqual(named.activity.toolTitles, { title: 'Get page', invoking: 'Opening the page', invoked: 'Opened the page' })
+    child.emitMessage({ method: 'turn/completed', params: { turn: { id: 'turn', status: 'completed' } } })
+    await Promise.race([reading, new Promise(resolve => setTimeout(resolve, 200))])
+  } finally { await session.close() }
+})
+
 test('Codex withdrawn approval clears the permission queue without a late reply', async () => {
   const { child, adapter } = codexFixture()
   const session = await adapter.open(options('codex'))

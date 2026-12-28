@@ -8,6 +8,7 @@
 .sent-file-dialog::backdrop { background: var(--overlay); }
 .sent-file-dialog { position: fixed; }
 .sent-file-dialog img { display: block; width: min(88vw, 1200px); max-height: 80vh; margin-top: 28px; object-fit: contain; }
+.sent-file-pages { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px; }
 .sent-file-close { position: absolute; top: 4px; right: 4px; }
 .attachment-chip .attachment-preview { display: block; padding: 0; cursor: zoom-in; }
 .attachment-chip .attachment-preview > img { display: block; }

@@ -42,17 +42,34 @@ function SentFile({ conversationId, messageId, taskId, onError, file, inline }: 
   </div>
 }
 
-export function ImagePreview({ image, name, onError, className = 'sent-file-preview' }: {
-  image: string; name: string; onError: () => void; className?: string
+/** onOpen이 있으면 확대 보기는 부른 쪽이 연다(여러 장을 넘겨 볼 때) */
+export function ImagePreview({ image, name, onError, onOpen, className = 'sent-file-preview' }: {
+  image: string; name: string; onError: () => void; onOpen?: () => void; className?: string
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [open, setOpen] = useState(false)
   return <>
-    <button type="button" className={className} aria-label={t('chat:enlarge', { name })} onClick={() => dialog.current?.showModal()}>
+    <button type="button" className={className} aria-label={t('chat:enlarge', { name })} onClick={onOpen ?? (() => setOpen(true))}>
       <img src={image} alt={name} onError={onError} />
     </button>
-    <dialog ref={dialog} className="sent-file-dialog" aria-label={name} onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}>
-      <button type="button" className="icon-btn sent-file-close" aria-label={t('common:close')} title={t('chat:closeEsc')} autoFocus onClick={() => dialog.current?.close()}>×</button>
-      <img src={image} alt={name} />
-    </dialog>
+    {open && <ImageViewer images={[image]} name={name} onClose={() => setOpen(false)} />}
   </>
+}
+
+/** 확대 보기. 여러 장이면 단추와 좌우 화살표로 넘긴다 */
+export function ImageViewer({ images, start = 0, name, onClose }: { images: string[]; start?: number; name: string; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [index, setIndex] = useState(start)
+  const move = (step: number) => setIndex(value => Math.min(images.length - 1, Math.max(0, value + step)))
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog ref={dialog} className="sent-file-dialog" aria-label={name} onClose={onClose}
+    onClick={event => { if (event.target === event.currentTarget) dialog.current?.close() }}
+    onKeyDown={event => { if (event.key === 'ArrowLeft') move(-1); else if (event.key === 'ArrowRight') move(1) }}>
+    <button type="button" className="icon-btn sent-file-close" aria-label={t('common:close')} title={t('chat:closeEsc')} autoFocus onClick={() => dialog.current?.close()}>×</button>
+    <img src={images[index]} alt={name} />
+    {images.length > 1 && <div className="sent-file-pages">
+      <button type="button" className="icon-btn" aria-label={t('chat:previousImage')} disabled={index === 0} onClick={() => move(-1)}>‹</button>
+      <span aria-live="polite">{index + 1} / {images.length}</span>
+      <button type="button" className="icon-btn" aria-label={t('chat:nextImage')} disabled={index === images.length - 1} onClick={() => move(1)}>›</button>
+    </div>}
+  </dialog>
 }

@@ -45,6 +45,10 @@ export interface PermissionRequest {
 export interface TranscriptActivity {
   toolUseResult?: unknown
   displayTitle?: string
+  /** Codex MCP 도구 정의의 공식 제목 */
+  toolTitles?: import('../../shared/ipc-types').ToolTitles
+  /** Codex 파일 변경이 사용자 허용을 기다리는 중 */
+  awaitingApproval?: boolean
   rejection?: string
   shellFacts?: { exitCode?: number; noOutput?: boolean }
   name: string

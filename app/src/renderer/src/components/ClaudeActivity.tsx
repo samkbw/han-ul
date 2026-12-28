@@ -9,7 +9,7 @@ import {
 import { ClaudeThinking } from './ChatActivity'
 import { ReplyLink } from './LinkMenu'
 import { CopyButton } from './CopyButton'
-import { ImagePreview } from './SentFiles'
+import { ImagePreview, ImageViewer } from './SentFiles'
 import { activityDiffFiles } from './ProgressCards'
 import { QuestionHistory } from './QuestionCard'
 
@@ -78,13 +78,15 @@ function ToolRow({ row, ...context }: Context & { row: ClaudeEntry[] }) {
 }
 
 function OutputImages({ activity, state }: { activity: Activity; state: ReturnType<typeof entryState> }) {
-  const [all, setAll] = useState(false)
+  const [viewing, setViewing] = useState<number>()
   const [broken, setBroken] = useState<number[]>([])
   const images = outputImages(activity.output)
+  const name = toolTitle(activity, state)
   return <>
-    {(all ? images : images.slice(0, 4)).map((image, i) => broken.includes(i) ? null :
-      <ImagePreview key={i} image={image} name={toolTitle(activity, state)} className="claude-image" onError={() => setBroken(list => [...list, i])} />)}
-    {!all && images.length > 4 && <button type="button" className="ghost small" onClick={() => setAll(true)}>{t('chat:claudeMoreImages', { count: images.length - 4 })}</button>}
+    {images.slice(0, 4).map((image, i) => broken.includes(i) ? null :
+      <ImagePreview key={i} image={image} name={name} className="claude-image" onOpen={() => setViewing(i)} onError={() => setBroken(list => [...list, i])} />)}
+    {images.length > 4 && <button type="button" className="ghost small" onClick={() => setViewing(4)}>{t('chat:claudeMoreImages', { count: images.length - 4 })}</button>}
+    {viewing !== undefined && <ImageViewer images={images} start={viewing} name={name} onClose={() => setViewing(undefined)} />}
   </>
 }
 
