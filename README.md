@@ -1,48 +1,61 @@
 # <img src="app/build/icon.png" width="36" alt=""> Han-ul (한울)
 
-**A Windows app where Claude Code and Codex work as a team**
+**Stop switching between Claude Code and Codex. Run them as one team.**
 
 [Download](https://github.com/samkbw/han-ul/releases/latest) · [한국어](README.ko.md)
 
-Han-ul brings the official Claude Code and Codex tools into one Windows app. It runs the tools you install and sign in to as they are. A lead AI can split a task among other AI teammates.
+Han-ul is a Windows desktop app that puts Claude Code and Codex on one screen. Give a task to one AI, and it splits the work with the others.
 
-The interface is available in English and Korean. You can use [language packs](TRANSLATING.md) to add other languages or customize the default English and Korean text.
+It runs the Claude Code and Codex already installed on your PC, so you keep your existing accounts and settings.
 
-![Han-ul showing project files, the editor and an AI conversation side by side](.github/images/main.png)
+![Han-ul showing project files, the editor and an AI chat side by side](.github/images/main.png)
 
 ## Why Han-ul?
 
-Han-ul does not give Claude and Codex fixed roles such as "writes the code" or "reviews it". Either one can be the lead, and either one can write and review code.
+If you use both Claude Code and Codex, this probably sounds familiar:
 
-One lead keeps the conversation and the decisions, and hands work that can be split to teammates based on their remaining usage. When you need to, you can switch the lead mid-conversation, and the new lead can look up the earlier conversation. Your work keeps its flow without you moving between AIs and explaining everything from the start.
+- You hit the limit on one, move to the other, and have to explain everything again.
+- One is maxed out while the other has plenty of usage left.
+- You keep several terminals open and copy results between them.
+
+In Han-ul, one AI is the **lead**. It talks with you, checks how much usage is left, and hands work to the other AIs, its **teammates**. You can switch the lead partway through. The new lead can look up the earlier conversation, so you don't have to start over.
+
+There are no fixed roles like "Claude codes, Codex reviews". Either one can lead, write code or review it.
 
 ## Features
 
-- **AI team**: The AI you talk to (the lead) hands parts of a task to other AIs and shows their progress and results in the conversation. You can switch the lead between Claude and Codex mid-conversation.
-- **One workspace**: Browse files, edit code, use a terminal and browser, and review Git changes next to the conversation.
-- **Queued messages**: Send the next message while the AI is still answering, then edit it, cancel it or send it right away.
-- **Multiple accounts**: Add several Claude and Codex accounts and check their usage.
-  - Work normally goes to teammate accounts. Under Teammate rules, you can set how much more usage the lead must have left than teammates to take a task (default 10 percentage points). Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. That way the teammate and lead accounts take turns at a sensible pace, without work piling up on one account or switching too often.
-  - Accounts without 5-hour or weekly limits, such as API keys, are shown as unlimited. Their usage is not compared, and by default they get work after subscription accounts. You can change this order in the teammate rules.
-  - Enterprise accounts have not been verified with a real account yet. For now, they are treated like subscription accounts if 5-hour or weekly limits are reported, and as unlimited if those limits are empty.
-- **Schedule**: Manage tasks and events on a calendar with reminders, or ask the AI to add them for you.
-- **Han-ul Mini**: Check conversations and your schedule in a small chat window.
+- **AI team**: The lead hands out work and shows progress and results in the chat.
+- **Everything on one screen**: Keep files, the editor, a terminal, a browser and Git changes next to the chat.
+- **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
+- **Multiple accounts**: Add several Claude and Codex accounts and see how much usage each has left.
+- **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder.
+- **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
+- **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
 ![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.png)
 
-## Install, update and uninstall
+## Which account gets the work?
 
-1. On Windows x64, install and sign in to at least one tool. [Claude Code](https://code.claude.com/docs/en/setup) · [Codex](https://developers.openai.com/codex/cli)
-2. Download and run `han-ul-setup-<version>.exe` from [Releases](https://github.com/samkbw/han-ul/releases). The installer is unsigned, so Windows SmartScreen may show a warning.
-3. Open Han-ul. The installer excludes the Claude Agent SDK. If Han-ul needs it, it asks for permission before downloading it from the official npm registry.
+- **Teammate accounts come first.** The lead's account is used only when it has at least 10 percentage points more usage left than the teammates.
+- **You can change that number in Teammate rules.** Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. This keeps work from piling up on one account or bouncing between accounts too often.
+- **Accounts without limits come after subscription accounts.** These are accounts with no 5-hour or weekly limit, such as API keys, and they are shown as "Unlimited". You can put them first in Teammate rules.
+- **Enterprise accounts haven't been tested yet.** For now, they are treated as subscription accounts if they report 5-hour or weekly limits, and as "Unlimited" if they don't.
 
-By default, Han-ul checks for updates 30 seconds after startup and then hourly. It downloads updates automatically. You can also check from the Help menu. To receive prereleases, enable **시험판 업데이트 사용** in Settings.
+## Install
 
-To uninstall, open Windows Settings → Apps → Installed apps → Han-ul → Uninstall.
+Han-ul runs on Windows x64.
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup) or [Codex](https://developers.openai.com/codex/cli) and sign in. You only need one of them.
+2. Download `han-ul-setup-<version>.exe` from [Releases](https://github.com/samkbw/han-ul/releases) and run it. It isn't code-signed yet, so Windows SmartScreen may show a warning.
+3. Open Han-ul. The Claude Agent SDK is not included in the installer. If it's needed, Han-ul asks first and then downloads it from the official npm registry.
+
+**Updates** are checked 30 seconds after startup and then every hour, and downloaded automatically. You can also check from the Help menu. To get prereleases, turn on **Get prerelease updates** in Settings.
+
+**To uninstall**, go to Windows Settings → Apps → Installed apps → Han-ul.
 
 ## Build from source
 
-On Windows x64 with Node.js 24.22.3, run these commands from the repository root.
+You need Windows x64 and Node.js 24.22.3. Run these from the repository root:
 
 ```sh
 cd app
@@ -52,15 +65,15 @@ npm run build
 npm start
 ```
 
-Run `npm run dist` in `app/` to create the installer in `app/dist/`.
+To create the installer in `app/dist/`, run `npm run dist` in `app/`.
 
-## Terms and license
-
-Follow the terms for each tool you use. Policy changes may prevent you from using a subscription with Han-ul. [Anthropic terms](https://www.anthropic.com/legal/consumer-terms) · [OpenAI terms](https://openai.com/policies/terms-of-use/)
-
-Han-ul is independent of Anthropic and OpenAI. Trademarks belong to their respective owners.
+## License
 
 [MIT License](LICENSE) · Copyright © 2026 samkbw
+
+Your use of Claude Code and Codex is covered by each company's terms. If those terms or policies change, you may no longer be able to use a subscription account in Han-ul. [Anthropic terms](https://www.anthropic.com/legal/consumer-terms) · [OpenAI terms](https://openai.com/policies/terms-of-use/)
+
+Han-ul is a personal project and is not affiliated with Anthropic or OpenAI. Trademarks belong to their respective owners.
 
 ## Code signing policy
 
