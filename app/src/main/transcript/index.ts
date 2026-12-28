@@ -3,7 +3,7 @@ import { FileChanges } from '../results/changes'
 import { codexSubagentEvents, type CodexSubagents } from '../adapters/subagent'
 import { claudeQuestionResult, withCodexAgentStates } from '../adapters/types'
 import { claudeActivity, claudeActivityResult, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, codexAssistantText, codexTurnElapsed, fileChangeList } from '../adapters/types'
-import { claudeActivityDiffs, claudeToolOutput, codexActivityWithDiffs } from '../progress/activityDiffs'
+import { claudeActivityDiffs, claudeResultFields, claudeToolOutput, codexActivityWithDiffs } from '../progress/activityDiffs'
 import { parseHandoff } from '../conversation/handoff'
 // 공식 SDK 메시지와 app-server turns를 화면 메시지로 바꾼다.
 import path from 'node:path'
@@ -138,7 +138,7 @@ export function echoMessages(echo: { id: string; clientId?: string; text: string
 
 const ms = (t: unknown): number => { const n = typeof t === 'string' ? Date.parse(t) : NaN; return Number.isFinite(n) ? n : 0 }
 
-export function mapClaudeMessages(records: unknown[], accountId: string, cwd = process.cwd(), showToolOutput = false): Message[] {
+export function mapClaudeMessages(records: unknown[], accountId: string, cwd = process.cwd()): Message[] {
   const out: Message[] = []
   let lead: Message | undefined, hideReply = false
   let changes = new FileChanges(cwd)
@@ -156,7 +156,7 @@ export function mapClaudeMessages(records: unknown[], accountId: string, cwd = p
       tool.activity.status = status
       const output = claudeToolOutput(record, block.tool_use_id)
       if (tool.activity.question) tool.activity.question = claudeQuestionResult(tool.activity.question, block, output)
-      if (showToolOutput && block.content !== undefined) tool.activity.output = block.content
+      Object.assign(tool.activity, claudeResultFields(block, output))
       if (subagent) {
         tool.activity.taskId = subagent.taskId
         if (subagent.durationMs !== undefined) tool.activity.durationMs = subagent.durationMs

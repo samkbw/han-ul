@@ -2,65 +2,10 @@ import { t } from '../../../shared/i18n'
 import { memo, useEffect, useState } from 'react'
 import type { Message } from '@shared/ipc-types'
 import { DISPATCH_LABEL, elapsedMs, formatElapsed, workerProgressLabel, type ProgressCard } from '../progress'
-import type { ClaudeExploration } from '../chatActivities'
-import { claudeToolLabel, claudeToolState, type ClaudeToolState } from '../claudeToolDisplay'
 import { MarkdownReply } from './MarkdownReply'
-import { CopyButton } from './CopyButton'
 import { ProgressDiffs } from './ProgressCards'
 import type { SubagentTask } from './SubagentTranscript'
 import { useWorkerClock } from './WorkerTabs'
-import { QuestionHistory } from './QuestionCard'
-
-export function ExploredActivities({ exploration }: { exploration: ClaudeExploration }) {
-  const tool = exploration.messages.findLast(message => message.activity?.status === 'inProgress')?.activity?.name
-  return <details className="chat-activity chat-exploration">
-    <summary><ClaudeDot state={exploration.running ? 'progress' : 'success'} />Explored {exploration.explored}{exploration.running && tool && <span className="chat-tool-status" role="status">{claudeRunningTool(tool)}</span>}</summary>
-    {exploration.messages.map(message => message.activity && <ClaudeActivity key={message.id} activity={message.activity} running={exploration.running} />)}
-  </details>
-}
-
-const claudeRunningTool = (name: string) => `Running ${name}…`
-
-/** 공식 확장의 타임라인 점: 진행 중은 깜박임, 끝남은 초록, 실패는 빨강 */
-function ClaudeDot({ state }: { state: ClaudeToolState }) {
-  return <span className="chat-tool-dot" data-state={state} aria-hidden="true" />
-}
-
-export const ClaudeActivity = memo(function ClaudeActivity({ activity, running, showOutput }: {
-  activity: NonNullable<Message['activity']>
-  running: boolean
-  showOutput?: boolean
-}) {
-  const state = claudeToolState(activity.status, running)
-  if (activity.question) return <QuestionHistory question={activity.question} pending={state === 'progress' && running} />
-  const input = activity.input
-  const command = activity.name === 'Bash' && input && typeof input === 'object' && 'command' in input && typeof input.command === 'string' ? input.command : ''
-  const label = <span role={state === 'progress' ? 'status' : undefined}>
-    <ClaudeDot state={state} />{claudeToolLabel(activity)}
-    {state === 'failure' && <span className="chat-tool-status" data-failed="">Failed</span>}
-    {state === 'stopped' && <span className="chat-tool-status">Stopped</span>}
-  </span>
-  if (showOutput || !command) return <div className="chat-activity chat-claude-tool">
-    {label}
-    {showOutput && input !== undefined && <pre className="plain">{command || toolContent(input)}</pre>}
-    {activity.diffs?.length ? <ProgressDiffs diffs={activity.diffs} /> : null}
-    {showOutput && activity.output !== undefined && <pre className="plain" aria-label={t('chat:toolResult')}>{toolContent(activity.output)}</pre>}
-  </div>
-  return <details className="chat-activity chat-claude-tool">
-    <summary>{label}</summary>
-    <div className="chat-bash-command">
-      <pre>{command}</pre>
-      <CopyButton text={command} label={t('chat:copyCode')} className="chat-code-copy" />
-    </div>
-  </details>
-})
-
-function toolContent(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) return content.map(block =>
-    block?.type === 'text' && typeof block.text === 'string' ? block.text : JSON.stringify(block, null, 2)).join('\n')
-  return JSON.stringify(content, null, 2)
-}
 
 export function ClaudeThinking({ activity, running, onFile, onError }: {
   activity: NonNullable<Message['activity']>

@@ -25,8 +25,24 @@ const reader = new URL('data:text/javascript,' + encodeURIComponent(`
   import { parentPort, workerData } from 'node:worker_threads'
   const { sdkUrl, sessionId, agentId, cwd, offset } = workerData
   try {
-    const { getSubagentMessages } = await import(sdkUrl)
+    const { getSubagentMessages, importSessionToStore } = await import(sdkUrl)
     const frames = await getSubagentMessages(sessionId, agentId, { dir: cwd, offset })
+    // SessionMessage omits structured results. Only restore matching UUIDs in this agent's SDK export.
+    const wanted = new Map(frames.filter(frame => frame.type === 'user' && Array.isArray(frame.message?.content) &&
+      frame.message.content.some(block => block?.type === 'tool_result')).map(frame => [frame.uuid, frame]))
+    if (wanted.size && typeof importSessionToStore === 'function') {
+      await importSessionToStore(sessionId, {
+        async load() { return [] },
+        async append(key, batch) {
+          if (key.subpath !== 'subagents/agent-' + agentId) return
+          for (const record of batch) {
+            const frame = wanted.get(record.uuid)
+            const result = record.toolUseResult ?? record.tool_use_result
+            if (frame && result !== undefined) frame.tool_use_result = result
+          }
+        }
+      }, { dir: cwd, includeSubagents: true })
+    }
     parentPort.postMessage({ frames })
   } catch (error) {
     parentPort.postMessage({ error: String(error) })
@@ -124,7 +140,7 @@ export function watchSubagentTranscript(
           if (first || frames !== next) {
             frames = next
             const records = frames.map(frame => ({ ...frame, parent_tool_use_id: null, parent_agent_id: null }))
-            send({ messages: mapClaudeMessages(records, account.id, cwd, true) })
+            send({ messages: mapClaudeMessages(records, account.id, cwd) })
           }
           first = false
         } catch (error) {

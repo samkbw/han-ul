@@ -1,0 +1,31 @@
+.claude-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.claude-toggle:hover { color: var(--text); }
+.claude-body { margin: 4px 0 0 12px; padding-inline-start: 10px; border-inline-start: 1px solid var(--border); }
+.claude-body > .chat-activity { margin-bottom: 4px; }
+.claude-body pre, .claude-web {
+  max-height: 400px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.claude-body .chat-bash-command pre { max-height: none; white-space: pre-wrap; padding-inline-end: 36px; }
+.claude-body .chat-bash-command pre.claude-long { max-height: calc(10.5 * var(--cds-leading-code, 1lh) + var(--cds-pad-xs, var(--space-1))); }
+.claude-body .claude-scope { max-height: 5rem; }
+.claude-body .claude-input { max-height: 10rem; }
+.claude-body .claude-web pre { max-height: none; }
+.claude-body .claude-side { max-height: 200px; }
+.claude-image { display: block; padding: 0; margin-top: 4px; border: 0; background: transparent; cursor: zoom-in; }
+.claude-image > img { display: block; max-width: 100%; max-height: 360px; border: 1px solid var(--border); border-radius: var(--radius); }

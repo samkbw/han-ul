@@ -1,4 +1,3 @@
-import { claudeFileOutput } from '../progress/activityDiffs'
 import { subagentDuration } from '../adapters/subagent'
 
 /** Official local command output is reply text; preserve everything except its wrapper tags. */
@@ -111,8 +110,8 @@ export function withLocalCommands(messages: any[], records: any[]): any[] {
     }
     if (r.type === 'user') {
       if (r.noCommandRan === true) noCommandRan.add(r.uuid)
-      const result = claudeFileOutput(r.toolUseResult ?? r.tool_use_result)
-      if (result) toolResults.set(r.uuid, result)
+      const result = r.toolUseResult ?? r.tool_use_result
+      if (result !== undefined) toolResults.set(r.uuid, result)
       const content = r.message?.content
       const firstText = typeof content === 'string' ? content : Array.isArray(content) ? content.find(b => b?.type === 'text')?.text : undefined
       if (typeof firstText === 'string' && startsLocalCommandOutput(firstText)) {
@@ -123,9 +122,10 @@ export function withLocalCommands(messages: any[], records: any[]): any[] {
   }
   // The VS Code extension likewise restores the recorded duration using the assistant UUID.
   const out = messages.map(message => {
-    if (subagents.has(message.uuid)) return { ...message, subagent: subagents.get(message.uuid) }
-    if (message.type === 'user' && toolResults.has(message.uuid))
-      return { ...message, tool_use_result: toolResults.get(message.uuid) }
+    if (message.type === 'user' && toolResults.has(message.uuid)) {
+      const subagent = subagents.get(message.uuid)
+      return { ...message, tool_use_result: toolResults.get(message.uuid), ...(subagent ? { subagent } : {}) }
+    }
     if (noCommandRan.has(message.uuid)) return { ...message, noCommandRan: true }
     const command = message.type === 'user' ? userCommandRecords.get(message.uuid) : undefined
     if (command) return { ...command, ...message }

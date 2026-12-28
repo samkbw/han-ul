@@ -455,7 +455,6 @@ button.chat-copy:hover { background: var(--bg-hover); color: var(--fg); }
 .chat-activity, .chat-lead-elapsed { margin: 0 0 var(--space-3); font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 details.chat-activity { cursor: default; }
 .chat-activity > summary { cursor: pointer; }
-.chat-exploration > .chat-activity { margin: 4px 0 0 16px; }
 .chat-tool-status { margin-inline-start: 8px; }
 .chat-tool-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; background: var(--muted); }
 .chat-tool-dot[data-state="success"] { background: var(--success); }

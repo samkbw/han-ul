@@ -78,11 +78,11 @@ test('transcript memo and stable props isolate completed Markdown and Claude too
   const panel = component('ChatPanel')
   const transcript = panel.slice(panel.indexOf('const transcript = useMemo('), panel.indexOf('}, [timeline, historyStart, requestId', panel.indexOf('const transcript = useMemo(')))
   assert.doesNotMatch(transcript, /\bsnapshot\b/)
-  assert.match(transcript, /const visible = timeline\.slice\(historyStart\)[\s\S]*groupClaudeExplorations\(visible/)
+  assert.match(transcript, /const visible = timeline\.slice\(historyStart\)[\s\S]*groupClaudeActivities\(visible/)
   assert.match(panel, /const onReplyError = useCallback\(.*\[\]\)/)
   assert.match(panel, /<MarkdownReply [^>]*onError=\{onReplyError\}/)
   assert.match(component('MarkdownReply'), /export const MarkdownReply = memo\(/)
-  assert.match(component('ChatActivity'), /export const ClaudeActivity = memo\(/)
+  assert.match(component('ClaudeActivity'), /export const ClaudeActivity = memo\(/)
 })
 
 test('snapshot equality detects same-length edits to earlier messages and nested tool inputs', () => {

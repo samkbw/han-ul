@@ -571,9 +571,8 @@ test('Claude live blocks match SDK record order after replacing streamed text by
     const history = mapClaudeMessages(records, 'account')
     assert.deepEqual(visibleRows(rows), visibleRows(history))
     assert.deepEqual(visibleRows(mergeTranscript([history[0], history[3]], rows)), visibleRows(history))
-    assert.deepEqual(rows[1].activity, { name: 'Read', input: tool.input, status: 'completed' })
-    assert.deepEqual(rows[2].activity, { name: 'web_search', input: search.input, status: 'failed' })
-    assert.doesNotMatch(JSON.stringify([rows, history]), /read result body|unavailable/)
+    assert.deepEqual(rows[1].activity, { name: 'Read', input: tool.input, status: 'completed', output: 'read result body' })
+    assert.deepEqual(rows[2].activity, { name: 'web_search', input: search.input, status: 'failed', output: { type: 'web_search_tool_result_error', error_code: 'unavailable' } })
   } finally { await session.close() }
 })
 

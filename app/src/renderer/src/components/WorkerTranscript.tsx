@@ -14,7 +14,7 @@ export interface WorkerHistoryBodyProps {
   messages?: Message[] | null
   instructionId?: string
   contentVersion: unknown
-  showToolOutput?: boolean
+  subagentView?: boolean
   subagents?: SubagentTask[]
   onViewSubagent?: (id: string) => void
   children: ReactNode
@@ -55,7 +55,7 @@ export function SubagentWorkTranscript({ conversationId, task, onFile, onBack, T
   return <WorkTranscriptPanel title={task.title} meta={`${t('chat:subagent')} · ${workerStatus(task)}`}
     action={<button type="button" className="ghost small" onClick={onBack}>{task.workerTaskId ? t('chat:backToTeammate') : t('chat:backToLead')}</button>}>
     <TranscriptBody conversationId={conversationId} task={task} messages={messages} onFile={onFile} onError={setActionError}
-      contentVersion={error || actionError} showToolOutput>
+      contentVersion={error || actionError} subagentView>
       {actionError && <p className="error-text" role="alert">{actionError}</p>}
       {error ? <p className="error-text" role="alert">{error}</p> : !messages?.length &&
         <p className="muted" role="status">{!messages ? t('chat:loadingActivity') : task.status === 'running' ? t('chat:awaitingActivity') : t('chat:noActivity')}</p>}

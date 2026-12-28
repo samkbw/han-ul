@@ -43,6 +43,10 @@ export interface PermissionRequest {
  * - done: 턴이 끝났다는 공식 알림(Claude result, Codex turn/completed). text는 이 턴 답 전체(요약·워커 결과용).
  */
 export interface TranscriptActivity {
+  toolUseResult?: unknown
+  displayTitle?: string
+  rejection?: string
+  shellFacts?: { exitCode?: number; noOutput?: boolean }
   name: string
   question?: ClaudeQuestion
   input?: unknown
@@ -106,6 +110,8 @@ export function claudeActivity(block: any): TranscriptActivity | undefined {
   const questions = block.name === 'AskUserQuestion' ? claudeQuestions(block.input) : []
   return {
     name: block.name,
+    ...(typeof block.displayTitle === 'string' ? { displayTitle: block.displayTitle } : {}),
+    ...(typeof block.mcpAppResourceUri === 'string' ? { mcpAppResourceUri: block.mcpAppResourceUri } : {}),
     ...(questions.length ? { question: { questions } } : {}),
     ...(block.input !== undefined ? { input: block.input } : {}),
     ...(typeof block.server_name === 'string' ? { server: block.server_name } : {})

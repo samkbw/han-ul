@@ -41,9 +41,8 @@ test('claude: user, thinking, assistant text and tools in order, tool_result not
   assert.deepEqual(m[1].activity, { name: 'thinking', type: 'thinking', thinking: 'x', status: 'completed', durationMs: 8137 })
   assert.equal(m[0].createdAt, Date.parse(T(1)))
   assert.equal(m[1].provider, 'claude'); assert.equal(m[1].accountId, 'acc')
-  assert.deepEqual(m[3].activity, { name: 'Read', status: 'completed', input: { file_path: 'sample.txt' } })
-  assert.deepEqual(m[4].activity, { name: 'lookup', server: 'catalog', status: 'failed', input: { query: 'manual' } })
-  assert.doesNotMatch(JSON.stringify(m), /read result body|lookup error body/)
+  assert.deepEqual(m[3].activity, { name: 'Read', status: 'completed', output: 'read result body', input: { file_path: 'sample.txt' } })
+  assert.deepEqual(m[4].activity, { name: 'lookup', server: 'catalog', status: 'failed', output: 'lookup error body', input: { query: 'manual' } })
   assert.equal(m[6].attachments, undefined)
 })
 
@@ -124,7 +123,7 @@ const edit = (id: string, paths: string[], over: object = {}) => ({ type: 'fileC
 const codexTurn = (items: object[], status = 'completed') => ({ id: 'turn', status, startedAt: 1, ...(status === 'inProgress' ? {} : { completedAt: 62, durationMs: 61_000 }), items })
 const history = (...turns: object[]) => parseCodexTurns(turns, 'account')
 const layout = (messages: Message[], { active = false, open = false } = {}) => codexRows(messages, codexTurns(messages, active), () => open)
-  .map(row => 'explored' in row ? 'explored' : row.kind === 'message' ? row.message.id : row.kind === 'group' ? row.entries.map(entry => entry.id) : row.kind)
+  .map(row => 'claudeRows' in row ? 'claudeRows' : row.kind === 'message' ? row.message.id : row.kind === 'group' ? row.entries.map(entry => entry.id) : row.kind)
 const entriesOf = (items: object[], status?: string) => {
   const messages = history(codexTurn(items, status))
   const turns = codexTurns(messages, false)

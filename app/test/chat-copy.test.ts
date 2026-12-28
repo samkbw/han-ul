@@ -9,7 +9,7 @@ const component = (name: string) => readFileSync(new URL(`../src/renderer/src/co
 test('chat copies the original message, fenced code or Bash command using the shared button', () => {
   const panel = component('ChatPanel')
   const markdown = component('MarkdownReply')
-  const activity = component('ChatActivity')
+  const activity = component('ClaudeActivity')
   const button = component('CopyButton')
   const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
 
@@ -19,7 +19,6 @@ test('chat copies the original message, fenced code or Bash command using the sh
   assert.match(panel, /canCopyResponse &&[\s\S]*?<CopyButton text={message\.text} label={responseCopyLabel}/)
   assert.match(markdown, /pre: copyCode \? codeBlocks\[copyCode\] : undefined/)
   assert.match(markdown, /<CopyButton text={text} label=\{t\('chat:copyCode'\)\}/)
-  assert.match(activity, /activity\.name === 'Bash'.*input\.command/)
   assert.match(activity, /<CopyButton text={command} label=\{t\('chat:copyCode'\)\}/)
   assert.deepEqual([t('chat:copyMessage'), t('chat:copyReply'), t('chat:copyCode'), t('chat:copied')], ['메시지 복사', '답변 복사', '코드 복사', '복사됨'])
   assert.match(button, /await navigator\.clipboard\.writeText\(text\)/)

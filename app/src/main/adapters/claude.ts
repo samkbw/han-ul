@@ -6,7 +6,7 @@ import { claudeComposerOptions, unsupportedComposerCall } from './claudeComposer
 import { claudeContent } from '../attachments'
 import { interruptedLabel } from '../transcript/interrupted'
 import { localCommandReplyId, localCommandText, startsLocalCommandOutput, userLocalCommandText } from '../transcript/local-command'
-import { claudeActivityDiffs, claudeFileTools, claudeToolOutput } from '../progress/activityDiffs'
+import { claudeActivityDiffs, claudeFileTools, claudeResultFields, claudeToolOutput } from '../progress/activityDiffs'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
@@ -731,12 +731,17 @@ export class ClaudeAdapter implements Adapter {
       }
     }
     // 답을 기다리는 Claude 요청(request_id). 거둔 요청(control_cancel_request)에는 답하지 않는다
+    const pendingTools = new Map<string, string>()
     const asking = new Set<string>()
     const startAsking = (id: string) => {
       asking.add(id)
       if (canSendNow) pendingChanged()
     }
     const endAsking = (id: string) => {
+      const toolId = pendingTools.get(id)
+      pendingTools.delete(id)
+      const current = toolId && activities.get(toolId)
+      if (current && toolId) queue?.push({ t: 'activity', id: toolId, activity: { ...current, status: 'inProgress' } })
       const removed = asking.delete(id)
       if (removed && canSendNow) pendingChanged()
       return removed
@@ -843,6 +848,11 @@ export class ClaudeAdapter implements Adapter {
           }
           const r = m.request
           startAsking(m.request_id)
+          const pending = activities.get(r.tool_use_id)
+          if (pending && !pending.question) {
+            pendingTools.set(m.request_id, r.tool_use_id)
+            queue?.push({ t: 'activity', id: r.tool_use_id, activity: { ...pending, status: 'awaiting_approval' } })
+          }
           const tool = r.tool_name ?? 'unknown'
           const server = r.mcp_server?.name
           const input = r.input ?? {}
@@ -862,6 +872,10 @@ export class ClaudeAdapter implements Adapter {
                 ? { ...input, answers: Object.fromEntries(Object.entries(answer.answers ?? {}).map(([q, labels]) => [q, labels.join(', ')])) } : input
               const message = typeof answer === 'object' ? answer.message || 'Cancelled by user' : 'Denied by host app'
               const activity = activities.get(r.tool_use_id)
+              if (activity && !activity.question && !allow) {
+                activity.rejection = typeof answer === 'object' ? answer.message ?? '' : ''
+                queue?.push({ t: 'activity', id: r.tool_use_id, activity: { ...activity, status: 'rejected' } })
+              }
               if (activity?.question && permission.card?.type === 'question') {
                 activity.question = allow ? { questions: activity.question.questions, answers: updatedInput.answers }
                   : { questions: activity.question.questions, cancelled: true }
@@ -1061,7 +1075,7 @@ export class ClaudeAdapter implements Adapter {
                 const result = claudeToolOutput(m, block.tool_use_id)
                 if (activity.question) activity.question = claudeQuestionResult(activity.question, block, result)
                 const diffs = status === 'completed' ? claudeActivityDiffs(activity, result) : undefined
-                queue?.push({ t: 'activity', id: block.tool_use_id, activity: { ...activity, status, ...(diffs ? { diffs } : {}), ...(duration !== undefined ? { durationMs: duration } : {}) } })
+                queue?.push({ t: 'activity', id: block.tool_use_id, activity: { ...activity, status, ...claudeResultFields(block, result), ...(activity.rejection !== undefined ? { status: 'rejected' } : {}), ...(diffs ? { diffs } : {}), ...(duration !== undefined ? { durationMs: duration } : {}) } })
               }
             }
             if (block.type === 'tool_result') {

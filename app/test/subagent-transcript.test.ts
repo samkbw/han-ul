@@ -94,12 +94,12 @@ test('the SDK returns tool calls and results as a running subagent transcript is
   assert.equal(called.messages[0]?.id, toolId)
   const result = next()
   await appendFile(file, line({
-    ...base, type: 'user', uuid: randomUUID(), parentUuid: assistant, isSidechain: true, agentId,
+    ...base, type: 'user', uuid: randomUUID(), parentUuid: assistant, isSidechain: true, agentId, toolUseResult: { stdout: 'ok', stderr: '' },
     message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content: 'ok' }] }
   }))
   const completed = await result
   assert.ok('messages' in completed, JSON.stringify(completed))
-  assert.deepEqual(completed.messages[0]?.activity, { name: 'Bash', input: { command: 'echo ok' }, output: 'ok', status: 'completed' })
+  assert.deepEqual(completed.messages[0]?.activity, { name: 'Bash', input: { command: 'echo ok' }, output: 'ok', toolUseResult: { stdout: 'ok', stderr: '' }, status: 'completed' })
 
   close()
   const reopened = next()

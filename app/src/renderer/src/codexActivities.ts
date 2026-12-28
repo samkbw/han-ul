@@ -1,7 +1,7 @@
 // 기준: Codex 데스크톱 앱 26.1218.6710.0. 묶음·집계·접힘·제목 규칙만 두고, 화면은 components/CodexActivity.tsx가 그린다.
 import { i18n, t } from '../../shared/i18n'
 import type { Message } from '../../shared/ipc-types'
-import type { ClaudeExploration } from './chatActivities'
+import type { ClaudeGroup } from './claudeActivities'
 
 type Activity = NonNullable<Message['activity']>
 
@@ -215,15 +215,15 @@ export type CodexRow =
   | { kind: 'group'; id: string; entries: CodexEntry[]; turn?: CodexTurn }
   | { kind: 'images'; id: string; messages: Message[] }
 
-export function codexRows(items: (Message | ClaudeExploration)[], turns: ReadonlyMap<string, CodexTurn>, isOpen: (turn: CodexTurn) => boolean): (CodexRow | ClaudeExploration)[] {
-  const rows: (CodexRow | ClaudeExploration)[] = []
+export function codexRows(items: (Message | ClaudeGroup)[], turns: ReadonlyMap<string, CodexTurn>, isOpen: (turn: CodexTurn) => boolean): (CodexRow | ClaudeGroup)[] {
+  const rows: (CodexRow | ClaudeGroup)[] = []
   const headed = new Set<CodexTurn>()
   let group: Extract<CodexRow, { kind: 'group' }> | undefined
   let images: Extract<CodexRow, { kind: 'images' }> | undefined
   for (const item of items) {
-    if ('explored' in item || item.provider === 'claude') {
+    if ('claudeRows' in item || item.provider === 'claude') {
       group = images = undefined
-      rows.push('explored' in item ? item : { kind: 'message', message: item })
+      rows.push('claudeRows' in item ? item : { kind: 'message', message: item })
       continue
     }
     const message = item

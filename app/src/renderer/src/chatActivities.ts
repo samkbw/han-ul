@@ -1,31 +1,15 @@
-import type { Message } from '../../shared/ipc-types'
-import { claudeExplorationCount } from './claudeToolDisplay'
+// 대화 탭을 닫아도 같은 창에서 다시 열면 펼침 상태를 복원한다.
+const choices = new Map<string, Set<string>>()
 
-export interface ClaudeExploration {
-  messages: Message[]
-  explored: number
-  running: boolean
+export function claudeExpanded(scope: string, key: string) {
+  return choices.get(scope)?.has(key) ?? false
 }
 
-/** Claude의 읽기·검색을 묶는다. Codex 묶음 규칙은 codexActivities.ts에 있다 */
-export function groupClaudeExplorations(messages: Message[], activeFrom: number): (Message | ClaudeExploration)[] {
-  const groups: (Message | ClaudeExploration)[] = []
-  let exploration: ClaudeExploration | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message.role === 'worker') continue
-    const count = message.provider === 'claude' && message.activity ? claudeExplorationCount(message.activity) : 0
-    if (!count) {
-      exploration = undefined
-      groups.push(message)
-      continue
-    }
-    if (!exploration) {
-      exploration = { messages: [], explored: 0, running: false }
-      groups.push(exploration)
-    }
-    exploration.messages.push(message)
-    exploration.explored += count
-    exploration.running ||= index >= activeFrom && message.activity!.status === 'inProgress'
-  }
-  return groups.map(group => 'explored' in group && group.messages.length === 1 ? group.messages[0] : group)
+export function toggleClaude(scope: string, key: string) {
+  const open = choices.get(scope) ?? new Set<string>()
+  if (open.has(key)) open.delete(key)
+  else open.add(key)
+  choices.delete(scope)
+  choices.set(scope, open)
+  if (choices.size > 50) choices.delete(choices.keys().next().value!)
 }

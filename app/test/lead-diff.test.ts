@@ -1,3 +1,4 @@
+import { withLocalCommands } from '../src/main/transcript/local-command'
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -66,6 +67,12 @@ test('Claude live result uses the successful top-level tool result instead of th
   const session = await new ClaudeAdapter(child.spawn).open(options('claude'))
   try {
     const { messages, updates } = await collect(session.send('hi'), 'claude')
+    for (const id of ['edit', 'failed']) {
+      const record = result(id, id === 'failed')
+      const history = mapClaudeMessages(withLocalCommands([tool(id, 'Edit'), record], [{ ...record, toolUseResult: output }]), 'test', cwd)
+      assert.deepEqual(messages.find(m => m.id === id)?.activity, history[0].activity)
+      assert.equal(history[0].activity?.output, 'result')
+    }
     assert.equal(updates.find(event => event.id === 'edit')?.activity.status, 'inProgress')
     assert.equal(updates.find(event => event.id === 'edit')?.activity.diffs, undefined)
     assert.deepEqual(diffOf(messages, 'edit'), [{ path: 'actual.txt', text: expectedPatch, format: 'patch' }])

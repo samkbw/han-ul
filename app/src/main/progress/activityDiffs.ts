@@ -7,23 +7,28 @@ function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
 }
 
-/** Keep the official fields used by the display when sending session data from the reader. */
-export function claudeFileOutput(value: unknown) {
-  const { filePath, notebook_path, structuredPatch, gitDiff, staged, error, type, content, edit_mode, old_source, new_source } = fields(value)
-  const patch = fields(gitDiff).patch
-  const createdContent = type === 'create' && typeof content === 'string' ? content : undefined
-  if (Array.isArray(structuredPatch) || typeof patch === 'string' || createdContent !== undefined || typeof notebook_path === 'string')
-    return { filePath, notebook_path, structuredPatch, gitDiff: { patch }, staged, error, type, content: createdContent, edit_mode, old_source, new_source }
-}
-
 /** Both the stream and the official export carry one structured result per user envelope. */
 export function claudeToolOutput(message: unknown, toolUseId: string): unknown {
   const record = fields(message)
   const content = fields(record.message).content
   if (!Array.isArray(content)) return
-  const results = content.filter(block => block?.type === 'tool_result')
+  const results = content.filter(block => typeof block?.type === 'string' && block.type.endsWith('tool_result'))
   if (results.length === 1 && results[0].tool_use_id === toolUseId)
     return record.tool_use_result ?? record.toolUseResult
+}
+
+export function claudeResultFields(block: { is_error?: boolean; content?: unknown; shellFacts?: TranscriptActivity['shellFacts'] }, result: unknown): Partial<TranscriptActivity> {
+  const info = fields(result)
+  const output = block.content
+  const stopped = info.interrupted === true || block.is_error && typeof output === 'string' && /^\[Request interrupted by user(?: for tool use)?\]/.test(output)
+  return {
+    ...(output !== undefined ? { output } : {}),
+    ...(result !== undefined ? { toolUseResult: result } : {}),
+    ...(block.shellFacts ? { shellFacts: block.shellFacts } : {}),
+    ...(stopped ? { status: 'interrupted' } : info.policyDenied === true ? { status: 'blocked' } :
+      info.rejected === true || block.is_error && (output === 'Denied by host app' || output === 'Cancelled by user')
+        ? { status: 'rejected', ...(typeof info.comment === 'string' ? { rejection: info.comment } : {}) } : {})
+  }
 }
 
 function structuredPatch(value: unknown): string {
