@@ -3,10 +3,11 @@ import { createElement, type ReactNode } from 'react'
 import { fileModelId, type Tab, type TabKind } from './types'
 import { BrowserTab } from './BrowserTab'
 import { DiffTab } from './DiffTab'
+import { AddonTab } from '../addons/AddonTab'
 import { EditorArea, type EditorAreaTabs } from '../components/EditorArea'
 import type { PreviewFormat } from '../preview/files'
 import { FilePreview } from '../preview/FilePreview'
-export type TabContext = { files: EditorAreaTabs; projectId: string; focused: boolean; onUserEdit?: () => void; onViewState: (viewId: string, capture: (() => void) | undefined) => void; openFile: (path: string) => void; updateBrowser: (id: string, url?: string, title?: string, sourceUrl?: string) => void;
+export type TabContext = { files: EditorAreaTabs; projectId: string; focused: boolean; onUserEdit?: () => void; onViewState: (viewId: string, capture: (() => void) | undefined) => void; openFile: (path: string) => void; openBrowser: (url: string) => void; updateBrowser: (id: string, url?: string, title?: string, sourceUrl?: string) => void;
   onViewChanged: () => void; diffPreviewPath?: string; previewDiff: (path: string, format: PreviewFormat) => void }
 export type TabKindDef = { kind: TabKind; label: string; render(tab: Tab, ctx: TabContext): ReactNode; icon?: ReactNode; canOpen?(key: string): boolean }
 const registry = new Map<TabKind, TabKindDef>()
@@ -25,13 +26,15 @@ registerTabKind({ kind: 'preview', label: 'Preview', render: (tab, ctx) => {
 } })
 
 registerTabKind({ kind: 'browser', get label() { return t('workspace:browser') }, render: (tab, ctx) => createElement(BrowserTab, {
-  key: tab.id, tab,
+  key: tab.id, tab, onOpen: ctx.openBrowser,
   onUpdate: (url?: string, title?: string) => ctx.updateBrowser(tab.id, url, title)
 }) })
 
 registerTabKind({ kind: 'diff', label: 'Diff', render: (tab, ctx) => createElement(DiffTab, {
   key: tab.id, tab, projectId: ctx.projectId, previewPath: ctx.diffPreviewPath, onPreview: ctx.previewDiff, onOpenFile: ctx.openFile
 }) })
+
+registerTabKind({ kind: 'addon', get label() { return t('common:addons') }, render: tab => createElement(AddonTab, { key: tab.id, id: tab.key }) })
 
 registerTabKind({ kind: 'activity', get label() { return t('workspace:aiTask') }, render: (tab, ctx) => {
   const item = tab.state as { view?: 'preview' | 'browser'; image?: string; sourceUrl?: string } | undefined

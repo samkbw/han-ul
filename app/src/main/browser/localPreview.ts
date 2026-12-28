@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { net, protocol, session, type Event, type WebContents, type WebContentsWillFrameNavigateEventParams } from 'electron'
 import { log } from '../log'
+import { ADDON_SCHEME_PRIVILEGES } from '../addons/pages'
 import { realAbsolute, resolveFile } from '../projects/paths'
 import { PREVIEW_PARTITION, PREVIEW_SCHEME, previewPath, samePreviewFolder } from './previewPaths'
 
@@ -23,7 +24,7 @@ protocol.registerSchemesAsPrivileged([{
 }, {
   scheme: HTML_PREVIEW_SCHEME,
   privileges: { standard: true, secure: true }
-}])
+}, ADDON_SCHEME_PRIVILEGES])
 
 type Entry = { host: WebContents; root: string; path: string; dependencies: Set<string>; outside: boolean }
 

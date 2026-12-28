@@ -11,7 +11,7 @@ import { PluginsPanel } from './PluginsPanel'
 import { ContextIndicator } from './ContextIndicator'
 import { McpPanel } from './McpPanel'
 import { EXPLORER_ATTACH_EVENT, type ExplorerFile } from './Explorer'
-import { Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Fragment, useCallback, useContext, useEffect, useImperativeHandle, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { commandRecord } from '../commandRecord'
 import type { Attachment, ChatPermissionState, ChatSnapshot, CodexIdeContext, Conversation, DraftSettings, Message, Provider, SlashCommand, WorkerViewTask } from '@shared/ipc-types'
 import { applyEchoMessages, applyTranscriptEvent, noticeLine, restoreInputText, restoreInputAttachments, claudeSendNowLabel } from '@shared/ipc-types'
@@ -42,9 +42,10 @@ import { ActiveChatProgress } from './ActiveChatProgress'
 import { CodexFollowups } from './CodexFollowups'
 import { PendingSend } from './PendingSend'
 import { MiniSchedule, type MiniToolPanel } from '../schedule/MiniSchedule'
-import { FavoriteConfirmations } from '../favorites/FavoriteConfirmations'
-import { FAVORITE_REQUEST } from '@shared/favorites'
-import { favoriteAnswerIds } from '../favorites/answerActions'
+import { AddonConfirmations } from '../addons/AddonConfirmations'
+import { SidebarIcon } from './SidebarIcon'
+import { composeAddon, splitAddon } from '@shared/addonMessage'
+import { addonAnswerIds } from '../addons/answerActions'
 import { recallPrompt } from '../promptHistory'
 import { ChatPermissionPicker } from './ChatPermissionPicker'
 import { useLeadTransitions } from '../leadTransitions'
@@ -148,7 +149,7 @@ interface MiniChat {
   onDraftSending: (sending: boolean) => void
   onFold: (() => void) | null
   onResume?: () => void
-  /** 메신저: 입력칸 아래 즐겨찾기·일정 버튼을 두지 않는다(위 탭이 대신함) */
+  /** 메신저: 입력칸 아래 애드온·일정 버튼을 두지 않는다(위 탭이 대신함) */
   noTools?: boolean
   /** 메신저 방: 머리줄 하나(← 목록·제목·리드·완료·메뉴), 팀 표시 없음 */
   room?: {
@@ -175,7 +176,9 @@ interface MiniChat {
   }
 }
 
-export function ChatPanel({ conversation, conversationViewKey, onFile, draft = null, composerBuffer, empty, onNew, onOpen, getIdeContext, onRunningWorkerConversation, mini, headerActions }: {
+export function ChatPanel({ conversation, conversationViewKey, onFile, draft = null, composerBuffer, empty, onNew, onOpen, getIdeContext, onRunningWorkerConversation, mini, headerActions, sendText }: {
+  /** 애드온이 보내는 글: 이 대화에 바로 보낸다. 쓰던 글·첨부가 있으면 섞지 않고 거절한다 */
+  sendText?: React.RefObject<((text: string) => void) | null>
   conversation: Conversation | null; conversationViewKey: string | null; onFile: (file: string) => void; draft?: ChatDraft | null; empty?: React.ReactNode
   onNew?: () => void; onOpen?: (c: Conversation) => void; getIdeContext?: (projectId: string) => CodexIdeContext | undefined
   composerBuffer?: ChatComposerBuffer
@@ -187,6 +190,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   const statuses = useProviderStatuses()
   const [snapshot, setSnapshot] = useState<ChatSnapshot | null>(null)
   const previousView = useRef<{ id?: string; key: string | null } | null>(null)
+  const [making, setMaking] = useComposerField(composerBuffer, 'making')
   const [input, setInput] = useComposerField(composerBuffer, 'input')
   const recalledPrompt = useRef<{ id: string; text: string } | null>(null)
   const appliedPrefill = useRef<{ target: string | null; text: string } | null>(null)
@@ -852,8 +856,9 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       const id = conversationId ?? created?.id
       if (!id) throw new Error(t('chat:noConversationId'))
       const outgoing = mini?.room?.prepare ? await mini.room.prepare(input) : input
-      const result = await api.invoke('chat.send', id, outgoing, attachments, invertFollowup, choice, ideContext)
+      const result = await api.invoke('chat.send', id, composeAddon(outgoing, making), attachments, invertFollowup, choice, ideContext)
       accepted = result.sent
+      if (accepted) setMaking(null)
       if (miniDraft) console.info(`[미니] 새 대화 ${result.sent ? '보내기 완료' : '선택 대기'} ${Math.round(performance.now() - miniStarted)}ms`)
       const newConversation = created && { ...created, id: result.id, ...(result.account && { provider: result.account.provider, leadAccountId: result.account.id }) }
       if (!isSendingView()) {
@@ -990,10 +995,29 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     setInput(current => current.includes(message) ? current : current.trim() ? `${current}\n${message}` : message)
     inputRef.current?.focus()
   }, [transitionLocked])
-  const latestReplyId = messages?.findLast(message => message.role === 'lead' && message.text.trim())?.id
-  const proposeFavorite = useCallback((message: Message) => suggestInComposer(message.id === latestReplyId ? FAVORITE_REQUEST :
-    t('chat:favoritePrompt', { text: message.text.trim().replace(/\s+/g, ' ').slice(0, 160) })), [latestReplyId, suggestInComposer])
-  function favoriteInComposer(message: string) {
+  const proposeAddon = useCallback((message: Message) => {
+    setMaking(message.id)
+    setInput(old => old || t('chat:addonRequest'))
+    inputRef.current?.focus()
+  }, [setMaking, setInput])
+  const makeAddon = useCallback((example: string) => {
+    setMaking('')
+    if (example) setInput(old => old ? old + '\n' + example : example)
+  }, [setMaking, setInput])
+  useEffect(() => {
+    const field = inputRef.current
+    const make = (event: Event) => makeAddon((event as CustomEvent<string>).detail)
+    field?.addEventListener('addon-create', make)
+    return () => field?.removeEventListener('addon-create', make)
+  }, [makeAddon, conversationId, draft])
+  useImperativeHandle(sendText, () => (text: string) => {
+    if (!chatRoot.current?.getClientRects().length) throw new Error(t('workspace:chatRequired'))
+    if (making !== null || input.trim() || attachments.length || attaching) throw new Error(t('chat:clearDraft'))
+    if (transitionLocked || sendInFlight.current || leadUsagePrompt || snapshot?.switching || changingPermission || (!conversationId && (!draft || draft.sending))) throw new Error(t('workspace:cannotSend'))
+    void send(false, undefined, text)
+  })
+  function addonInComposer(message: string, make = false) {
+    if (make) return makeAddon(message)
     if (!inputRef.current || inputRef.current.disabled) throw new Error(t('chat:prepareConversation'))
     const current = inputRef.current.value.trim()
     if (current && current !== message.trim()) throw new Error(t('chat:clearDraft'))
@@ -1006,7 +1030,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
   }
   const transcript = useTranscript({ timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId,
     active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker: workerView ? onViewWorker : undefined,
-    onViewSubagent: conversationId ? setSubagentId : undefined, onFavorite: conversationId ? proposeFavorite : undefined })
+    onViewSubagent: conversationId ? setSubagentId : undefined, onAddon: conversationId ? proposeAddon : undefined })
   useShortcut('stopAi', target => {
     if (transitionLocked || !active || !conversationId || !chatRoot.current || target?.closest('.chat') !== chatRoot.current || escapeTaken()) return false
     void api.invoke('chat.cancel', conversationId).catch(e => setError(errText(e)))
@@ -1139,7 +1163,10 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {completed && <p className="muted small" role="status">{t('chat:completed')}</p>}
     {prompt === 'team' && conversationId && teamMode?.limit && <TeamLimitPrompt key={`team-limit:${conversationId}`}
       conversationId={conversationId} limit={teamMode.limit} percent={teamMode.teammateStopPercent} />}
+    {making === '' && <div className="addon-proposal addon-question">{t('workspace:addon_question')}</div>}
+    {conversationId && <AddonConfirmations key={conversationId} conversationId={conversationId} />}
     <form className="composer" hidden={!!mini?.room?.replaceComposer || completed} onSubmit={e => { e.preventDefault(); if (commandMenuOpen) closeComposerPalette(); if (!completed) void send() }}>
+      {making !== null && <button type="button" className="small addon-chip" onClick={() => setMaking(null)}>{making ? t('workspace:addon_answer') : t('workspace:addon_chip')} ×</button>}
       <input ref={filePicker} type="file" multiple hidden onChange={e => {
         attachLocalFiles(Array.from(e.currentTarget.files ?? []))
         e.currentTarget.value = ''
@@ -1256,9 +1283,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         actionDisabled={transitionLocked || (active ? !!snapshot?.switching : !(snapshot?.account || draft) || !!draft?.sending || attaching || changingPermission || (!input.trim() && !attachments.length))}
         onStop={() => { if (conversationId) void api.invoke('chat.cancel', conversationId).catch(e => setError(errText(e))) }} />
     </form>
-    {conversationId && <FavoriteConfirmations key={conversationId} conversationId={conversationId} />}
     {mini && !mini.noTools && <MiniSchedule panel={mini.toolPanel} onPanel={mini.onToolPanel} onSuggest={suggestInComposer}
-      onFavoriteInput={favoriteInComposer} provider={commandProvider} projectId={mini.projectId} accountId={snapshot?.account?.id} />}
+      onAddonInput={addonInComposer} provider={commandProvider} projectId={mini.projectId} accountId={snapshot?.account?.id} />}
     </ComposerLayout>
     {prompt === 'lead' && leadUsagePrompt && <LeadUsagePrompt notice={leadUsagePrompt.notice}
       onChoice={action => void send(false, { action, notice: leadUsagePrompt.notice }, leadUsagePrompt.submitted?.text)}
@@ -1607,7 +1633,7 @@ interface TranscriptOptions {
   onViewWorker?: (id: string) => void
   onViewSubagent?: (messageId: string) => void
   subagents?: SubagentTask[]
-  onFavorite?: (message: Message) => void
+  onAddon?: (message: Message) => void
   readOnly?: boolean
   instructionId?: string
 }
@@ -1638,7 +1664,7 @@ function renderActivity(message: Message, context: { conversationId: string; tas
 }
 
 function useTranscript({ timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId,
-  active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, onFavorite, readOnly, instructionId, sentFileContext, expansionScope }: TranscriptOptions) {
+  active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, onAddon, readOnly, instructionId, sentFileContext, expansionScope }: TranscriptOptions) {
   const expansion = useCodexExpansion(expansionScope ?? conversationId)
   // Typing updates the composer without reprocessing the existing replies.
   const transcript = useMemo(() => {
@@ -1649,7 +1675,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
       ? timeline.findIndex(message => message.createdAt >= startedAt) : -1
     const activeFrom = requestIndex >= 0 ? requestIndex : startedIndex >= 0 ? startedIndex : timeline.length
     const activeMessageIds = new Set(timeline.slice(Math.max(activeFrom, historyStart)).map(message => message.id))
-    const favoriteAnswers = onFavorite && !readOnly ? favoriteAnswerIds(timeline, activeFrom) : undefined
+    const addonAnswers = onAddon && !readOnly ? addonAnswerIds(timeline, activeFrom) : undefined
     const who = (m: Message) => m.role === 'system' ? t('chat:notice') : `${m.provider === 'claude' ? 'Claude' : m.provider === 'codex' ? 'Codex' : ''}${m.role === 'lead' && !readOnly ? t('chat:leadSuffix') : ''}`
     const dispatchCard = (message: Message) => {
       const view = dispatchView(message, cards ?? [], timeline)
@@ -1684,7 +1710,8 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
         {!!message.attachments?.length && chips(message.attachments, undefined, fileContext && { ...fileContext, messageId: message.id })}
       </details>
       if (message.kind === 'lead_change') return <div className="chat-divider" role="separator" key={message.id}>{message.text}</div>
-      const userReply = message.role === 'user' ? splitScheduleReply(message.text) : undefined
+      const addon = message.role === 'user' ? splitAddon(message.text) : undefined
+      const userReply = addon ? splitScheduleReply(addon.text) : undefined
       const provider = message.provider ?? leadProvider
       const canCopyResponse = message.role === 'lead' && provider && !activeMessageIds.has(message.id)
       // Claude's local command output keeps this ID in both the live stream and the saved transcript.
@@ -1701,11 +1728,12 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
           : message.activity ? renderActivity(message, fileContext, activeMessageIds.has(message.id), setError, scope, onFile, onReplyError, expansion, row.turn) : message.role === 'lead' && !message.text.trim() ? null : message.role === 'user' ? <article className="chat-message user">
             {conversationId && canRewind(message, leadProvider, !!active, sessionId) && <RewindMenu disabled={!!switching} conversationId={conversationId} message={message} onOpen={onOpen} onNew={onNew} onError={setError} />}
             <div className="chat-user-content">
+              {addon?.label && <strong className="small addon-name"><SidebarIcon name="addons" />{addon.label}</strong>}
               {userReply?.alerts.length ? <blockquote className="schedule-reply-quote">{userReply.alerts.map((alert, index) => <div key={index}>{alert}</div>)}</blockquote> : null}
-              <div className="bubble">{commandRecord(userReply?.text ?? message.text)}{!!message.attachments?.length &&
+              <div className="bubble">{commandRecord(userReply?.text ?? addon?.text ?? message.text)}{!!message.attachments?.length &&
                 chips(message.attachments, undefined, fileContext && { ...fileContext, messageId: message.id })}</div>
               {provider === 'codex' && message.text.trim() && <div className="chat-copy-actions codex">
-                <CopyButton text={userReply?.text ?? message.text} label={t('chat:copyMessage')} copiedLabel={t('chat:copied')} feedbackMs={1500} className="chat-message-copy" />
+                <CopyButton text={userReply?.text ?? addon?.text ?? message.text} label={t('chat:copyMessage')} copiedLabel={t('chat:copied')} feedbackMs={1500} className="chat-message-copy" />
               </div>}
             </div>
           </article>
@@ -1713,15 +1741,15 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
             <div className="msg-who provider-mark" data-provider={message.role === 'lead' ? provider : message.provider}>{who(message)}</div>
             {message.role === 'system' ? <div className="plain">{message.text}</div> : <MarkdownReply text={message.text} onFile={onFile} onError={onReplyError} copyCode={message.role === 'lead' ? provider : undefined} />}
             {message.files?.length && conversationId ? <ResultFiles conversationId={conversationId} files={message.files} onError={setError} onOpen={onFile} /> : null}
-            {(canCopyResponse || favoriteAnswers?.has(message.id)) && <div className={`chat-copy-actions ${provider}`}>
+            {(canCopyResponse || addonAnswers?.has(message.id)) && <div className={`chat-copy-actions ${provider}`}>
               {canCopyResponse && <CopyButton text={message.text} label={responseCopyLabel} copiedLabel={provider === 'codex' ? t('chat:copied') : undefined} className="chat-message-copy" />}
-              {onFavorite && favoriteAnswers?.has(message.id) && <button type="button" className="small favorite-star" title={t('chat:saveFavorite')}
-                aria-label={t('chat:saveFavorite')} onClick={() => onFavorite(message)}>☆</button>}
+              {onAddon && addonAnswers?.has(message.id) && <button type="button" className="small addon-save" title={t('chat:saveAddon')}
+                aria-label={t('chat:saveAddon')} onClick={() => onAddon(message)}><SidebarIcon name="addons" /></button>}
             </div>}
           </article>}
         </>}
       </Fragment>
     })
-  }, [timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId, active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, onFavorite, readOnly, instructionId, sentFileContext, expansionScope, expansion])
+  }, [timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId, active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, onAddon, readOnly, instructionId, sentFileContext, expansionScope, expansion])
   return transcript
 }

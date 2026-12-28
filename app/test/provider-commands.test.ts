@@ -59,7 +59,7 @@ test('clear and model only insert text and renderer sends input without local co
   for (const name of ['clear', 'model']) assert.deepEqual(pickCommand(claudeCommands({ commands: [{ name }] })[0]), { kind: 'insert', text: `/${name} ` })
   const renderer = readFileSync(path.join(__dirname, '../src/renderer/src/components/ChatPanel.tsx'), 'utf8')
   assert.doesNotMatch(renderer, /appCommandFor|focusModel|onNew\?\.\(/)
-  assert.match(renderer, /api\.invoke\('chat.send', id, outgoing, attachments, invertFollowup, choice, ideContext\)/)
+  assert.match(renderer, /api\.invoke\('chat.send', id, composeAddon\(outgoing, making\), attachments, invertFollowup, choice, ideContext\)/)
   assert.equal(paletteQuery('/'), ''); assert.equal(paletteQuery('/model '), null)
   assert.equal(paletteQuery('hello /x'), null); assert.equal(paletteQuery('/a\nb'), null)
   assert.equal(moveIndex(0, -1, 3), 2); assert.equal(moveIndex(2, 1, 3), 0)

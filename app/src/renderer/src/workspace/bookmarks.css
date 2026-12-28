@@ -1,0 +1,21 @@
+.browser-toolbar .browser-address:has(.bookmark-star) { padding-right:2px; min-width:0; }
+.browser-address .bookmark-star { flex:none; width:24px; height:24px; border-radius:50%; }
+.bookmark-star[aria-pressed=true] { color:var(--accent); }
+.bookmark-star[aria-pressed=true] svg { fill:currentColor; }
+.bookmarks { position:relative; flex:none; padding:2px 6px; border-bottom:1px solid var(--border); }
+.bookmarks > div { display:flex; overflow:clip; }
+.bookmarks > button { position:absolute; right:6px; top:2px; width:28px; height:26px; font-size:18px; }
+.bookmark { display:flex; align-items:center; flex:none; gap:6px; height:26px; max-width:164px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--fg); font-size:12px; }
+.bookmark:hover { background:var(--bg-soft); }
+.bookmark span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bookmark img { width:16px; height:16px; }
+.browser-popup { max-height:100vh; max-width:100vw; overflow:auto; }
+.browser-popup .bookmark { max-width:280px; }
+.browser-popup button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.browser-popup input { display:block; margin:4px; }
+.browser-tab { container-type:inline-size; }
+@container (width < 300px) {
+  .browser-toolbar { padding:0 2px; gap:0; }
+  .browser-toolbar > .icon-btn { width:20px; padding:0; }
+  .browser-toolbar .browser-address { margin:0 2px; gap:2px; padding-left:4px; }
+}

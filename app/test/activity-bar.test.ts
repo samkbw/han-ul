@@ -38,7 +38,7 @@ test('왼쪽 머리의 책갈피 순서와 Git 배지, 진행 중 팀원 점', (
     active: 'git', onSelect: noop, workerRunning, changes: 3, pendingNotices: workerRunning ? 4 : 0
   }))
   const markup = tabs(true)
-  assert.deepEqual([...markup.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(match => match[1]), ['파일', '검색', 'Git', '대화', '일정', '즐겨찾기'])
+  assert.deepEqual([...markup.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(match => match[1]), ['파일', '검색', 'Git', '대화', '일정', '애드온'])
   assert.match(markup, /aria-label="Git"[^>]*aria-selected="true"/)
   assert.match(markup, /title="검색 \(Ctrl\+Shift\+F\)"/)
   assert.match(markup, /class="sidebar-git-badge"[^>]*>3</)

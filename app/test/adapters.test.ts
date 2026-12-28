@@ -600,6 +600,36 @@ test('Codex marks a file change while it waits for approval and names MCP tools 
   } finally { await session.close() }
 })
 
+test('Codex keeps child-thread approvals off the lead rows, clears waiting on a final error and rereads titles after a failure', async () => {
+  const { child, adapter } = codexFixture()
+  const session = await adapter.open(options('codex'))
+  try {
+    session.onPermission(() => new Promise(() => undefined))
+    const events: AiEvent[] = []
+    const reading = (async () => { for await (const event of session.send('go')) events.push(event) })()
+    await tick()
+    const file = (id: string, threadId: string) => {
+      child.emitMessage({ method: 'item/started', params: { threadId, item: { id, type: 'fileChange', status: 'inProgress', changes: [] } } })
+      child.emitMessage({ id: `ask-${id}`, method: 'item/fileChange/requestApproval', params: { threadId, turnId: threadId === 'child-thread' ? 'turn-2' : 'turn-1', itemId: id } })
+    }
+    file('theirs', 'child-thread')
+    file('mine', session.sessionId)
+    const call = (id: string) => child.emitMessage({ method: 'item/started', params: { item: { id, type: 'mcpToolCall', status: 'inProgress', server: 'docs', tool: id, arguments: {} } } })
+    const lists = () => child.sent.filter((m: any) => m.method === 'mcpServerStatus/list')
+    call('one')
+    await tick()
+    child.emitMessage({ id: lists()[0].id, error: { code: -1, message: 'not ready' } })
+    await tick()
+    call('two')
+    await tick()
+    assert.equal(lists().length, 2)
+    child.emitMessage({ method: 'error', params: { threadId: session.sessionId, turnId: 'turn-1', willRetry: false, error: { message: 'stopped' } } })
+    await reading
+    const waiting = events.flatMap(e => e.t === 'activity' && e.activity.awaitingApproval !== undefined ? [[e.id, e.activity.awaitingApproval]] : [])
+    assert.deepEqual(waiting, [['mine', true], ['mine', false]])
+  } finally { await session.close() }
+})
+
 test('Codex withdrawn approval clears the permission queue without a late reply', async () => {
   const { child, adapter } = codexFixture()
   const session = await adapter.open(options('codex'))

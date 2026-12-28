@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import type { McpServerConfig } from '../adapters/types'
 import { log, logOp } from '../log'
 import { ToolContent } from './toolContent'
-import { FAVORITE_FORMS } from '../../shared/favorites'
+import { ADDON_KINDS } from '../../shared/addons'
 import { connectorConfig, connectorKey, removeDiscovery, writeDiscovery } from './connector'
 
 export type Tool = { name: string; description: string; inputSchema: Record<string, unknown> }
@@ -31,22 +31,41 @@ const scheduleFields = {
       object({ basis: { type: 'string', enum: ['start', 'end'] }, daysBefore: { type: 'integer', minimum: 0 }, time: { ...string, description: 'HH:mm' } }, ['basis', 'daysBefore', 'time'])
     ] } }
 }
+const ADDON_TOOL = `New add-ons need request. Include usage with expected results. Card columns 1-4, height 40-240 px (default 52). All CSS except app-region. Omit caution to retain it on edit, pass empty text to remove it. Card CSS targets .card, .icon and .name, data URLs only. Page theme variables: --bg, --fg, --bg-soft, --border, --accent, --muted. Draft a new add-on or an edit. The user saves it on a confirmation card. Kinds: page (HTML app), script (runs on this PC without AI), prompt (text put in the message box), link, file.
+Pages run offline in a sandbox without Node. Put everything in the add-on's own files and declare anything else in uses. Pages can call these async functions: hanul.insertText(text) puts text in the message box, hanul.sendToAI(text) sends it, hanul.copy(text), hanul.saveFile(name, data), hanul.openLink(url), hanul.callTool(server, tool, args), hanul.runScript(file, input) returns { output, error, exitCode, stopped }, hanul.storage.get(key), hanul.storage.set(key, value). Use hanul.storage instead of localStorage.
+Scripts read one JSON line from standard input and print the result to standard output.`
 const common: Tool[] = [
   { name: 'get_usage', description: 'Get usage, reset times and team exclusions by account (teamExcluded for manual exclusions, autoExcluded for automatic solo mode reasons).', inputSchema: object({}) },
   { name: 'open_url', description: 'Open a URL or local path in the Han-ul advanced browser for this project and return a tab ID. Markdown opens in Preview. Basic mode returns guidance on advanced mode. Prefer Han-ul for inspection and display. Use external=true only on user request or when Han-ul cannot open it.', inputSchema: object({ url: string, external: { type: 'boolean' } }, ['url']) },
   { name: 'open_preview', description: 'Show images, Markdown, HTML, PDFs and other files in advanced mode Preview for this project. Returns a tab ID. Accepts project-relative paths and absolute paths outside the project. Basic mode returns guidance on advanced mode.', inputSchema: object({ path: string }, ['path']) },
   { name: 'view_browser', description: 'Inspect a browser or Preview tab in advanced mode. screenshot shows the screen, text shows content and button and field references (ref), console shows errors. Omit tabId for the active tab. New sites require user approval.', inputSchema: object({ view: { type: 'string', enum: ['screenshot', 'text', 'console'] }, tabId: string }, ['view']) },
   { name: 'use_browser', description: 'Click, type (replace existing text), press a key, scroll or navigate (go) in the Han-ul browser or HTML Preview. Use ref from view_browser text.', inputSchema: object({ action: { type: 'string', enum: ['click', 'type', 'press', 'scroll', 'go'] }, ref: string, text: string, key: { ...string, description: 'Enter, Tab, Escape, ArrowDown, etc.' }, direction: { type: 'string', enum: ['up', 'down'] }, url: { ...string, description: 'URL or back, forward, reload' }, tabId: string }, ['action']) },
-  { name: 'list_addons', description: 'List add-ons.', inputSchema: object({}) },
-  { name: 'create_addon', description: 'Currently unavailable.', inputSchema: object({}) }
+  { name: 'list_addons', description: 'List the user\'s add-ons with IDs, types and what they use.', inputSchema: object({}) },
+  { name: 'read_addon', description: 'Read an add-on with its files. Read it before editing.', inputSchema: object({ id: string }, ['id']) },
+  { name: 'run_addon', description: 'Run a script add-on and return its output. The user is asked for permission the first time and after changes.', inputSchema: object({
+    id: string, input: { description: 'Any JSON value. The script receives it as one JSON line on standard input.' }
+  }, ['id']) },
+  { name: 'read_addon_history', description: 'Read this conversation through answerId. Continue with offset=next until null.', inputSchema: object({ answerId: string, offset: { type: 'integer' } }, ['answerId']) },
+  { name: 'test_addon', description: 'Test a draft ID once with permission. Omit file for script entry, specify a declared uses.scripts file for page. Never test writes or external sends.', inputSchema: object({ id: string, input: { description: 'JSON input' }, file: string }, ['id']) },
+  { name: 'create_addon', description: ADDON_TOOL, inputSchema: object({
+    id: { ...string, description: 'Only when editing an existing add-on. Listed files are added or replaced and the others are kept.' },
+    usage: string, caution: string,
+    request: { ...string, description: 'New add-ons only. Exact quote of the user message that first asked for the work itself. When saving an answer, quote the message that started that work, never the message asking to make an add-on. Han-ul checks that the quote exists.' }, card: object({ height: { type: 'integer', minimum: 40, maximum: 240 }, columns: { type: 'integer', enum: [1,2,3,4] }, css: string }, ['columns','css']),
+    name: string, description: { ...string, description: 'One short sentence on what it does.' }, icon: { ...string, description: 'One emoji.' },
+    kind: { type: 'string', enum: [...ADDON_KINDS] },
+    entry: { ...string, description: 'page: HTML file. script: .js, .cjs, .mjs, .ps1 or .py file.' },
+    content: { ...string, description: 'prompt: instructions or skill name. link: http(s) address. file: absolute path.' },
+    skill: { type: 'boolean', description: 'True when a prompt is an official skill name. Enter the name without a prefix.' },
+    files: { type: 'array', items: object({ path: { ...string, description: 'Path inside the add-on folder.' }, content: string }, ['path', 'content']) },
+    uses: object({
+      mcp: { type: 'array', items: object({ server: string, tool: string }, ['server', 'tool']), description: 'MCP tools called from a page. Only servers connected to Codex.' },
+      scripts: { type: 'array', items: string, description: 'Script files run from a page.' },
+      web: { type: 'array', items: string, description: 'https origins the page loads from.' },
+      sendToAI: { type: 'boolean' }
+    })
+  }, ['name', 'kind', 'description', 'usage']) }
 ]
 export const leadTools: Tool[] = [
-  { name: 'propose_favorite', description: 'Show a draft favorite. The user must save it on the confirmation card.', inputSchema: object({
-    title: string, form: { type: 'string', enum: Object.keys(FAVORITE_FORMS) },
-    content: { ...string, description: 'Instructions, official skill name, add-on ID, URL or absolute file path matching the selected type.' },
-    skill: { type: 'boolean', description: 'True when the method is an official skill name. Enter the name without a prefix.' }
-  }, ['title', 'form', 'content']) },
-  { name: 'list_favorites', description: 'List saved favorites and their IDs.', inputSchema: object({}) },
   { name: 'set_schedule_notifications', description: 'Enable or disable schedule notifications for all occurrences.', inputSchema: object({
     id: string, enabled: { type: 'boolean' }
   }, ['id', 'enabled']) },

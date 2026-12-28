@@ -5,9 +5,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useKeyLabel, useShortcut } from '../shortcuts'
 import { BrowserIcon } from './browserIcons'
 import './browser.css'
+import { bookmarkNameLimit, bookmarkUrl } from '../../../shared/bookmark'
+import { BookmarkBar, useBookmarks } from './Bookmarks'
 import type { WebviewTag } from 'electron'
 import { api, errText } from '../api'
-import { browserUrl } from '@shared/browserUrl'
+import { addressOrSearch } from '@shared/browserUrl'
 import { AiUseBar } from './AiUseBar'
 import { addBrowserView, removeBrowserView } from './browserViews'
 import type { Tab } from './types'
@@ -25,14 +27,20 @@ function addressParts(address: string): { site: string; rest: string; secure: bo
     return { site: url.host, rest: `${url.pathname === '/' ? '' : url.pathname}${url.search}${url.hash}`, secure: url.protocol === 'https:' }
   } catch { return { site: address, rest: '', secure: false } }
 }
-export function BrowserTab({ tab, onUpdate, local }: {
-  tab: Tab; onUpdate?: (url?: string, title?: string) => void; local?: { revision: number }
+export function BrowserTab({ tab, onUpdate, local, onOpen }: {
+  onOpen?: (url: string) => void; tab: Tab; onUpdate?: (url?: string, title?: string) => void; local?: { revision: number }
 }) {
   const url = (tab.state as { url: string }).url
   const [src, setSrc] = useState(url)
   const [address, setAddress] = useState(url)
   const [status, setStatus] = useState<Status>({ ready: false, loading: false, canGoBack: false, canGoForward: false })
   const [error, setError] = useState('')
+  const browser = !local && tab.kind === 'browser'
+  const bookmarks = useBookmarks(browser, setError)
+  const icon = useRef<string | undefined>(undefined)
+  const current = bookmarkUrl(url)
+  const saved = bookmarks.items.some(item => item.url === current)
+  const starLabel = saved ? t('workspace:bookmarkRemove') : t('workspace:bookmarkAdd')
   const [failure, setFailure] = useState<Failure | null>(null)
   const [editing, setEditing] = useState(!url)
   const [devTools, setDevTools] = useState(false)
@@ -73,6 +81,7 @@ export function BrowserTab({ tab, onUpdate, local }: {
     const navigated = (e: Event) => {
       const n = e as Event & { url: string; isMainFrame?: boolean }
       if (n.isMainFrame === false) return
+      if (e.type === 'did-navigate') icon.current = undefined
       setError(''); setFailure(null); update.current?.(n.url); sync()
     }
     const titled = (e: Event) => update.current?.(undefined, (e as Event & { title: string }).title)
@@ -89,7 +98,9 @@ export function BrowserTab({ tab, onUpdate, local }: {
       pendingAddress.current = null
       if (next) load(el, next)
     }
-    const events: [string, (e: Event) => void][] = [['did-start-loading', sync], ['did-stop-loading', loaded], ['did-navigate', navigated], ['did-navigate-in-page', navigated], ['page-title-updated', titled], ['did-fail-load', failed], ['dom-ready', ready]]
+    const events: [string, (e: Event) => void][] = [
+      ['page-favicon-updated', e => { icon.current = (e as Event & { favicons: string[] }).favicons.find(url => /^(https?:|data:)/i.test(url)) }],
+      ['did-start-loading', sync], ['did-stop-loading', loaded], ['did-navigate', navigated], ['did-navigate-in-page', navigated], ['page-title-updated', titled], ['did-fail-load', failed], ['dom-ready', ready]]
     for (const [name, fn] of events) el.addEventListener(name, fn)
     return () => { removeBrowserView(tab.id, el); for (const [name, fn] of events) el.removeEventListener(name, fn) }
   }, [tab.id, !!src])
@@ -111,7 +122,7 @@ export function BrowserTab({ tab, onUpdate, local }: {
   }, [local?.revision])
   const go = (input: string) => {
     let next: string
-    try { next = browserUrl(input) } catch (e) { setError(errText(e)); return }
+    try { next = addressOrSearch(input) } catch (e) { setError(errText(e)); return }
     setError('')
     console.info(`[브라우저] ${tab.id} navigate`)
     if (!src) { setSrc(next); return }
@@ -160,15 +171,24 @@ export function BrowserTab({ tab, onUpdate, local }: {
     <button type="button" className="icon-btn" aria-label={t('workspace:back')} disabled={!status.canGoBack} title={status.canGoBack ? t('workspace:back') : t('workspace:noPreviousPage')} onClick={() => el()?.goBack()}><BrowserIcon name="back" /></button>
     <button type="button" className="icon-btn" aria-label={t('workspace:forward')} disabled={!status.canGoForward} title={status.canGoForward ? t('workspace:forward') : t('workspace:noNextPage')} onClick={() => el()?.goForward()}><BrowserIcon name="forward" /></button>
     <button type="button" className="icon-btn" aria-label={status.loading ? t('workspace:stopLoading') : t('workspace:browserReload')} disabled={!!toolUnavailable} title={toolUnavailable ?? (status.loading ? t('workspace:stopLoading') : t('workspace:browserReload'))} onClick={() => status.loading ? el()?.stop() : el()?.reload()}><BrowserIcon name={status.loading ? 'stop' : 'reload'} /></button>
-    <label className="browser-address" onMouseDown={e => { if (e.target !== input.current) { e.preventDefault(); focusAddress.current = true; setEditing(true); if (editing) { input.current?.focus(); input.current?.select() } } }}>
+    <div className="browser-address" onMouseDown={e => { if (e.target !== input.current && !(e.target as Element).closest('button')) { e.preventDefault(); focusAddress.current = true; setEditing(true); if (editing) { input.current?.focus(); input.current?.select() } } }}>
       {src && <BrowserIcon name={parts.secure ? 'lock' : 'globe'} />}
       {showText && <span className="browser-address-text" title={address}><b>{parts.site}</b>{parts.rest}</span>}
       <input ref={input} aria-label={t('workspace:address')} value={address} placeholder={t('workspace:enterUrl')} autoFocus={!src} hidden={showText} spellCheck={false}
         onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onChange={e => setAddress(e.target.value)} />
-    </label>
+      {browser && <button type="button" className="icon-btn bookmark-star" title={starLabel} aria-label={starLabel}
+        aria-pressed={saved} disabled={!current || !status.ready} onClick={() => {
+          if (!current) return
+          const title = el()?.getTitle().replace(/\s+/g, ' ').trim()
+          const name = (!title || title.includes('@') && title.includes('://') ? new URL(current).host : title).slice(0, bookmarkNameLimit)
+          bookmarks.change(saved ? { action: 'remove', url: current } : { action: 'add', url: current, name, icon: icon.current })
+        }}><BrowserIcon name="star" /></button>}
+    </div>
     <button type="button" className={`icon-btn${devTools ? ' on' : ''}`} aria-label={t('workspace:developerTools')} aria-pressed={devTools} disabled={!!toolUnavailable} title={toolUnavailable ?? t('workspace:developerToolsKey', { key: devToolsKey ? ` (${devToolsKey})` : '' })} onClick={toggleDevTools}><BrowserIcon name="devTools" /></button>
     <button type="button" className="icon-btn" aria-label={t('workspace:openInDefaultBrowser')} disabled={!!toolUnavailable} title={toolUnavailable ?? t('workspace:openInDefaultBrowser')} onClick={() => { const current = el()?.getURL() || src; void api.invoke('browser.external', current).catch(e => setError(errText(e))) }}><BrowserIcon name="external" /></button>
-  </form>}<AiUseBar view={view} />{error && <div role="alert">{error}</div>}
+  </form>}
+    {browser && !!bookmarks.items.length && onOpen && <BookmarkBar {...bookmarks} go={go} open={onOpen} />}
+    <AiUseBar view={view} />{error && <div role="alert">{error}</div>}
     <div className="browser-body"><div className="browser-page">
       {src ? <webview ref={view as never} className="browser-view" src={src} partition={local ? 'hanul-preview' : 'persist:hanul-browser'} /> : <div className="browser-view" />}
       {!src && <div className="browser-page-note"><BrowserIcon name="globe" /><strong>{t('workspace:enterUrlPrompt')}</strong><span>{t('workspace:urlExample')}</span></div>}

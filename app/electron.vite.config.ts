@@ -31,7 +31,7 @@ export default defineConfig({
   },
   preload: {
     plugins: [bundledLicenses()],
-    build: { isolatedEntries: true, emptyOutDir: false, externalizeDeps: true, rollupOptions: { input: { index: resolve('src/preload/index.ts'), notice: resolve('src/preload/notice.ts') } } }
+    build: { isolatedEntries: true, emptyOutDir: false, externalizeDeps: true, rollupOptions: { input: { index: resolve('src/preload/index.ts'), notice: resolve('src/preload/notice.ts'), addon: resolve('src/preload/addon.ts') } } }
   },
   renderer: {
     resolve: { alias: { '@shared': resolve('src/shared') } },

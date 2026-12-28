@@ -33,7 +33,7 @@ export function SidePanel({ view, open, onToggle, onView, workerRunning, explore
   const fallbackCount = explorer?.gitMarks ? gitChanges(explorer.gitMarks).length : 0
   const count = badge?.project === projectKey ? badge.count ?? fallbackCount : fallbackCount
   const [pendingNotices, setPendingNotices] = useState(0)
-  const toolPanel = view === 'schedule' || view === 'favorites' ? view : null
+  const toolPanel = view === 'schedule' || view === 'addons' ? view : null
   return <aside id="advanced-side-panel" className="advanced-side-panel" aria-label={t('workspace:sidebar')} hidden={!open}>
     <div className="sidebar-head">
       <SidebarTabs active={view} onSelect={onView} workerRunning={workerRunning} changes={count} pendingNotices={pendingNotices} />

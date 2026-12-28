@@ -516,7 +516,8 @@ type Api0 = {
   deferUpdate(): Promise<void>
   openUpdateRelease(): Promise<void>
   closeUpdateWindow(): Promise<void>
-  onFavoritesChanged(cb: () => void): () => void
+  onAddonsChanged(cb: () => void): () => void
+  onAddonInput(cb: (input: import('./addons').AddonInput) => void): () => void
   onScheduleChanged(cb: () => void): () => void
   onOpenScheduleNotice(cb: (key: string) => void): () => void
   onMessengerChanged(cb: () => void): () => void
@@ -546,11 +547,26 @@ type Api0 = {
 }
 
 export interface IpcChannels {
-  'favorites.list': () => import('./favorites').Favorite[]
-  'favorites.proposals': (conversationId: string) => import('./favorites').FavoriteProposal[]
-  'favorites.decide': (conversationId: string, id: string, save: boolean) => void
-  'favorites.rename': (id: string, title: string) => void
-  'favorites.remove': (id: string) => void
+  'addons.theme': (theme: Record<string,string>) => void
+  'addons.list': () => import('./addons').AddonList
+  'addons.proposals': (conversationId: string) => import('./addons').AddonProposal[]
+  'addons.decide': (conversationId: string, id: string, save: boolean, patch?: Partial<import('./addons').AddonManifest>) => void
+  'addons.update': (id: string, patch: Partial<import('./addons').AddonManifest>) => void
+  'addons.order': (ids: string[]) => void
+  'addons.exportMany': (ids: string[]) => boolean
+  'addons.rename': (id: string, name: string) => void
+  'addons.remove': (id: string) => void
+  /** 저장·열기 창에서 취소하면 false */
+  'addons.export': (id: string) => boolean
+  'addons.import': () => boolean
+  /** 필요하면 사용자에게 묻는다. 거절하면 false. prompt·link·file은 화면이 허용을 받은 뒤 직접 연다 */
+  'addons.allow': (id: string) => boolean
+  /** 가운데 탭 webview의 주소. 거절하면 null */
+  'addons.openPage': (id: string) => { url: string; partition: string } | null
+  'addons.openWindow': (id: string) => boolean
+  /** script 실행. 거절하면 null */
+  'addons.run': (id: string, input?: unknown) => import('./addons').AddonRunResult | null
+  'addons.stop': (id: string) => void
   'messenger.rooms': (projectId: string) => import('./messenger').MessengerRoom[]
   'messenger.accounts': () => string[]
   'messenger.conversations': (projectId: string, accountId: string, ids: string[]) => Conversation[]
@@ -786,7 +802,12 @@ export type ResultTarget = { kind: 'browser'; url: string } | ({ kind: 'preview'
 export type ResolvedFile = { absolutePath: string; outside: boolean; relPath: string; isDirectory: boolean; previewFormat?: PreviewFileTarget['format'] }
 /** source: 사용자가 대화 링크를 눌렀는지, AI가 화면을 열었는지 */
 export type OpenResultRequest = { type: 'openResult'; source: 'user' | 'ai'; requestId: string; projectId: string; expiresAt: number; target: ResultTarget }
-export type BrowserEvent = { type: 'open'; url: string }
+export type Bookmark = { url: string; name: string; icon?: string }
+export type BookmarkChange = ({ action: 'add' } & Bookmark)
+  | { action: 'remove'; url: string }
+  | { action: 'rename'; url: string; name: string }
+  | { action: 'move'; url: string; target: string }
+export type BrowserEvent = { type: 'bookmarks'; items: Bookmark[] } | { type: 'open'; url: string }
   | { type: 'resultNotice'; message: string } | { type: 'shortcut'; id: ShortcutId } | { type: 'shortcutKeys'; keys: ShortcutKeys } | OpenResultRequest
   /** AI가 브라우저 탭을 쓰는 중. conversationId가 없으면 다 씀 */
   | { type: 'aiUse'; contentsId: number; phase: 'start'; conversationId: string }
@@ -807,6 +828,7 @@ export interface IpcChannels {
   'browser.tabReady': (requestId: string, place: TabPlace | null) => void
   'browser.stopAi': (conversationId: string) => void
   /** AI가 항상 쓸 수 있는 사이트. remove를 주면 지운다 */
+  'browser.bookmarks': (change?: BookmarkChange) => Bookmark[]
   'browser.sites': (remove?: string) => string[]
   /** 새 사이트 기본 권한: 값을 주면 저장, 없으면 현재 값 */
   'browser.siteDefault': (value?: 'ask' | 'allow') => 'ask' | 'allow'

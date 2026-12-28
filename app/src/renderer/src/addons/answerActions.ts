@@ -4,7 +4,7 @@ import type { Message } from '../../../shared/ipc-types'
 const codexTools = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
   'functionCallOutput', 'webSearch', 'imageView', 'imageGeneration'])
 
-export function favoriteAnswerIds(messages: readonly Message[], activeFrom = messages.length): Set<string> {
+export function addonAnswerIds(messages: readonly Message[], activeFrom = messages.length): Set<string> {
   const answers = new Set<string>()
   let work = false
   let active = false

@@ -13,7 +13,7 @@ test('chat copies the original message, fenced code or Bash command using the sh
   const button = component('CopyButton')
   const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
 
-  assert.match(panel, /provider === 'codex' && message\.text\.trim\(\) && <div className="chat-copy-actions codex">\s*<CopyButton text={userReply\?\.text \?\? message\.text} label=\{t\('chat:copyMessage'\)\} copiedLabel=\{t\('chat:copied'\)\}/)
+  assert.match(panel, /provider === 'codex' && message\.text\.trim\(\) && <div className="chat-copy-actions codex">\s*<CopyButton text={userReply\?\.text \?\? addon\?\.text \?\? message\.text} label=\{t\('chat:copyMessage'\)\} copiedLabel=\{t\('chat:copied'\)\}/)
   assert.match(panel, /isClaudeCommandOutput = provider === 'claude' &&\s*\(message\.id\.endsWith\(':local-command'\) \|\| message\.sourceIds\?\.some\(id => id\.endsWith\(':local-command'\)\)\)/)
   assert.match(panel, /isClaudeCommandOutput \? t\('chat:copyMessage'\) : t\('chat:copyReply'\)/)
   assert.match(panel, /canCopyResponse &&[\s\S]*?<CopyButton text={message\.text} label={responseCopyLabel}/)

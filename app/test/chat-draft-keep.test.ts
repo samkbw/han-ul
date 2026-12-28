@@ -72,7 +72,7 @@ test('rekey after the first draft snapshot keeps the transcript while reading th
     },
     setDraftSubmission: (text: string | null) => { context.draftSubmission = text },
     setError() {}, setSwitchTo() {}, setCodexRemoteOpen() {}, setCommandMenuOpen() {}, setInput() {}, setSending() {},
-    setLeadUsagePrompt() {}, setLeadSwitching() {}, setPendingSend() {}, setEffort() {}, setSendNowMessage() {}, setSendingId() {}, takePrefill: () => '', sameTranscriptMessages: () => true
+    setLeadUsagePrompt() {}, setLeadSwitching() {}, setPendingSend() {}, setEffort() {}, setSendNowMessage() {}, setSendingId() {}, setTeamMode() {}, takePrefill: () => '', sameTranscriptMessages: () => true
   }
   const open = new Function('context', `with (context) { return (conversationId, conversationViewKey) => {
     const awaitingDraftSnapshot = !!draftSubmission;

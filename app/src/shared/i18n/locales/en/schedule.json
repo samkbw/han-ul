@@ -35,7 +35,6 @@
   "invalidHeight": "Check the event window height.",
   "preparePrompt": "I’m planning to work on “{{title}}” on {{date}} {{time}}. Help me prepare.",
   "addToChat": "Add to chat",
-  "favorites": "⭐ Favorites",
   "schedule": "📅 Schedule",
   "expired": "This alert has expired or was already handled.",
   "overlap": "Overlap",

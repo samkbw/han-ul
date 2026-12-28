@@ -3,12 +3,13 @@ import type { Attachment } from '@shared/ipc-types'
 import type { LeadUsageNotice } from '@shared/leadUsage'
 
 type ComposerFields = {
+  making: string | null
   input: string
   attachments: Attachment[]
   leadUsagePrompt: { notice: LeadUsageNotice; submitted?: { text: string; attachments: Attachment[] } } | null
 }
 
-const empty: ComposerFields = { input: '', attachments: [], leadUsagePrompt: null }
+const empty: ComposerFields = { making: null, input: '', attachments: [], leadUsagePrompt: null }
 const emptyRead = () => empty
 const emptySubscribe = () => () => undefined
 

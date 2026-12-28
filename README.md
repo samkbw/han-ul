@@ -29,6 +29,7 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 - **Queued messages**: Send your next message while the AI is still answering. You can edit or cancel it afterwards.
 - **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder.
+- **Add-ons**: Describe what you need, and the AI makes it and keeps it as your own button. You can export add-ons as files and share them with each other. Only open add-ons from people you trust. A marketplace is only under consideration, as security and other questions need to be worked out first.
 - **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 

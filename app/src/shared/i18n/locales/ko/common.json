@@ -5,7 +5,6 @@
   "appName": "한울",
   "settings": "설정",
   "scheduleAlert": "일정 알림",
-  "favorites": "즐겨찾기",
   "schedule": "일정",
   "collapse": "접기",
   "menuFor": "{{name}} 메뉴",
@@ -22,5 +21,6 @@
   "apply": "적용",
   "edit": "수정",
   "trayUnread_other": "한울 · 안 읽음 {{count}}",
-  "unread_other": "안 읽음 {{count}}"
+  "unread_other": "안 읽음 {{count}}",
+  "addons": "애드온"
 }

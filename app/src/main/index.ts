@@ -303,7 +303,7 @@ function wireWindow(win: BrowserWindow): void {
     // 진단 로그: 렌더러의 console.info('[진단] ...')만 앱 로그에 남긴다
     else if (e.message.startsWith('[진단]')) log.info('renderer', e.message)
     else if (e.message.startsWith('[일정]')) log.info('schedule', e.message)
-    else if (e.message.startsWith('[즐겨찾기]')) log.info('favorites', e.message)
+    else if (e.message.startsWith('[애드온]')) log.info('addons', e.message)
     else if (e.message.startsWith('[따라보기]')) log.info('follow', e.message)
     else if (e.message.startsWith('[창]')) log.info('window', e.message)
   })

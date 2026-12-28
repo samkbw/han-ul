@@ -211,7 +211,7 @@ function previewTabs(state: WorkspaceState): string[] {
 
 export function initialWorkspace(): WorkspaceState {
   const { tabs, ...file } = initialInner()
-  return { tabs, kinds: { file, preview: structuredClone(file), browser: structuredClone(file), diff: structuredClone(file), activity: structuredClone(file) }, outer: { active: 'file' } }
+  return { tabs, kinds: { file, preview: structuredClone(file), browser: structuredClone(file), diff: structuredClone(file), addon: structuredClone(file), activity: structuredClone(file) }, outer: { active: 'file' } }
 }
 
 export function closeTargetIds(state: WorkspaceState, target: CloseTarget, isDirty: (id: string) => boolean = () => false): string[] {
@@ -351,7 +351,7 @@ export function workspaceReducer(state: WorkspaceState, a: Action): WorkspaceSta
     const other = split?.order.find(kind => !empty.includes(kind))
     if (split?.order.some(kind => empty.includes(kind)) || empty.includes(active)) {
       restored.outer = { active: empty.includes(active)
-        ? other ?? (['file', 'preview', 'diff', 'browser'] as const).find(kind => Object.values(restored.tabs).some(tab => tab.kind === kind))
+        ? other ?? (['file', 'preview', 'diff', 'browser', 'addon'] as const).find(kind => Object.values(restored.tabs).some(tab => tab.kind === kind))
           ?? 'file'
         : active }
     }

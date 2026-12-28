@@ -113,6 +113,6 @@ export function useKeyRecorder(onPress: (event: KeyboardEvent) => void): void {
 
 /** 열린 창·메뉴가 있으면 Esc는 그것을 닫는 데 쓴다 */
 export function escapeTaken(): boolean {
-  const open = document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], .tree-menu, .advanced-explorer-menu, .modal-backdrop, .composer [aria-expanded="true"]')
+  const open = document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], .tree-menu, .advanced-explorer-menu, .modal-backdrop, .composer [aria-expanded="true"]')
   return [...open].some(node => node.getClientRects().length > 0)
 }

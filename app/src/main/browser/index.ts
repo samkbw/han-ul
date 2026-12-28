@@ -10,6 +10,7 @@ import { BROWSER_EVENT, type BrowserEvent, type OpenResultRequest, type ResultTa
 import { PageMessages } from './pageMessages'
 import { LocalPreviews } from './localPreview'
 import { PREVIEW_PARTITION, PREVIEW_SCHEME } from './previewPaths'
+import type { AddonPages } from '../addons/pages'
 
 export const BROWSER_PARTITION = 'persist:hanul-browser'
 /** 브라우저 탭 아래 칸의 개발자 도구를 그리는 빈 webview(Electron 공식 setDevToolsWebContents 방식) */
@@ -30,7 +31,7 @@ export class BrowserTabs {
   private readonly tabRequests = new Map<string, { sender: WebContents; finish: (place: TabPlace | null) => void }>()
   private readonly resultRequests = new Map<string, { sender: WebContents; projectId: string; finish: (tabId: string | null) => void }>()
   /** window: 부른 창(없으면 포커스된 창) */
-  constructor(private window: () => BrowserWindow | null, private shortcutKeys: () => ShortcutKeys) {
+  constructor(private window: () => BrowserWindow | null, private shortcutKeys: () => ShortcutKeys, private addons?: AddonPages) {
     app.on('web-contents-created', (_e, contents) => {
       if (contents.getType() !== 'window') return
       this.local.guardHtmlFrames(contents)
@@ -54,6 +55,7 @@ export class BrowserTabs {
             delete params.allowpopups
             return
           }
+          if (this.addons?.attach(params, prefs)) return
           const local = params.src.startsWith(`${PREVIEW_SCHEME}:`)
           if (local && !this.local.allows(new URL(params.src), contents)) throw new Error('preview not authorized')
           params.partition = prefs.partition = local ? PREVIEW_PARTITION : BROWSER_PARTITION
@@ -146,7 +148,8 @@ export class BrowserTabs {
   }
   private guard(guest: WebContents, host: WebContents): void {
     const started = performance.now()
-    const local = guest.session === this.local.session
+    const addon = this.addons?.guard(guest, host) === true
+    const local = addon || guest.session === this.local.session
     log.info('browser', `attach ${guest.id}`)
     this.messages.watch(guest)
     if (!local) {
@@ -170,6 +173,7 @@ export class BrowserTabs {
     })
     const check = (e: { preventDefault(): void }, url: string) => {
       try {
+        if (addon) return // 이동은 AddonPages.guard가 막는다
         if (!local) browserUrl(url)
         else if (!this.local.allows(new URL(url), host)) throw new Error('preview navigation blocked')
       } catch { log.warn('browser', `navigate blocked ${url}`); e.preventDefault() }

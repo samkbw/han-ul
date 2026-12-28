@@ -205,7 +205,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
   }
   /** 빈 새 탭(주소창에 입력해 연다). 같은 주소 탭 찾기에 걸리지 않게 따로 key를 준다. */
-  const newBrowser = (group?: string) => { console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: translate('workspace:newTab'), state: { url: '' } }, { preview: false, group }) }
+  const newBrowser = (group?: string, url = '') => { console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: url || translate('workspace:newTab'), state: { url } }, { preview: false, group }) }
   const openSequence = useRef(0)
   const pendingOpen = useRef<{ pid: string; path: string; outside: boolean; preview: boolean; place?: Place }[]>([])
   const snapshot = useRef<{ project: string; state: WorkspaceState } | null>(null)

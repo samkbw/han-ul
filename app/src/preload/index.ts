@@ -1,6 +1,6 @@
 import {
   DISPLAY_LANGUAGE_CHANNEL, BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, CHAT_TABS_EVENT, OPEN_SCHEDULE_NOTICE_EVENT,
-  SCHEDULE_EVENT, FAVORITES_EVENT, MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT,
+  SCHEDULE_EVENT, ADDONS_EVENT, ADDON_INPUT_EVENT, MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT,
   UPDATE_SETTINGS_CHANNEL, UPDATE_STATE_EVENT, UPDATE_STATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_RESTART_CHANNEL,
   UPDATE_DEFER_CHANNEL, UPDATE_RELEASE_CHANNEL, UPDATE_CLOSE_CHANNEL, TERMINAL_EVENT, GIT_CLONE_EVENT,
   FS_CHANGED_EVENT, GIT_CHANGED_EVENT, CHAT_EVENT, PERMISSION_EVENT, TAB_PERMISSION_EVENT, CONFIRM_EVENT,
@@ -15,6 +15,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { fontCssVars, type FontSettings } from '../shared/fonts'
 import { shouldReduceMotion, type DisplayPrefs, type ReduceMotion } from '../shared/display'
 import type { UpdateState } from '../shared/update'
+import type { AddonInput } from '../shared/addons'
 import type { SettingsChange, WindowState, Api, ConfirmPopup, OpenConversationEvent, FsChangeEvent, GitChangeEvent, IpcResult, TabPermissionState } from '../shared/ipc-types'
 
 let pendingScheduleNotice: string | undefined
@@ -65,10 +66,15 @@ const api: Api = {
     }
     return () => { if (openMessengerRoom === cb) openMessengerRoom = undefined }
   },
-  onFavoritesChanged(cb) {
+  onAddonsChanged(cb) {
     const h = () => cb()
-    ipcRenderer.on(FAVORITES_EVENT, h)
-    return () => { ipcRenderer.removeListener(FAVORITES_EVENT, h) }
+    ipcRenderer.on(ADDONS_EVENT, h)
+    return () => { ipcRenderer.removeListener(ADDONS_EVENT, h) }
+  },
+  onAddonInput(cb) {
+    const h = (_e: Electron.IpcRendererEvent, input: AddonInput) => cb(input)
+    ipcRenderer.on(ADDON_INPUT_EVENT, h)
+    return () => { ipcRenderer.removeListener(ADDON_INPUT_EVENT, h) }
   },
   onScheduleChanged(cb) {
     const h = () => cb()

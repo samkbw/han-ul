@@ -1,4 +1,4 @@
-// 메신저(미니 모드) 목록 화면: 위 탭 [대화][즐겨찾기][일정], 메신저 방 목록(진행 중·완료), 방 머리줄(2026-12-13 결정).
+// 메신저(미니 모드) 목록 화면: 위 탭 [대화][애드온][일정], 메신저 방 목록(진행 중·완료), 방 머리줄(2026-12-13 결정).
 import { t } from '../../../shared/i18n'
 import { formatNumber } from '../../../shared/i18n/format'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -14,7 +14,7 @@ import { openRoomWindow, roomCompletionAction } from './roomActions'
 import { RoomRowContent, type RoomRowDetails } from './RoomRowContent'
 import './messenger.css'
 
-export type MessengerTab = 'chat' | 'favorites' | 'schedule'
+export type MessengerTab = 'chat' | 'addons' | 'schedule'
 export type MessengerView = 'list' | 'chat'
 
 const recent = (a: MessengerRoom, b: MessengerRoom) => b.lastActiveAt - a.lastActiveAt
@@ -22,7 +22,7 @@ const recent = (a: MessengerRoom, b: MessengerRoom) => b.lastActiveAt - a.lastAc
 export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNew, onSend, onDeleted, onError, tools }: {
   tab: MessengerTab; onTab: (tab: MessengerTab) => void; projectId: string | null; currentRoom: string | null
   onOpen: (room: MessengerRoom, conversation: Conversation | null) => void; onNew: () => void; onSend: (text: string) => void; onDeleted: (id: string) => void; onError: (m: string) => void
-  tools: { onSuggest: (m: string) => void; onFavoriteInput: (m: string) => void; provider?: Provider; accountId?: string }
+  tools: { onSuggest: (m: string) => void; onAddonInput: (m: string, make?: boolean) => void; provider?: Provider; accountId?: string }
 }) {
   const rooms = useMessengerRooms(tab === 'chat' ? projectId : null, onError)
   const { items, complete, setItems } = useMessengerConversations(tab === 'chat' ? projectId : null, rooms, onError)
@@ -99,7 +99,7 @@ export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNe
   return <div className="messenger">
     <div className="messenger-tabs" role="tablist">
       <button role="tab" aria-selected={tab === 'chat'} onClick={() => pick('chat')}>{t('common:chat')}</button>
-      <button role="tab" aria-selected={tab === 'favorites'} onClick={() => pick('favorites')}><SidebarIcon name="favorites" />{t('common:favorites')}</button>
+      <button role="tab" aria-selected={tab === 'addons'} onClick={() => pick('addons')}><SidebarIcon name="addons" />{t('common:addons')}</button>
       <button role="tab" aria-selected={tab === 'schedule'} onClick={() => pick('schedule')}><SidebarIcon name="schedule" />{t('common:schedule')}</button>
     </div>
     <div className="messenger-body" role="tabpanel">
@@ -113,7 +113,7 @@ export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNe
           {doneOpen && done.map(row)}
         </>}
       </>}
-      {tab !== 'chat' && <ScheduleTools sidebar mini panel={tab === 'favorites' ? 'favorites' : 'schedule'} {...tools} projectId={projectId} />}
+      {tab !== 'chat' && <ScheduleTools sidebar mini panel={tab === 'addons' ? 'addons' : 'schedule'} {...tools} projectId={projectId} />}
     </div>
     {tab === 'chat' && <form className="messenger-input" onSubmit={e => { e.preventDefault(); send() }}>
       <textarea rows={2} value={text} placeholder={t('messenger:compose')} disabled={!projectId}

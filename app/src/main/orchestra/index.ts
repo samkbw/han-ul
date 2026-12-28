@@ -50,7 +50,7 @@ export class Orchestra {
     search(query?: string, offset?: number): unknown; change(id: string, date: string, input: unknown): unknown
     drop(id: string, date?: string): unknown; mark(id: string, date: string, state: import('../schedule/repository').OccurrenceState | 'pending'): unknown
   }
-  favoriteTools?: { propose(id: string, input: unknown): unknown; list(): unknown }
+  addonTools?: Record<string, (conversationId: string, args: any) => unknown>
   switchLead: (id: string, provider: Provider, model?: string, accountId?: string) => unknown = () => { throw new Error(t('ai:switchUnavailable')) }
   requestId: (id: string) => string | undefined = () => undefined
   workerImages: (id: string, prompt: string) => Attachment[] = () => []
@@ -465,10 +465,7 @@ export class Orchestra {
       if (name === 'drop_schedule') return this.scheduleTools.drop(args.id, args.date)
       if (name === 'complete_schedule') return this.scheduleTools.complete(args.id, args.date)
     }
-    if (this.favoriteTools) {
-      if (name === 'propose_favorite') return this.favoriteTools.propose(id, args)
-      if (name === 'list_favorites') return this.favoriteTools.list()
-    }
+    if (this.addonTools && Object.hasOwn(this.addonTools, name)) return this.addonTools[name](id, args)
     if (name === 'switch_lead') return this.switchLead(id, args.provider, args.model, args.account)
     if (name === 'keep_team') return this.keepTeam(id)
     if (name === 'dispatch_tasks') {
@@ -525,8 +522,6 @@ export class Orchestra {
         usage: row.login === 'ok' ? await this.accounts.usage(row.account.id, { fresh: true }).catch(() => null) : null
       })))
     }
-    if (name === 'list_addons') return []
-    if (name === 'create_addon') return 'not available yet'
     if (name === 'view_browser' || name === 'use_browser') {
       if (!this.useBrowser) throw new Error('The Han-ul browser is unavailable.')
       return this.useBrowser(id, name, args, workerProjectId)

@@ -2,28 +2,25 @@ import { t } from '../../../shared/i18n'
 import { formatNumber, formatScheduleDate, formatScheduleTime } from '../../../shared/i18n/format'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pendingScheduleNoticeCount, type Occurrence, type ScheduleView } from '../../../shared/schedule'
-import type { Favorite } from '@shared/favorites'
+import type { Addon } from '@shared/addons'
 import type { Provider } from '@shared/ipc-types'
 import { api, errText } from '../api'
-import { FavoritesPanel } from '../favorites/FavoritesPanel'
-import { executeFavorite, readFavorites, useFavoriteItems } from '../favorites/requests'
+import { AddonsPanel } from '../addons/AddonsPanel'
 import { scheduleRequest } from './requests'
 import { SchedulePanel } from './SchedulePanel'
 import { ScheduleNoticeLine } from './ScheduleNoticeLine'
 import './schedule.css'
 
-export type MiniToolPanel = 'schedule' | 'favorites' | null
+export type MiniToolPanel = 'schedule' | 'addons' | null
 export const ScheduleNoticeTarget = createContext<{ key: string } | undefined>(undefined)
 
-export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, provider, projectId, accountId,
+export function ScheduleTools({ panel, onPanel, onSuggest, onAddonInput, onOpenAddon, provider, projectId, accountId,
   sidebar, mini = false, visible = true, onPendingCount }: {
   panel: MiniToolPanel; onPanel?: (panel: MiniToolPanel) => void; onSuggest: (message: string) => void
-  onFavoriteInput: (message: string) => void; provider?: Provider; projectId?: string | null; accountId?: string
+  onAddonInput: (message: string, make?: boolean) => void; onOpenAddon?: (addon: Addon) => void; provider?: Provider; projectId?: string | null; accountId?: string
   sidebar?: boolean; mini?: boolean; visible?: boolean; onPendingCount?: (count: number) => void
 }) {
   const open = visible && panel === 'schedule'
-  const { items: favorites, error: favoritesError } = useFavoriteItems(readFavorites)
-  const [favoriteError, setFavoriteError] = useState('')
   const [snapshot, setSnapshot] = useState<{ view: ScheduleView; target?: { key: string } }>()
   const view = snapshot?.view
   const [busy, setBusy] = useState(false)
@@ -60,11 +57,6 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, prov
   function mark(item: Occurrence, state: 'complete' | 'later' | 'deleted') {
     run('일정 회차 상태 저장', () => api.invoke('schedule.mark', item.id, item.date, state))
   }
-  function openFavorite(item: Favorite) {
-    setFavoriteError('')
-    void executeFavorite(item, { provider, projectId, accountId, preserveSkillSpacing: sidebar, onInput: onFavoriteInput })
-      .catch(e => setFavoriteError(errText(e)))
-  }
   function dismiss(key: string) { run('알림 닫기', () => api.invoke('schedule.dismiss', key)) }
   function prepare(item: Occurrence) {
     return <button className="small" onClick={() => {
@@ -87,7 +79,7 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, prov
   }, [open, target, targetVisible])
   return <div className={sidebar ? 'sidebar-schedule' : 'mini-schedule'}>
     {!sidebar && <div className="schedule-tools">
-      <button className="small" aria-expanded={panel === 'favorites'} onClick={() => onPanel?.(panel === 'favorites' ? null : 'favorites')}>{t('schedule:favorites')}{favorites.length > 0 && ` ${formatNumber(favorites.length)}`}</button>
+      <button className="small" aria-expanded={panel === 'addons'} onClick={() => onPanel?.(panel === 'addons' ? null : 'addons')}>{t('common:addons')}</button>
       <button className="small" aria-expanded={open} onClick={() => onPanel?.(open ? null : 'schedule')}>{t('schedule:schedule')}</button>
     </div>}
     {(!sidebar || open) && <>
@@ -98,8 +90,8 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onFavoriteInput, prov
         onPrepare={prepare} onDismiss={dismiss} />
       {error && <p className="error-text" role="alert">{error}</p>}
     </>}
-    {(favoriteError || favoritesError) && <p className="error-text" role="alert">{favoriteError || favoritesError}</p>}
-    {panel === 'favorites' && <FavoritesPanel items={favorites} onRun={openFavorite} onClose={!sidebar && onPanel ? () => onPanel(null) : undefined} />}
+    {panel === 'addons' && <AddonsPanel onInput={onAddonInput} onOpenPage={onOpenAddon} provider={provider} projectId={projectId} accountId={accountId}
+      preserveSkillSpacing={sidebar} onClose={!sidebar && onPanel ? () => onPanel(null) : undefined} />}
     {open && <SchedulePanel mini={mini || !sidebar} onClose={!sidebar && onPanel ? () => onPanel(null) : undefined} />}
   </div>
 }

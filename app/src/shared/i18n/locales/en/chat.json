@@ -442,7 +442,6 @@
   "attachmentCount_one": "{{count}} attachment",
   "attachmentCount_other": "{{count}} attachments",
   "noConversationId": "Could not verify the conversation ID.",
-  "favoritePrompt": "Save the method from the reply starting with “{{text}}” as a favorite.",
   "prepareConversation": "Open a conversation to write in first.",
   "clearDraft": "Send or clear your draft first.",
   "deletedLead": "Lead: Deleted account",
@@ -484,5 +483,7 @@
   "copyMessage": "Copy message",
   "copyReply": "Copy reply",
   "copy": "Copy",
-  "saveFavorite": "Add this method to favorites"
+  "addonRequest": "Turn the last result into an add-on.",
+  "addonPrompt": "Turn the method from the reply starting with “{{text}}” into an add-on.",
+  "saveAddon": "Turn this method into an add-on"
 }

@@ -94,6 +94,7 @@ test('lead MCP config is the same stable connector command across two runs, for 
     const again = await service.orchestra.leadServer(id)
     assert.deepEqual(again, first, 'second run gives an identical config')
     // 앱을 다시 켠 뒤 예전 키로 부르면 저장해 둔 대화로 찾아 간다
+    service.orchestra.addonTools = { list_addons: () => [] }
     await service.orchestra.bridge.start()
     const discovery = JSON.parse(readFileSync(first.args[1], 'utf8'))
     const res = await fetch(`http://127.0.0.1:${discovery.port}/${first.args[2]}`, { method: 'POST', headers: { 'X-Hanul-Token': discovery.token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_addons', arguments: {} } }) })

@@ -1,0 +1,346 @@
+import './helpers/i18n'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { spawn } from 'node:child_process'
+import { AddonMcp } from '../src/main/addons/mcp'
+import { AddonRepository } from '../src/main/addons/repository'
+import { AddonScripts } from '../src/main/addons/scripts'
+import type { SpawnCli } from '../src/main/adapters/process'
+import { leadTools, workerTools } from '../src/main/bridge'
+import { addonAsks, addonPath, checkAddonDraft } from '../src/shared/addons'
+
+const page = { name: '계산기', kind: 'page', entry: 'index.html', files: [{ path: 'index.html', content: '<h1>계산기</h1>' }, { path: 'lib/a.js', content: '1' }] }
+const mine = (id: string) => id === 'c'
+function home(t: TestContext): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hanul-addons-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+function saved(repo: AddonRepository, input: unknown): string {
+  return repo.decide(repo.propose('c', input), mine, true)!
+}
+
+test('폴더 밖 경로와 Windows에서 다른 뜻이 되는 이름을 거절한다', () => {
+  assert.equal(addonPath('lib\\a.js'), 'lib/a.js')
+  for (const bad of ['', '../a', 'a/../b', '/a', 'C:/a', 'a:b', 'a//b', 'con', 'nul.txt', 'a.', 'a ', 'addon.json', 'ADDON.JSON', 'a\0b']) assert.throws(() => addonPath(bad), bad)
+})
+
+test('종류별로 필요한 값과 파일을 확인한다', () => {
+  assert.equal(checkAddonDraft(page).manifest.entry, 'index.html')
+  for (const bad of [
+    { ...page, entry: 'none.html' }, { ...page, kind: 'other' }, { ...page, name: ' ' }, { ...page, entry: 'lib/a.js' },
+    { ...page, uses: { scripts: ['run.js'] } }, { ...page, uses: { web: ['http://example.com'] } }, { ...page, uses: { mcp: [{ server: 'a' }] } },
+    { ...page, files: [...page.files, { path: 'INDEX.html', content: '' }] },
+    { name: 'x', kind: 'link', content: 'file:///C:/a' }, { name: 'x', kind: 'file', content: '../a' }, { name: 'x', kind: 'prompt', content: '$s', skill: true }
+  ]) assert.throws(() => checkAddonDraft(bad))
+  assert.deepEqual(checkAddonDraft({ ...page, uses: { web: ['https://example.com/path'] } }).manifest.uses.web, ['https://example.com'])
+  assert.equal(addonAsks(checkAddonDraft(page).manifest), false)
+})
+
+test('초안은 다시 켜도 남고, 확인해야 저장되며 다른 대화에서는 보이지 않는다', t => {
+  const dir = home(t)
+  const id = new AddonRepository(dir).propose('c', page)
+  const repo = new AddonRepository(dir)
+  assert.deepEqual(repo.list().items, [])
+  assert.deepEqual(repo.proposals(mine).map(item => item.id), [id])
+  assert.deepEqual(repo.proposals(() => false), [])
+  assert.throws(() => repo.decide(id, () => false, true))
+  repo.decide(id, mine, true)
+  assert.deepEqual(repo.proposals(mine), [])
+  assert.equal(repo.list().items[0].name, '계산기')
+})
+
+test('저장 확인은 초안을 하나씩 넘기고 저장 후 마지막 번호를 줄이며 초안별 편집값을 유지한다', t => {
+  const ui = readFileSync(path.join('src/renderer/src/addons/AddonConfirmations.tsx'), 'utf8')
+  assert.match(ui, /items\.length > 1 &&/)
+  assert.match(ui, /setPosition\(index - 1\)/)
+  assert.match(ui, /setPosition\(index \+ 1\)/)
+  assert.match(ui, /Math\.min\(position, Math\.max\(0, items\.length - 1\)\)/)
+  assert.match(ui, /changes\[original\.id\]/)
+  assert.match(ui, /<dd>{item\.name}<\/dd>/)
+  assert.match(ui, /editing && <Fields[\s\S]*\[item\.id\]: \{ \.\.\.editing, \.\.\.patch }/)
+  assert.match(ui, /'addons.decide', conversationId, item.id, save, editing && item/)
+
+  const repo = new AddonRepository(home(t))
+  repo.propose('c', page)
+  repo.propose('c', { ...page, name: '달력' })
+  const [first, last] = repo.proposals(mine)
+  const edited = { ...first, description: '고친 설명', usage: '사용 방법' }
+  repo.decide(last.id, mine, true)
+  assert.deepEqual(repo.proposals(mine).map(item => item.id), [first.id])
+  const savedId = repo.decide(first.id, mine, true, edited)!
+  assert.equal(repo.get(savedId).description, edited.description)
+})
+
+test('고치면 준 파일만 바뀌고 허용은 다시 받아야 한다', t => {
+  const repo = new AddonRepository(home(t))
+  const id = saved(repo, { ...page, uses: { sendToAI: true } })
+  assert.equal(repo.get(id).needsApproval, true)
+  repo.approve(id, repo.get(id).revision)
+  assert.equal(repo.get(id).needsApproval, false)
+  repo.rename(id, '새 이름')
+  assert.equal(repo.get(id).needsApproval, false, '이름만 바꾸면 그대로')
+  assert.equal(saved(repo, { ...page, id, uses: { sendToAI: true }, files: [{ path: 'lib/a.js', content: '2' }] }), id)
+  assert.deepEqual(repo.read(id).files.map(file => file.content), ['<h1>계산기</h1>', '2'])
+  assert.equal(repo.get(id).needsApproval, true)
+})
+
+test('내보낸 파일을 가져오면 새 애드온이 되고 허용은 따라오지 않는다', t => {
+  const dir = home(t), repo = new AddonRepository(dir), file = path.join(dir, 'x.hanul-addon')
+  const id = saved(repo, page)
+  repo.storageSet(id, '__proto__', { n: 1 })
+  repo.exportTo(id, file)
+  const copy = repo.importFrom(file)
+  assert.notEqual(copy, id)
+  assert.deepEqual(repo.read(copy).files, repo.read(id).files)
+  assert.equal(repo.get(id).needsApproval, false)
+  assert.equal(repo.get(copy).needsApproval, true)
+  assert.deepEqual(repo.storageGet(id, '__proto__'), { n: 1 })
+  assert.equal(repo.storageGet(copy, '__proto__'), null)
+  const bad = JSON.parse(readFileSync(file, 'utf8'))
+  bad.files.push({ path: '../../evil.txt', data: '' })
+  writeFileSync(file, JSON.stringify(bad))
+  assert.throws(() => repo.importFrom(file))
+  assert.equal(existsSync(path.join(dir, 'evil.txt')), false)
+  repo.remove(id)
+  assert.deepEqual(repo.list().items.map(item => item.id), [copy])
+})
+
+test('읽을 수 없는 애드온이 있어도 나머지는 보인다', t => {
+  const dir = home(t), repo = new AddonRepository(dir)
+  const broken = saved(repo, page), ok = saved(repo, page)
+  writeFileSync(path.join(dir, 'addons', broken, 'addon.json'), '{')
+  assert.deepEqual(repo.list().items.map(item => item.id), [ok])
+  assert.deepEqual(repo.list().broken.map(item => item.id), [broken])
+})
+
+test('허용한 뒤 디스크 내용이 바뀌거나 기록 없는 폴더면 다시 묻는다', t => {
+  const dir = home(t), repo = new AddonRepository(dir), id = saved(repo, page)
+  assert.equal(repo.approved(id).files.get('index.html')!.toString(), '<h1>계산기</h1>')
+  const script = saved(repo, { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] })
+  assert.throws(() => repo.approved(script))
+  repo.approve(script, repo.get(script).revision)
+  repo.approved(script)
+  writeFileSync(path.join(dir, 'addons', script, 'a.js'), '2')
+  assert.throws(() => repo.approved(script))
+  rmSync(path.join(dir, 'addon-data', 'state.json'))
+  assert.equal(new AddonRepository(dir).get(id).needsApproval, true)
+  assert.equal(addonAsks(checkAddonDraft({ name: 'f', kind: 'file', content: 'C:\\a.exe' }).manifest), true)
+})
+
+test('대화 번호가 바뀌면 초안도 따라간다', t => {
+  const dir = home(t), repo = new AddonRepository(dir), draft = repo.propose('임시', page)
+  repo.rekey('임시', 'c')
+  assert.deepEqual(new AddonRepository(dir).proposals(mine).map(item => item.id), [draft])
+})
+
+test('기존 즐겨찾기는 항목마다 한 번만 옮긴다', t => {
+  const dir = home(t)
+  const rows = [
+    { id: '1', title: '방법', form: 'method', content: '요약해 줘', skill: false }, { id: '2', title: '스킬', form: 'method', content: 'summary', skill: true },
+    { id: '3', title: '링크', form: 'link', content: 'https://example.com', skill: false }, { id: '4', title: '앱', form: 'app', content: '계산기 화면', skill: false }
+  ]
+  new AddonRepository(dir).moveFavorites([...rows, { id: '5', title: '깨짐', form: 'link', content: 'x', skill: false }])
+  const repo = new AddonRepository(dir)
+  assert.equal(repo.list().items.length, 4)
+  repo.moveFavorites([...rows, { id: '5', title: '고침', form: 'method', content: 'x', skill: false }])
+  assert.deepEqual(repo.list().items.map(item => [item.name, item.kind, item.skill === true]),
+    [['방법', 'prompt', false], ['스킬', 'prompt', true], ['링크', 'link', false], ['앱', 'prompt', false], ['고침', 'prompt', false]])
+})
+
+const direct: SpawnCli = (bin, args, _acc, cwd, env) => spawn(bin, args, { cwd, env: { ...process.env, ...env }, windowsHide: true })
+const NODE = "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{console.log('받음 '+JSON.parse(s).글);process.exitCode=3})"
+
+test('스크립트에 입력을 주고 결과·종료 코드를 한글 그대로 받는다', async t => {
+  const repo = new AddonRepository(home(t))
+  const id = saved(repo, { name: 's', kind: 'script', entry: 'run.js', files: [
+    { path: 'run.js', content: NODE },
+    { path: 'run.ps1', content: "$data = $input | Out-String | ConvertFrom-Json\n[Console]::WriteLine('받음 ' + $data.글)\nexit 4" }
+  ] })
+  const scripts = new AddonScripts(direct)
+  const js = await scripts.run(id, repo.dir(id), 'run.js', { 글: '안녕' })
+  assert.deepEqual([js.output.trim(), js.exitCode, js.stopped], ['받음 안녕', 3, false])
+  if (process.platform === 'win32') {
+    const ps = await scripts.run(id, repo.dir(id), 'run.ps1', { 글: '안녕' })
+    assert.deepEqual([ps.output.trim(), ps.exitCode], ['받음 안녕', 4], ps.error)
+  }
+})
+
+test('실행 중인 스크립트를 멈춘다', async t => {
+  const repo = new AddonRepository(home(t))
+  const id = saved(repo, { name: 's', kind: 'script', entry: 'run.js', files: [{ path: 'run.js', content: 'setInterval(()=>{},1000)' }] })
+  const scripts = new AddonScripts(direct)
+  const running = scripts.run(id, repo.dir(id), 'run.js', null)
+  await scripts.stop(id)
+  assert.equal((await running).stopped, true)
+})
+
+test('MCP는 임시 스레드 하나를 이어서 쓰고 끊기면 새로 연다', async () => {
+  const calls: string[] = []
+  let failed: (message: string) => void = () => undefined
+  const codex = { connectMcp: async (_acc: unknown, _cwd: string, options?: { failed?: (message: string) => void }) => {
+    failed = options!.failed!
+    return { call: async (method: string, params: any) => { calls.push(method); return method === 'thread/start' ? { thread: { id: 't', ephemeral: params.ephemeral } } : params }, close: async () => undefined }
+  } }
+  const mcp = new AddonMcp(codex as never, async () => ({ id: 'a' }) as never, () => 'C:/w')
+  assert.deepEqual(await mcp.call('s', 'x', { n: 1 }), { threadId: 't', server: 's', tool: 'x', arguments: { n: 1 } })
+  await mcp.call('s', 'x', undefined)
+  assert.deepEqual(calls, ['thread/start', 'mcpServer/tool/call', 'mcpServer/tool/call'])
+  failed('끊김')
+  await mcp.call('s', 'x', undefined)
+  assert.equal(calls.filter(method => method === 'thread/start').length, 2)
+  await assert.rejects(new AddonMcp(codex as never, async () => undefined, () => '').call('s', 'x', null))
+})
+
+test('리드와 팀원이 같은 애드온 도구를 쓴다', () => {
+  for (const name of ['list_addons', 'read_addon', 'run_addon', 'create_addon', 'test_addon', 'read_addon_history']) {
+    assert.equal(leadTools.some(tool => tool.name === name), true)
+    assert.equal(workerTools.some(tool => tool.name === name), true)
+  }
+  assert.equal(leadTools.some(tool => tool.name.endsWith('_favorite') || tool.name === 'list_favorites'), false)
+})
+
+import { validateProposal, initialRequest, answerHistory } from '../src/main/addons/history'
+import type { Message } from '../src/shared/ipc-types'
+import { addonTitle, composeAddon, splitAddon } from '../src/shared/addonMessage'
+
+test('카드 값 검사와 옛 형식, 순서와 허용 유지', t => {
+  for (const card of [{ columns: 5, css: '' }, { columns: 2, css: 2 }, { columns: 1, css: '.card{app-region:drag}' }, {columns:1,height:241,css:'' }])
+    assert.throws(() => checkAddonDraft({ ...page, card }))
+  const dir = home(t), repo = new AddonRepository(dir)
+  const a = saved(repo, page), b = saved(repo, page)
+  const old = repo.get(a)
+  assert.equal(old.usage, undefined)
+  repo.update(a, { ...old, card: { columns: 1, css: '.name{display:none}' } })
+  assert.equal(repo.get(a).revision, old.revision)
+  repo.order([b,a])
+  assert.deepEqual(new AddonRepository(dir).list().items.map(x => x.id), [b,a])
+})
+
+test('필수 항목, 요청 인용과 내보내기, 답변 범위', t => {
+  const input = { ...page, description: 'd', usage: 'u' }
+  for (const key of ['name','description','usage']) assert.throws(() => validateProposal({ ...input, [key]: ' ' }))
+  const messages = [{ role:'user', text:'secret' }, { role:'lead', id:'a', text:'answer' }, { role:'user', text:'later' }] as Message[]
+  assert.throws(() => initialRequest([], 'secret'))
+  assert.throws(() => initialRequest(messages, 'answer'))
+  assert.throws(() => answerHistory([], 'a'))
+  assert.equal(answerHistory(messages,'a').items.length, 2)
+  const dir = home(t), repo = new AddonRepository(dir)
+  const id = repo.decide(repo.propose('c', input, initialRequest(messages, 'secret')), mine, true)!
+  assert.equal(repo.get(id).request, 'secret')
+  const file = path.join(dir,'export')
+  repo.exportTo(id,file)
+  assert.ok(!readFileSync(file,'utf8').includes('secret'))
+})
+
+test('초안 시험은 파일별로 기록하고 내용이 달라지면 무효', t => {
+  const dir = home(t), repo = new AddonRepository(dir)
+  const id = repo.propose('c', { ...page, uses: { scripts: ['lib/a.js'] } })
+  assert.throws(() => repo.trial(id,mine), /lib\/a.js/)
+  assert.throws(() => repo.trial(id,mine,'b.js'), /lib\/a.js/)
+  assert.throws(() => repo.trial(id,() => false,'lib/a.js'))
+  const trial = repo.trial(id,mine,'lib/a.js')
+  const temp = trial.prepare()
+  try { assert.equal(readFileSync(path.join(temp.dir,trial.script),'utf8'),'1') } finally { temp.clean() }
+  trial.record(true)
+  assert.equal(repo.proposals(mine)[0].tests?.['lib/a.js'],true)
+  const file = path.join(dir,'addon-data','drafts',id+'.json')
+  const draft = JSON.parse(readFileSync(file,'utf8'))
+  draft.files[1].content = '2'
+  writeFileSync(file,JSON.stringify(draft))
+  assert.equal(repo.proposals(mine)[0].tests,undefined)
+  assert.throws(() => trial.record(true))
+})
+
+test('추가 표시 전송과 취소', () => {
+  assert.match(composeAddon('body','a'),/answerId=a/)
+  assert.ok(composeAddon('body','').startsWith('body'))
+  assert.equal(composeAddon('body',null),'body')
+})
+
+import { Addons, type AddonDeps } from '../src/main/addons'
+
+test('도구가 대화를 제한하고 초안 시험마다 허용을 받는다', async t => {
+  const repo = new AddonRepository(home(t))
+  const shown: string[][] = []
+  const addons = new Addons({
+    repository: repo, resolveConversation: id => id, changed: () => {},
+    messages: id => id === 'c' ? [{ role:'user', text:'request' }, { role:'lead', id:'result', text:'done' }] as Message[] : [],
+    confirm: async options => { shown.push(options.details!); return true }
+  } as AddonDeps)
+  const input = { name:'echo', description:'echo input', usage:'echo', request:'request', kind:'script', entry:'echo.js',
+    files: [{ path:'echo.js', content:'process.stdin.pipe(process.stdout)' }] }
+  await assert.rejects(() => addons.tools.create_addon('other',input))
+  await assert.rejects(() => addons.tools.read_addon_history('other',{ answerId:'result' }))
+  const { id } = await addons.tools.create_addon('c',input)
+  for (const n of [1,2]) {
+    const result = await addons.tools.test_addon('c',{ id, input:{ n } })
+    assert.deepEqual(JSON.parse(result.output),{ n })
+  }
+  assert.deepEqual(shown.map(lines => lines[0]),['echo.js','echo.js'])
+  const saved = repo.decide(id,mine,true)!
+  assert.equal(repo.get(saved).needsApproval,true)
+})
+
+test('꾸미기와 주의 유지·지우기, 내보내기 이름 충돌', t => {
+  const dir = home(t), repo = new AddonRepository(dir)
+  const card = { columns: 4, height: 240, css: '/*hi*/ @keyframes k {} :host{background:url(https://example.invalid)}' }
+  const id = saved(repo, { ...page, card, caution: '주의' })
+  saved(repo, { ...page, id })
+  assert.equal(repo.get(id).caution, '주의')
+  assert.deepEqual(repo.get(id).card, card)
+  saved(repo, { ...page, id, caution: '' })
+  assert.equal(repo.get(id).caution, undefined)
+  repo.exportIn(id,dir)
+  repo.exportIn(id,dir)
+  for (const suffix of ['', ' (2)']) assert.ok(existsSync(path.join(dir,'계산기'+suffix+'.hanul-addon')))
+  assert.throws(() => checkAddonDraft({...page,card:{...card,css:'.card{-webkit-\\61 pp-region:drag}'}}))
+})
+
+test('꽃잎은 질문 없이 답변 ID를 전달하고 표시와 본문을 나눈다', () => {
+  const sent = composeAddon('내용','answer')
+  assert.ok(!sent.includes('어떤 애드온'))
+  assert.equal(splitAddon(sent).text,'내용')
+  assert.equal(addonTitle(composeAddon('새 대화','').replace(/\s+/g,' ')), '새 대화')
+  assert.throws(() => initialRequest([{role:'user', text:sent}] as Message[], 'answerId=answer'))
+  assert.ok(splitAddon(sent).label)
+})
+
+test('대화 기록 페이지 사이에 메시지가 끼어도 같은 순서를 유지한다', async () => {
+  const messages = Array.from({ length: 24 }, (_,i) => ({ id: String(i), text: String(i), role: 'lead' })) as Message[]
+  const { tools } = new Addons({ messages: () => messages, resolveConversation: (id: string) => id } as unknown as AddonDeps)
+  const first = await tools.read_addon_history('c',{answerId:'22'})
+  messages.unshift({id:'new',role:'user'} as Message)
+  const second = await tools.read_addon_history('c',{answerId:'22',offset:first.next!})
+  assert.deepEqual(second.items.map(x=>x.text),['20','21','22'])
+})
+
+test('초안 시험 실행 중 표시와 직접 중지·저장·취소', async t => {
+  const repository = new AddonRepository(home(t))
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {}, confirm: async () => true } as unknown as AddonDeps)
+  for (const save of [undefined, true, false]) {
+    const id = repository.propose('c', { ...page, uses: { scripts: ['lib/a.js'] }, files: [page.files[0],
+      {path:'lib/a.js',content:'setTimeout(()=>{},10000)'}] })
+    const result = addons.tools.test_addon('c',{id,file:'lib/a.js'})
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(addons.proposals('c').find(p=>p.id===id)?.testing,['lib/a.js'])
+    if (save === undefined) await addons.stop(id)
+    else await addons.decide('c',id,save)
+    assert.ok((await result).stopped)
+    assert.equal(addons.proposals('c').find(p=>p.id===id)?.testing,undefined)
+  }
+})
+
+test('애드온 탭은 내보내기와 삭제를 나누고 작업을 바꾸면 선택을 비운다', () => {
+  const panel = readFileSync('src/renderer/src/addons/AddonsPanel.tsx', 'utf8')
+  const tools = panel.slice(panel.indexOf('advanced-explorer-tools'), panel.indexOf('{onClose &&'))
+  assert.deepEqual([...tools.matchAll(/\['(\w+)', t\(/g)].map(m => m[1]), ['add', 'import', 'export', 'delete', 'help'])
+  assert.match(tools, /<SidebarIcon name=\{icon}/)
+  assert.match(tools, /picking && !items.length/)
+  assert.match(tools, /aria-pressed=\{picking \? selection\?\.action === icon/)
+  assert.match(panel, /selection\?\.action !== action \? \{ action, ids: \[\] } : undefined/)
+  assert.match(panel, /selection.action === 'export' \?[\s\S]*?addons.exportMany[\s\S]*? :\s*<button[\s\S]*?ids: selected[\s\S]*?choose\(\)/)
+})

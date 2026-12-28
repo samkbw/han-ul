@@ -2,7 +2,7 @@ import type { editor } from 'monaco-editor'
 import type { PinnedFollowDiff } from '../follow/changes'
 import type { FollowKind } from '../follow/activityKinds'
 
-export type TabKind = 'file' | 'preview' | 'browser' | 'diff' | 'activity'
+export type TabKind = 'file' | 'preview' | 'browser' | 'diff' | 'addon' | 'activity'
 export type Tab = { id: string; kind: TabKind; key: string; title: string; pinned: boolean; preview: boolean; state?: unknown; modelId?: string; editorView?: Pick<editor.ICodeEditorViewState, 'cursorState' | 'viewState'> }
 export type Group = { id: string; tabs: string[]; active?: string }
 export type Layout = { type: 'group'; group: string } | { type: 'split'; dir: 'row' | 'column'; sizes: number[]; children: Layout[] }

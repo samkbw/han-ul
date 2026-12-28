@@ -13,11 +13,14 @@ import { McpSettings } from './mcpSettings'
 import { BrowserTabs } from './browser'
 import { browserUrl, openOutside, webUrl } from './browser/url'
 import { browserFile } from './browser/browserFile'
+import { Bookmarks } from './browser/bookmarks'
 import { SiteAccess } from './browser/siteAccess'
 import { AiBrowser } from './browser/aiBrowser'
 import { UnsupportedPreviewError, openProjectResult, preparePreviewFile } from './browser/openResult'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { net } from 'electron'
+import { BROWSER_PARTITION } from './browser'
+import { fetchIcon } from './browser/favicon'
+import { net, session as browserSession } from 'electron'
 import { isInside, realAbsolute, resolveInside, toRel } from './projects/paths'
 import { gitStatus } from './fs/gitStatus'
 import { realFs } from './fs/realFs'
@@ -130,9 +133,12 @@ import { MESSENGER_EVENT } from '../shared/messenger'
 import { badgeText } from './notify/badge'
 import { buildScheduleView } from './schedule/view'
 import { checkScheduleOverlaps } from './schedule/overlaps'
-import { FAVORITES_EVENT } from '../shared/favorites'
-import { FavoritesRepository } from './favorites/repository'
-import { FavoriteProposals } from './favorites/proposals'
+import { ADDON_CALL_CHANNEL, ADDONS_EVENT } from '../shared/channels'
+import { Addons } from './addons'
+import { AddonMcp } from './addons/mcp'
+import { AddonPages, addonPreload } from './addons/pages'
+import { AddonRepository } from './addons/repository'
+import { readOldFavorites } from './addons/oldFavorites'
 import { ensureSdk, sdkStatus, setSdkDialogParent } from './sdk'
 
 /** 창 열기(index.ts): 새 본창, 본창·미니 창을 앞으로(없으면 새로), 설정 창, 메신저 방 창 */
@@ -181,7 +187,8 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     }
   })
   let shortcutKeys = readShortcutKeys(db)
-  const browsers = new BrowserTabs(getWindow, () => shortcutKeys)
+  const addonPages = new AddonPages(addonPreload(__dirname))
+  const browsers = new BrowserTabs(getWindow, () => shortcutKeys, addonPages)
   const chatTabs = new ChatTabs(registry, {
     read: projectId => {
       const stored = readSetting(db, `chat.tabs.${projectId}`)
@@ -304,6 +311,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
         settingsWindow.webContents.send(CHAT_EVENT, payload)
     }
     if (event.t === 'rekeyed') {
+      addons.rekey(event.from, event.to)
       permissions.rekeyConversation(event.from, event.to)
       chatTabs.rekey(event.from, event.to, event.accountId, event.provider)
       if (message.leadSwitching) registry.broadcast(CHAT_EVENT, {
@@ -322,17 +330,20 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     }), adapters, accounts, openWeb)
   const schedules = new ScheduleRepository(db)
   const holidays = new ScheduleHolidays(db, (url, options) => net.fetch(url, options))
-  const favorites = new FavoritesRepository(db)
-  const proposals = new FavoriteProposals(favorites, id => conversations.currentId(id))
-  const favoritesChanged = () => registry.broadcast(FAVORITES_EVENT, undefined)
-  conversations.orchestra.favoriteTools = {
-    propose: (id, input) => {
-      proposals.propose(id, input)
-      favoritesChanged()
-      return { proposed: true, message: 'The draft is shown in a confirmation card. Wait for the user to confirm.' }
-    },
-    list: () => favorites.list()
-  }
+  const addonRepository = new AddonRepository(app.getPath('userData'))
+  addonRepository.moveFavorites(readOldFavorites(db))
+  const addons = new Addons({
+    messages: async id => (await conversations.refreshForView(id, false)).messages, repository: addonRepository, pages: addonPages, confirm: confirm.ask, window: getWindow, openLink: openWeb,
+    mcp: new AddonMcp(adapters.codex, async () => (await accounts.list()).find(row => row.account.provider === 'codex' && row.login === 'ok')?.account, () => mcpCwd()),
+    createWindow: (title, webPreferences) => new BrowserWindow({ title, width: 900, height: 680, autoHideMenuBar: true, webPreferences }),
+    resolveConversation: id => conversations.currentId(id),
+    changed: () => registry.broadcast(ADDONS_EVENT, undefined)
+  })
+  conversations.orchestra.addonTools = addons.tools
+  ipcMain.handle(ADDON_CALL_CHANNEL, async (event, method: unknown, args: unknown): Promise<IpcResult<unknown>> => {
+    try { return { ok: true, data: await logOp('addons', `화면 요청 ${String(method)}`, () => addons.call(event, method, args)) } }
+    catch (e) { return { ok: false, error: errMsg(e) } }
+  })
   const scheduleChanged = () => registry.broadcast(SCHEDULE_EVENT, undefined)
   const messenger = new MessengerRooms(db)
   let lastUnreadTotal = messenger.unreadTotal()
@@ -588,6 +599,14 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     return result
   }
 
+  const bookmarks = new Bookmarks({
+    read: () => readSetting(db, 'browser.bookmarks'),
+    save: value => saveSetting(db, 'browser.bookmarks', value)
+  }, {
+    fetch: source => fetchIcon(source, (url, options) => browserSession.fromPartition(BROWSER_PARTITION).fetch(url, options)),
+    changed: items => registry.broadcast(BROWSER_EVENT, { type: 'bookmarks', items } satisfies BrowserEvent),
+    failed: reason => log.warn('browser', 'bookmark icon: ' + reason)
+  })
   const siteAccess = new SiteAccess({ read: () => readSetting(db, 'browser.allowedSites'), save: value => saveSetting(db, 'browser.allowedSites', value) },
     { read: () => readSetting(db, 'browser.siteDefault'), save: value => saveSetting(db, 'browser.siteDefault', value) })
   browsers.onPage = (id, address) => address === undefined ? siteAccess.closed(id) : siteAccess.moved(id, address)
@@ -665,11 +684,22 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       await windowShown
       setImmediate(startChecks)
     },
-    'favorites.list': () => favorites.list(),
-    'favorites.proposals': id => proposals.list(id),
-    'favorites.decide': (conversationId, id, save) => { proposals.decide(conversationId, id, save); favoritesChanged() },
-    'favorites.rename': (id, title) => { favorites.rename(id, title); favoritesChanged() },
-    'favorites.remove': id => { favorites.remove(id); favoritesChanged() },
+    'addons.theme': theme => addonPages.theme(theme),
+    'addons.list': () => addons.list(),
+    'addons.proposals': id => addons.proposals(id),
+    'addons.decide': (conversationId, id, save, patch) => addons.decide(conversationId, id, save, patch),
+    'addons.update': (id, patch) => addons.update(id, patch),
+    'addons.order': ids => addons.order(ids),
+    'addons.exportMany': ids => addons.exportMany(ids),
+    'addons.rename': (id, name) => addons.rename(id, name),
+    'addons.remove': id => addons.remove(id),
+    'addons.export': id => addons.export(id),
+    'addons.import': () => addons.import(),
+    'addons.allow': id => addons.allow(id),
+    'addons.openPage': id => addons.openPage(id),
+    'addons.openWindow': id => addons.openWindow(id),
+    'addons.run': (id, input) => addons.run(id, input),
+    'addons.stop': id => addons.stop(id),
     'messenger.unreadBadge': () => {
       const total = messenger.unreadTotal()
       return { total, text: badgeText(total) }
@@ -1373,6 +1403,13 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       if (win) browsers.tabReady(win.webContents, requestId, place)
     },
     'browser.stopAi': id => aiBrowser.stop(id),
+    'browser.bookmarks': change => {
+      if (change === undefined) return bookmarks.list()
+      const items = bookmarks.change(change)
+      log.info('browser', `bookmarks ${change.action} count=${items.length}`)
+      registry.broadcast(BROWSER_EVENT, { type: 'bookmarks', items } satisfies BrowserEvent)
+      return items
+    },
     'browser.sites': remove => typeof remove === 'string' ? siteAccess.remove(remove) : siteAccess.list(),
     'browser.siteDefault': value => value === 'ask' || value === 'allow' ? siteAccess.setSiteDefault(value) : siteAccess.siteDefault(),
     'browser.previewHtml': source => {
@@ -1420,7 +1457,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     ipcMain.handle(channel, (e, ...args: unknown[]): Promise<IpcResult<unknown>> => callers.run(registry.fromSender(e.sender), async (): Promise<IpcResult<unknown>> => {
       const t0 = performance.now()
       const quiet = QUIET.includes(channel)
-      const shown = (channel === 'git.clone' || channel === 'attachments.paste' || channel === 'terminal.write' || channel === 'browser.previewHtml' || channel === 'schedule.search' ? [] : args).filter((a) => typeof a === 'string' && a.length < 300).map((a) => JSON.stringify(a))
+      const shown = (channel === 'browser.bookmarks' || channel === 'git.clone' || channel === 'attachments.paste' || channel === 'terminal.write' || channel === 'browser.previewHtml' || channel === 'schedule.search' ? [] : args).filter((a) => typeof a === 'string' && a.length < 300).map((a) => JSON.stringify(a))
       const desc = `${channel}(${shown.join(', ')})`
       if (!quiet) log.info('ipc', `${desc} start`)
       try {

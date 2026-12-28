@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { applyEchoMessages, applyTranscriptEvent, CHAT_EVENT, restoreInputAttachments, restoreInputText, type Api, type Attachment, type ChatEvent, type Message } from '../src/shared/ipc-types'
 import type { ComposerSendResult, LeadUsageChoice, LeadUsageNotice } from '../src/shared/leadUsage'
 import { splitScheduleReply } from '../src/shared/messenger'
+import { composeAddon, splitAddon } from '../src/shared/addonMessage'
 
 const component = (name: string) => readFileSync(new URL(`../src/renderer/src/components/${name}.tsx`, import.meta.url), 'utf8')
 
@@ -133,7 +134,8 @@ function mockComposerSend(provider: 'claude' | 'codex' = 'claude') {
   type UsagePrompt = { notice: LeadUsageNotice; submitted?: { text: string; attachments: Attachment[] } }
   const noop = () => {}
   const context = {
-    t, restoreInputText, restoreInputAttachments, splitScheduleReply,
+    t, restoreInputText, restoreInputAttachments, splitScheduleReply, composeAddon,
+    making: null as string | null, setMaking: (making: string | null) => { context.making = making },
     prompt: 'lead',
     leadUsageBanner: null,
     useLayoutEffect: (effect: () => void) => effect(),
@@ -200,6 +202,22 @@ test('a Claude send leaves the composer before IPC settles and stays locked acro
   await sending
   assert.equal(context.input, '추가 질문')
   assert.equal(context.sending, false)
+})
+
+test('an add-on request carries its mark to the AI and keeps it until the message is accepted', async () => {
+  const { context, calls, render } = mockComposerSend()
+  context.making = 'answer-1'
+  const rejected = render().send()
+  assert.match(calls[0].text, /answerId=answer-1\]$/)
+  assert.equal(splitAddon(calls[0].text).text, '추가 질문')
+  calls[0].reject(new Error('전송 실패'))
+  await rejected
+  assert.equal(context.making, 'answer-1')
+  assert.equal(context.input, '추가 질문')
+  const accepted = render().send()
+  calls[1].resolve({ id: 'conversation', sent: true })
+  await accepted
+  assert.equal(context.making, null)
 })
 
 test('a rejected send restores the submitted text and preserves the next draft', async () => {

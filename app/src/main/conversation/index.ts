@@ -1,3 +1,4 @@
+import { addonTitle } from '../../shared/addonMessage'
 import { t } from '../../shared/i18n'
 import { accountForHome, findSession, handoffInstructions, officialSessionExists, readChain, sessionLocation, sessionService, type LeadRef, type PreviousLookup } from '../transcript/sessions'
 import { MessengerRooms } from '../messenger/rooms'
@@ -534,7 +535,7 @@ export class Conversations {
     return ids
   }
   private toConversation(ref: Ref): Conversation {
-    return { id: ref.id, provider: ref.account.provider, projectId: ref.projectId, title: ref.title, leadAccountId: ref.account.id, leadModel: 'default', createdAt: ref.createdAt, updatedAt: ref.updatedAt, ...(ref.archived ? { archived: true } : {}) }
+    return { id: ref.id, provider: ref.account.provider, projectId: ref.projectId, title: addonTitle(ref.title), leadAccountId: ref.account.id, leadModel: 'default', createdAt: ref.createdAt, updatedAt: ref.updatedAt, ...(ref.archived ? { archived: true } : {}) }
   }
   /** 열린 대화의 제목(알림 등). 모르면 undefined */
   title(id: string): string | undefined { return this.refs.get(id)?.title }
@@ -543,6 +544,7 @@ export class Conversations {
 
   private updateTitle(ref: Ref, title: string): void {
     ref.handoffTitle = undefined
+    title = addonTitle(title)
     if (ref.title === title) return
     ref.title = title
     ref.titleVersion = ++this.titleVersion

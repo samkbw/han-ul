@@ -199,11 +199,16 @@ const queryConnections = new WeakMap<SpawnCli, QueryConnections>()
 
 export class CodexAdapter implements Adapter {
   readonly provider = 'codex' as const
-  async connectMcp(acc: Account, cwd: string, options?: { experimental?: boolean; failed?: (message: string) => void; notification?: (method: string, params: unknown) => void }) {
+  async connectMcp(acc: Account, cwd: string, options?: { experimental?: boolean; /** 물을 화면이 없는 연결: 서버가 보낸 요청을 거절로 답한다 */ declineRequests?: boolean; failed?: (message: string) => void; notification?: (method: string, params: unknown) => void }) {
     const rpc = new Rpc(this.spawnFn, acc, cwd)
     let initialized = false, failure: string | undefined
     rpc.failed = message => { failure = message; if (initialized) options?.failed?.(message) }
-    rpc.receive = m => { if (m.method && m.id === undefined) options?.notification?.(m.method, m.params) }
+    rpc.receive = m => {
+      if (!m.method) return
+      if (m.id === undefined) options?.notification?.(m.method, m.params)
+      else if (options?.declineRequests) rpc.write({ id: m.id, ...(m.method === 'mcpServer/elicitation/request'
+        ? { result: { action: 'decline', content: null } } : { error: { code: -32601, message: 'Not supported' } }) })
+    }
     try {
       await rpc.init(options?.experimental)
       if (failure) throw new Error(failure)
@@ -570,7 +575,9 @@ export class CodexAdapter implements Adapter {
     let toolTitles: Promise<unknown> | undefined
     const nameTool = (id: string, server?: string, tool?: string) => {
       const fill = () => { const titles = codexToolTitles(opts.acc.id, server, tool); if (titles) queue?.push({ t: 'activity', id, activity: { type: 'mcpToolCall', name: tool!, toolTitles: titles } }) }
-      toolTitles ??= logOp('codex', 'mcp tool titles', () => readCodexToolTitles((method, params) => rpc.call(method, params), opts.acc.id, session.sessionId)).catch(() => undefined)
+      toolTitles ??= logOp('codex', 'mcp tool titles', () => readCodexToolTitles((method, params) => rpc.call(method, params), opts.acc.id, session.sessionId))
+        // 읽지 못했으면 다음 MCP 호출 때 다시 읽는다
+        .catch(() => { toolTitles = undefined })
       void toolTitles.then(fill)
     }
     const clearQuestions = (requestId?: string | number, completedTurnId?: string) => {
@@ -941,7 +948,8 @@ export class CodexAdapter implements Adapter {
             tool: server ? `${server}/${raw.tool ?? raw.toolName ?? m.method}` : m.method,
             detail: typeof raw.command === 'string' ? raw.command : JSON.stringify(raw.command ?? raw.changes ?? raw.fileChanges ?? raw.permissions ?? raw),
             raw, cwd: typeof raw.cwd === 'string' ? raw.cwd : opts.cwd }
-          const fileItem = m.method === 'item/fileChange/requestApproval' && approvalItems.has(p.itemId) ? p.itemId : undefined
+          // 하위 에이전트의 파일은 이 대화에 활동 줄이 없다
+          const fileItem = m.method === 'item/fileChange/requestApproval' && (!p.threadId || p.threadId === session.sessionId) && approvalItems.has(p.itemId) ? p.itemId : undefined
           questions.set(m.id, { cardId: permission.id, turnId: p.turnId, started: Date.now(), method: m.method, fileItem })
           fileApproval(fileItem, true)
           void Promise.resolve().then(() => questions.has(m.id) ? handler(permission) : 'deny' as const)
@@ -1139,7 +1147,7 @@ export class CodexAdapter implements Adapter {
         case 'model/rerouted': if (typeof p.fromModel === 'string' && typeof p.toModel === 'string') queue?.push({ t: 'notice', kind: m.method, label: t('ai:modelChanged'), text: `${p.fromModel} → ${p.toModel}`, ...(typeof p.reason === 'string' ? { detail: p.reason } : {}) }); break
         case 'error':
           if (p.willRetry === true && typeof p.error?.message === 'string') queue?.push({ t: 'notice', kind: 'error', label: t('ai:retry'), text: p.error.message, ...(typeof p.error.additionalDetails === 'string' && p.error.additionalDetails ? { detail: p.error.additionalDetails } : {}) })
-          if (!p.willRetry) { queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexErrorCode(p.error?.codexErrorInfo), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
+          if (!p.willRetry) { clearQuestions(undefined, p.turnId ?? turnId); queue?.push(aiError(p.error?.message ?? JSON.stringify(p), codexErrorCode(p.error?.codexErrorInfo), codexBlock(p.error?.codexErrorInfo))); queue?.end(); queue = undefined }
           break
         default: log.debug('codex', `skip ${m.method}`)
       }

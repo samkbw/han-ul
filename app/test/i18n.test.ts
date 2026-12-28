@@ -1,7 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 const { ScheduleNoticeLine } = require('../src/renderer/src/schedule/ScheduleNoticeLine')
-import { FAVORITE_FORMS, FAVORITE_REQUEST } from '../src/shared/favorites'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
@@ -93,11 +92,9 @@ test('English schedule alerts render with localized actions and dates', async ()
   }))
   assert.match(html, /Did you finish “Review” on 12\/13\/2026\? · 1 more/)
   assert.match(html, />Done<.*>Not yet<.*>Next alert</)
-  assert.equal(FAVORITE_FORMS.file.label, 'File')
-  assert.equal(FAVORITE_REQUEST, 'Save the last result as a favorite.')
+  assert.equal(t('main:addon'), 'Add-on')
   await initI18n('ko')
-  assert.equal(FAVORITE_FORMS.file.label, '파일')
-  assert.equal(FAVORITE_REQUEST, '방금 결과를 즐겨찾기로 정리해 줘')
+  assert.equal(t('main:addon'), '애드온')
 })
 
 test('extra packs fall back to English and formatting follows the active language', async () => {

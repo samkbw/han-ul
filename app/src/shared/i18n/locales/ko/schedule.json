@@ -35,7 +35,6 @@
   "invalidHeight": "일정 상세 창 높이를 확인해 주세요.",
   "preparePrompt": "{{date}} {{time}} 일정 \"{{title}}\"을 진행하려고 해. 도와줘.",
   "addToChat": "대화에 넣기",
-  "favorites": "⭐ 즐겨찾기",
   "schedule": "📅 일정",
   "expired": "이미 처리했거나 만료된 알림입니다.",
   "overlap": "일정 겹침",

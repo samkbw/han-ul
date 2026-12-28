@@ -5,7 +5,6 @@
   "appName": "Han-ul",
   "settings": "Settings",
   "scheduleAlert": "Schedule alert",
-  "favorites": "Favorites",
   "schedule": "Schedule",
   "collapse": "Collapse",
   "menuFor": "{{name}} menu",
@@ -24,5 +23,6 @@
   "trayUnread_one": "Han-ul · {{count}} unread",
   "trayUnread_other": "Han-ul · {{count}} unread",
   "unread_one": "{{count}} unread",
-  "unread_other": "{{count}} unread"
+  "unread_other": "{{count}} unread",
+  "addons": "Add-ons"
 }

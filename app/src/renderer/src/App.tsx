@@ -3,6 +3,7 @@
 import { t as translate } from '../../shared/i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BasicWorkspace, Conversation, IpcChannels, OpenConversationEvent, OpenPathRequest, Project, Provider, TabPermissionState } from '@shared/ipc-types'
+import type { AddonInput } from '@shared/addons'
 import { api, errText } from './api'
 import { UpdateWindow } from './update/UpdateNotice'
 import { ChatPanel, type ChatDraft } from './components/ChatPanel'
@@ -128,7 +129,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   // 이 창이 보이는 대화를 메인에 알린다(그 대화를 보고 있으면 알림을 띄우지 않음)
   useEffect(() => { api.invoke('window.viewing', conversation?.id ?? null).catch(e => console.error('[알림] 보는 대화 알리기 실패', errText(e))) }, [conversation?.id])
   const [miniSending, setMiniSending] = useState(false)
-  const [miniPending, setMiniPending] = useState<{ text: string; send: boolean } | null>(null)
+  const [miniPending, setMiniPending] = useState<{ text: string; send: boolean; make?: boolean } | null>(null)
   // 대화 번호 = 리드 세션 id라 첫 턴·리드 바꾸기 뒤 번호가 바뀐다: 화면은 같은 채로(처음 번호를 열쇠로) 번호만 바꾼다
   const viewKeys = useRef(new Map<string, string>())
   const nextViewKey = useRef(0)
@@ -715,13 +716,14 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     } else { setRoom('list'); setMessengerTab('schedule') }
   }, [requestedScheduleNotice, win.ready, win.mode, advanced, sidebar.open, sidebar.toggle, selectSideView])
   const chatTarget = advanced ? JSON.stringify([draftProject, selectedChatTab.id, conversation?.id, conversation?.provider ?? currentLead?.provider, conversation?.leadAccountId]) : undefined
-  function putInComposer(message: string) {
+  function putInComposer(message: string, make = false) {
     const body = bodyRef.current
     const chatContainer = advanced ? '.chat-column-body' : '.messenger-room-view'
     const input = body?.querySelector<HTMLTextAreaElement>(`${chatContainer} .chat:not([hidden]) form.composer textarea[role="combobox"]`)
     if (!input || input.disabled || !input.getClientRects().length || body?.dataset.chatTarget !== chatTarget) {
       throw new Error(translate('workspace:chatRequired'))
     }
+    if (make) { input.dispatchEvent(new CustomEvent('addon-create', { detail: message })); input.focus(); return }
     if (input.value && input.value !== message) throw new Error(translate('workspace:draftInProgress'))
     if (input.value !== message) {
       // React의 onChange로 입력 상태도 갱신한다.
@@ -729,19 +731,43 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       input.dispatchEvent(new Event('input', { bubbles: true }))
     }
     input.focus()
-    console.info('[일정·즐겨찾기] 대화 입력칸에 넣기 완료')
+    console.info('[일정·애드온] 대화 입력칸에 넣기 완료')
   }
-  // 메신저 즐겨찾기·일정에서 넣을 말은 새 대화 방을 연 뒤 입력칸에 넣는다
-  function startWith(message: string, send = false) {
+  const sendText = useRef<((text: string) => void) | null>(null)
+  // 애드온 화면의 insertText·sendToAI: 보고 있는 대화로, 미니에서 대화를 보고 있지 않으면 새 대화로
+  useEffect(() => {
+    const refresh = () => {
+      const style = getComputedStyle(document.body)
+      const theme = Object.fromEntries(['bg','fg','accent','bg-soft','border','muted'].map(k => [k, style.getPropertyValue('--'+k).trim()]))
+      void api.invoke('addons.theme', { ...theme, font: style.fontFamily, scheme: style.colorScheme }).catch(console.error)
+    }
+    const observer = new MutationObserver(refresh)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style','data-theme'] })
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+    refresh()
+    return () => observer.disconnect()
+  }, [])
+  const addonInput = useRef<(input: AddonInput) => void>(() => undefined)
+  addonInput.current = ({ text, send }) => {
+    if (!advanced && room !== 'chat') { startWith(text, send); return }
+    try {
+      if (!send) putInComposer(text)
+      else if (sendText.current) sendText.current(text)
+      else throw new Error(translate('workspace:chatRequired'))
+    } catch (e) { onError(errText(e)) }
+  }
+  useEffect(() => api.onAddonInput(input => addonInput.current(input)), [])
+  // 메신저 애드온·일정에서 넣을 말은 새 대화 방을 연 뒤 입력칸에 넣는다
+  function startWith(message: string, send = false, make = false) {
     newMiniConversation()
-    setMiniPending({ text: message, send })
+    setMiniPending({ text: message, send, make })
   }
   useEffect(() => {
     if (advanced || !miniPending || room !== 'chat' || !draft) return
     let submitFrame = 0
     const frame = requestAnimationFrame(() => {
       try {
-        putInComposer(miniPending.text)
+        putInComposer(miniPending.text, miniPending.make)
         if (miniPending.send) submitFrame = requestAnimationFrame(() => {
           const button = bodyRef.current?.querySelector<HTMLButtonElement>('.messenger-room-view .chat:not([hidden]) form.composer button[type="submit"]')
           if (!button || button.disabled) onError(translate('workspace:cannotSend'))
@@ -829,7 +855,8 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           onOpenDiff={advancedTabs.ready ? tab => advancedTabs.workspace.open(tab) : undefined}
           view={sideView} open={sidebar.open} onToggle={sidebar.toggle} onView={selectSideView}
           scheduleTools={{
-            onSuggest: putInComposer, onFavoriteInput: putInComposer,
+            onSuggest: putInComposer, onAddonInput: putInComposer,
+            onOpenAddon: advancedTabs.ready ? addon => advancedTabs.workspace.open({ kind: 'addon', key: addon.id, title: addon.name }) : undefined,
             provider: conversation?.provider ?? lead?.provider, projectId: conversation?.projectId ?? draftProject, accountId: conversation?.leadAccountId ?? undefined
           }}
           workerRunning={!!conversation && runningWorkerConversation === conversation.id}
@@ -886,7 +913,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           launched={tasks.launched} onTaskAttached={tasks.attached} />}
         </FollowGit.Provider>
         {(() => {
-          const chat = (headerActions?: React.ReactNode) => <ConversationLinkScope.Provider value={linkScope}><ChatPanel key={conversation ? chatPanelKey(conversation.id) : draftPanelKey} conversation={conversation} conversationViewKey={conversation && viewKey(conversation.id)} onFile={openFile} draft={draft} composerBuffer={composerBuffer} headerActions={headerActions} empty={!advanced && messengerRoom?.kind === 'schedule' && lead ? <div className="chat-empty"><p className="muted">{translate('workspace:scheduleReplyHint')}</p></div> : basicEmpty}
+          const chat = (headerActions?: React.ReactNode) => <ConversationLinkScope.Provider value={linkScope}><ChatPanel sendText={sendText} key={conversation ? chatPanelKey(conversation.id) : draftPanelKey} conversation={conversation} conversationViewKey={conversation && viewKey(conversation.id)} onFile={openFile} draft={draft} composerBuffer={composerBuffer} headerActions={headerActions} empty={!advanced && messengerRoom?.kind === 'schedule' && lead ? <div className="chat-empty"><p className="muted">{translate('workspace:scheduleReplyHint')}</p></div> : basicEmpty}
             onNew={advanced ? () => void pick(null) : newMiniConversation} onOpen={advanced ? pick : c => { void openMiniConversation(c).catch(e => onError(errText(e))) }} getIdeContext={fileModels.getCodexIdeContext}
             mini={advanced ? undefined : {
               replyOpen, onDraftSending: setMiniSending,
@@ -917,7 +944,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               ? <MessengerList tab={messengerTab} onTab={setMessengerTab} projectId={workspace?.projectId ?? null} currentRoom={messengerRoom?.id ?? null}
                   onOpen={openMessengerRoom} onNew={newMiniConversation} onSend={text => startWith(text, true)}
                   onDeleted={id => { mini.forget(id); if (messengerRoom?.conversationId === id) setMessengerRoom(null); if (id === conversation?.id) void pick(null) }} onError={onError}
-                  tools={{ onSuggest: startWith, onFavoriteInput: startWith, provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
+                  tools={{ onSuggest: startWith, onAddonInput: (text, make) => startWith(text, false, make), provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
               : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider>}</OpenCodePreview.Provider>
         })()}
         {advanced && sidebar.open && <PaneHandle which="sidebar" {...panes} />}

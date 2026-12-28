@@ -190,6 +190,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
     files: t, projectId: projectId ?? '', focused: kind === activeKind && group === pane.focusedGroup && (!zoom || zoom.kind === kind && zoom.groupId === group),
     onViewState: captureView, onViewChanged: t.scheduleSave,
     openFile: path => { if (kind === 'activity') t.openActivityFile(path); else if (projectId) void t.open(projectId, path) },
+    openBrowser: url => t.newBrowser(group, url),
     updateBrowser: (id, url, title, sourceUrl) => w.dispatch({ type: 'updateBrowser', id, url, title, sourceUrl }),
     diffPreviewPath: previewBeside('diff') ? preview?.key : undefined,
     previewDiff: t.previewDiff
@@ -271,11 +272,11 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
         </div>
       </div>
       <div className="workspace-content">{(drag?.type === 'tab' && drag.kind === kind || drag?.type === 'file' && kind === 'file') &&
-        <div className="workspace-drop-layer" {...dropEvents(e => groupDrop(e, kind, g.id))} />}{kind === 'browser'
-        // 브라우저 탭은 모두 그려 두고 안 보이는 탭만 숨긴다(탭을 바꿔도 페이지·로그인 유지)
+        <div className="workspace-drop-layer" {...dropEvents(e => groupDrop(e, kind, g.id))} />}{kind === 'browser' || kind === 'addon'
+        // 브라우저·애드온 탭은 모두 그려 두고 안 보이는 탭만 숨긴다(탭을 바꿔도 페이지·로그인 유지)
         ? g.tabs.map(id => <div key={id} className={`workspace-keep${id === g.active ? '' : ' hidden'}`} aria-hidden={id !== g.active} inert={id !== g.active}>{renderTab(w.state.tabs[id], kind, g.id)}</div>)
         : tab && projectId && t.ready && renderTab(tab, kind, g.id)}
-        {!tab && <div className="empty">{kind === 'file' ? translate('workspace:fileEmpty') : kind === 'diff' ? translate('workspace:diffEmpty') : kind === 'preview' ? translate('workspace:previewEmpty') : <EmptyBrowser onOpen={t.openBrowser} />}</div>}</div>
+        {!tab && <div className="empty">{kind === 'file' ? translate('workspace:fileEmpty') : kind === 'diff' ? translate('workspace:diffEmpty') : kind === 'preview' ? translate('workspace:previewEmpty') : kind === 'addon' ? translate('workspace:addonEmpty') : <EmptyBrowser onOpen={url => t.newBrowser(g.id, url)} />}</div>}</div>
     </section>
   }
   const beside = split && !zoom ? split : undefined
@@ -379,7 +380,7 @@ export function Workspace({ t, projectId, gitMarks, terminalOpen, onToggleTermin
   </div>}<div ref={stage} className={`workspace-stage${split && !zoom ? ` workspace-split workspace-outer ${split.dir}` : ''}`}>
     {kinds.map(({ kind }) => {
       const visible = workspaceKindVisible(w.state, kind, zoom)
-      const keep = (kind === 'preview' && Object.values(w.state.tabs).some(tab => tab.kind === 'preview')) || ((kind === 'browser' || kind === 'activity') && Object.values(w.state.tabs).some(tab => tab.kind === kind))
+      const keep = (kind === 'preview' && Object.values(w.state.tabs).some(tab => tab.kind === 'preview')) || ((kind === 'browser' || kind === 'addon' || kind === 'activity') && Object.values(w.state.tabs).some(tab => tab.kind === kind))
       if (!visible && !keep && !kindVisible(w.state, kind)) return null
       const index = split?.order.indexOf(kind) ?? 0
       return <div key={kind} className={visible ? 'workspace-child workspace-pane' : 'workspace-keep hidden'} aria-hidden={!visible} inert={!visible}

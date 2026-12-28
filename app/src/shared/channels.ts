@@ -25,7 +25,11 @@ export const TERMINAL_EVENT = 'terminal.event'
 export const BROWSER_EVENT = 'browser.event'
 export const SCHEDULE_EVENT = 'schedule.changed'
 export const OPEN_SCHEDULE_NOTICE_EVENT = 'schedule.openNotice'
-export const FAVORITES_EVENT = 'favorites.changed'
+export const ADDONS_EVENT = 'addons.changed'
+/** 본체 → 화면: 애드온이 입력창에 넣거나 바로 보낼 글 */
+export const ADDON_INPUT_EVENT = 'addons.input'
+/** 애드온 화면(window.hanul) → 본체 */
+export const ADDON_CALL_CHANNEL = 'addon.call'
 export const MESSENGER_EVENT = 'messenger.changed'
 export const OPEN_MESSENGER_ROOM_EVENT = 'messenger.openRoom'
 /** 따로 창으로 열린 방 번호 목록(방 창이 열리거나 닫힐 때 모든 창에) */
