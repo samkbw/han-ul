@@ -141,7 +141,7 @@ test('파일이 없으면 원본으로 생성하고 기존 파일은 그대로 �
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-worker-rules-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const { file, leadMarginPercent, teammateStopPercent, weeklyWarnPercent } = readWorkerRules(dir)
-  assert.equal(leadMarginPercent, 10)
+  assert.equal(leadMarginPercent, 20)
   assert.equal(teammateStopPercent, 90)
   assert.equal(weeklyWarnPercent, 80)
   assert.deepEqual(readFileSync(file), readFileSync(defaults))
@@ -156,7 +156,7 @@ test('파일이 없으면 원본으로 생성하고 기존 파일은 그대로 �
   assert.deepEqual(saveWorkerRules(dir, edited), { file, ...edited })
   assert.deepEqual(readWorkerRules(dir), { file, ...edited })
   const reset = resetWorkerRules(dir)
-  assert.equal(reset.leadMarginPercent, 10)
+  assert.equal(reset.leadMarginPercent, 20)
   assert.equal(reset.teammateStopPercent, 90)
   assert.deepEqual(readFileSync(file), readFileSync(defaults))
 })
@@ -169,7 +169,7 @@ test('잘못된 기준은 경고하고 30을 쓰며 본문과 원본을 유지�
   for (const value of ['문자', '', '-1', '101', '"20"', 'Infinity', 'NaN']) {
     const text = `---\nleadMarginPercent: ${value}\n---\n사용자 본문\n`
     writeFileSync(file, text, 'utf8')
-    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 10, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '사용자 본문\n' })
+    assert.deepEqual(readWorkerRules(dir), { file, leadMarginPercent: 20, teammateStopPercent: 90, weeklyWarnPercent: 80, freeAccountsFirst: false, unlimitedAccountsFirst: false, body: '사용자 본문\n' })
     assert.equal(readFileSync(file, 'utf8'), text)
   }
   assert.equal(warn.mock.callCount(), 7)
