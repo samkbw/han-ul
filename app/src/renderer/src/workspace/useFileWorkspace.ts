@@ -44,9 +44,9 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     activate: (id: string) => dispatchAll({ type: 'activate', id }),
     focusGroup: (groupId: string, kind?: TabKind) => dispatchAll({ type: 'focusGroup', groupId, kind })
   }
-  const activityBeside = (kind: 'file' | 'preview' | 'diff' | 'browser'): Action =>
+  const activityBeside = (kind: 'file' | 'preview' | 'diff' | 'browser' | 'addon'): Action =>
     ({ type: 'openBeside', kind, anchor: 'activity' })
-  const openFromActivity = (tab: Parameters<typeof store.open>[0] & { kind: 'browser' | 'diff' }) => {
+  const openFromActivity = (tab: Parameters<typeof store.open>[0] & { kind: 'browser' | 'diff' | 'addon' }) => {
     console.info('[AI 작업] 옆에 열기', tab.kind, tab.key)
     dispatchAll({ type: 'open', id: crypto.randomUUID(), tab, options: { background: true, preview: false } }, activityBeside(tab.kind))
   }
@@ -182,6 +182,27 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
       : tab?.key === target.path
     reply(tab && matches ? tab.id : null)
   }, [results, projectId, ready, workspace.state, showFilePreview])
+  useEffect(() => api.onAddonRun(run => {
+    const { store, workspaceProjectId } = current.current
+    if (workspaceProjectId !== run.projectId) return
+    if (run.result) store.dispatch({ type: 'finishAddonRun', run })
+    else if (interaction?.current?.canFollow('addon')) {
+      store.open({ kind: 'activity', key: run.runId, title: run.name, state: { view: 'addon', run } }, { background: true })
+    }
+  }), [interaction])
+
+  const showSavedAddon = ({ id, name }: { id: string; name: string }) => {
+    const { store, workspaceProjectId, revealResult } = current.current
+    if (!projectId || workspaceProjectId !== projectId) return
+    if (interaction?.current?.canFollow('addon')) {
+      store.open({ kind: 'activity', key: id, title: name, state: { view: 'addon' } }, { background: true })
+    } else {
+      const background = !!interaction?.current?.enabled
+      store.open({ kind: 'addon', key: id, title: name }, { preview: false, background })
+      if (!background) revealResult?.()
+    }
+  }
+
   const refreshActivityBrowser = async (tab: Tab) => {
     const { sourceId, url } = tab.state as { sourceId?: string; url: string }
     const request = ++browserRequest.current
@@ -495,7 +516,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
   const trash = (projectId: string, rel: string | string[]) => files.trash(projectId, rel, removeFiles)
   return { ...files, getViewFile, isTabDirty, open, openBrowser, newBrowser, closeTabs, resolveClose, pendingClose, removeFiles, trash,
     workspace, dispatchAll, placeWorkspace, selectWorkspaceKind, scheduleSave, previewFile, previewDiff, previewCode, workspaceProjectId, ready: !!workspaceProjectId,
-    openFromActivity, openActivityFile: (path: string, outside?: boolean) => projectId && void open(projectId, path, outside, false, undefined, true),
+    showSavedAddon, openFromActivity, openActivityFile: (path: string, outside?: boolean) => projectId && void open(projectId, path, outside, false, undefined, true),
     openActivityPreview: (path: string, state: WorkspacePreviewState) => showFilePreview(path, state, 'user', 'activity'),
     openActivityBrowser: (url: string) => openFromActivity(newBrowserTab(url)), refreshActivityBrowser }
 }

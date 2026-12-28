@@ -1,15 +1,16 @@
 // 대화 안 확인 카드: AI가 만든 애드온 초안을 사용자가 저장하거나 취소한다.
 import { t } from '../../../shared/i18n'
-import { useCallback, useState } from 'react'
+import { useCallback, useContext, useState } from 'react'
 import { api, errText } from '../api'
 import { Card } from './Card'
 import { Fields } from './Details'
 import type { AddonManifest } from '@shared/addons'
 import { addonRunsScripts, addonUseLines } from '@shared/addons'
-import { addonKindLabel, addonRequest, useAddonData } from './requests'
+import { addonKindLabel, addonRequest, SavedAddonPage, useAddonData } from './requests'
 import './addons.css'
 
 export function AddonConfirmations({ conversationId }: { conversationId: string }) {
+  const showPage = useContext(SavedAddonPage)
   const read = useCallback(() => api.invoke('addons.proposals', conversationId), [conversationId])
   const { data: items = [], error } = useAddonData(read)
   const [busy, setBusy] = useState(false)
@@ -24,6 +25,7 @@ export function AddonConfirmations({ conversationId }: { conversationId: string 
     setBusy(true)
     setDecisionError('')
     void addonRequest(save ? '초안 저장' : '초안 취소', () => api.invoke('addons.decide', conversationId, item.id, save, editing && item))
+      .then(page => { if (page) showPage?.(page) })
       .catch(e => setDecisionError(errText(e))).finally(() => setBusy(false))
   }
 

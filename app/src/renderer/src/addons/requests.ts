@@ -1,5 +1,5 @@
 import { t } from '../../../shared/i18n'
-import { useEffect, useState } from 'react'
+import { createContext, useEffect, useState } from 'react'
 import type { Addon, AddonKind } from '@shared/addons'
 import type { Provider } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -42,6 +42,8 @@ export const readAddons = () => api.invoke('addons.list')
 export function addonKindLabel(kind: AddonKind): string {
   return { page: t('workspace:addonPage'), script: t('workspace:addonScript'), prompt: t('workspace:addonPrompt'), link: t('main:link'), file: t('main:file') }[kind]
 }
+
+export const SavedAddonPage = createContext<((page: Pick<Addon, 'id' | 'name'>) => void) | undefined>(undefined)
 
 export type AddonContext = {
   provider?: Provider; projectId?: string | null; accountId?: string

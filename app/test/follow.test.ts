@@ -36,7 +36,7 @@ test('AI 작업은 세 하위 탭의 순서와 종류별 내용 한 개를 유�
   const open = (id: string, key: string, view?: 'preview' | 'browser') =>
     dispatch({ type: 'open', id, tab: { kind: 'activity', key, title: key, state: view ? { view } : undefined },
       options: { background: true } })
-  assert.deepEqual(activityTabs.map(tab => tab.label), ['Diff', 'Preview', '브라우저'])
+  assert.deepEqual(activityTabs.map(tab => tab.label), ['Diff', 'Preview', '브라우저', '애드온'])
   dispatch({ type: 'selectKind', kind: 'activity' })
   open('diff', FOLLOW_DIFF_KEY)
   open('preview', 'one.md', 'preview')
@@ -49,7 +49,8 @@ test('AI 작업은 세 하위 탭의 순서와 종류별 내용 한 개를 유�
   dispatch({ type: 'reorderActivity', source: 'browser', target: 'diff', after: false })
   dispatch({ type: 'close', id: 'preview' })
   assert.equal(activityTab(state, 'preview'), undefined)
-  assert.deepEqual(state.activityOrder, ['browser', 'diff', 'preview'])
+  assert.deepEqual(state.activityOrder, ['browser', 'diff', 'preview', 'addon'])
+  assert.deepEqual(migrateWorkspace({ ...state, activityOrder: ['browser', 'diff', 'preview'] }).activityOrder, state.activityOrder)
   assert.deepEqual(migrateWorkspace(state).activityOrder, state.activityOrder)
   open('third-preview', 'three.md', 'preview')
   assert.deepEqual(state.kinds.activity.groups.root.tabs, ['diff', 'browser', 'third-preview'])
@@ -114,16 +115,22 @@ test('이전 앱 공통 꺼짐과 프로젝트 체크를 옮기고 프로젝트�
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
     else Reflect.deleteProperty(globalThis, 'localStorage')
   })
+  const off = { diff: false, preview: false, browser: false }
+  const mixed = { ...off, preview: true }
+  storage.set('hanul.activityKinds.three', JSON.stringify({ kinds: off, previous: mixed }))
+  assert.deepEqual(readActivitySettings('three', true).settings, {
+    kinds: { ...off, addon: false }, previous: { ...mixed, addon: true }
+  })
   const { settings, migrate } = readActivitySettings('old', false)
   assert.equal(migrate, true)
-  assert.deepEqual(settings.kinds, { diff: false, preview: false, browser: false })
+  assert.deepEqual(settings.kinds, { diff: false, preview: false, browser: false, addon: false })
   saveActivitySettings('old', settings, '이전 설정 이전')
   const enabled = toggleActivitySettings(readActivitySettings('old', false).settings)
-  assert.deepEqual(enabled.kinds, { diff: true, preview: false, browser: true })
+  assert.deepEqual(enabled.kinds, { diff: true, preview: false, browser: true, addon: true })
   saveActivitySettings('old', enabled, '눈 버튼')
   assert.deepEqual(readActivitySettings('old', false), { settings: enabled })
   assert.deepEqual(readActivitySettings('other', false).settings.kinds, settings.kinds)
-  assert.deepEqual(toggleActivitySettings({ kinds: settings.kinds }).kinds, { diff: true, preview: true, browser: true })
+  assert.deepEqual(toggleActivitySettings({ kinds: settings.kinds }).kinds, { diff: true, preview: true, browser: true, addon: true })
 })
 
 test('빌드 출력과 로그를 건너뛰고 파일 변경만 센다', () => {
@@ -255,6 +262,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   t.mock.method(react, 'useSyncExternalStore', (_: unknown, snapshot: () => unknown) => snapshot())
   let sendChat: Parameters<Api['onChatEvent']>[0]
   let sendFs: Parameters<Api['onFsChanged']>[0]
+  let sendRun!: Parameters<Api['onAddonRun']>[0]
   let sendBrowser!: Parameters<Api['onBrowser']>[0]
   let replyResult: (id: string | null) => void
   const keydown = new Set<(event: KeyboardEvent) => void>()
@@ -279,6 +287,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
     api: {
     onChatEvent: (listener: typeof sendChat) => { sendChat = listener; return () => {} },
     onFsChanged: (listener: typeof sendFs) => { sendFs = listener; return () => {} },
+    onAddonRun: (listener: typeof sendRun) => { sendRun = listener; return () => {} },
     onBrowser: (listener: typeof sendBrowser) => { sendBrowser = listener; return () => {} },
     async invoke(channel: string, _project: string, file: string | { path: string }) {
       if (channel === 'workspace.state') return workspaceSaves.get(_project)
@@ -358,7 +367,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
     tabs!.selectWorkspaceKind(kind)
     const idleFollow = render()
     assert.equal(idleFollow.active, false, 'AI 작업 탭이 안 보이면 작업 중이 아니어도 꺼짐이다')
-    assert.deepEqual(idleFollow.kinds, { diff: true, preview: true, browser: true })
+    assert.deepEqual(idleFollow.kinds, { diff: true, preview: true, browser: true, addon: true })
     assert.equal(state.outer.active, kind)
   }
   assert.equal(storage.size, 0)
@@ -383,8 +392,30 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   assert.equal(state.tabs[previewId].kind, 'activity')
   assert.equal(state.tabs[previewId].key, 'last.md')
   assert.equal(state.outer.active, 'activity')
-  assert.deepEqual(render().kinds, { diff: true, preview: true, browser: true })
+  assert.deepEqual(render().kinds, { diff: true, preview: true, browser: true, addon: true })
   assert.equal(storage.size, 0)
+  const run = { projectId: project, conversationId: 'worker', runId: 'run', id: 'script', name: '실행' }
+  const result = { output: 'ok', error: '', stopped: false, exitCode: 0 }
+  sendRun({ ...run, projectId: 'other' })
+  assert.equal(activityTab(state, 'addon'), undefined)
+  sendRun(run)
+  assert.equal(activityTab(state, 'addon')?.key, run.runId)
+  sendRun({ ...run, result })
+  assert.deepEqual(activityTab(state, 'addon')?.state, { view: 'addon', run: { ...run, result } })
+  dispatch({ type: 'close', id: activityTab(state, 'addon')!.id })
+  sendRun({ ...run, result })
+  assert.equal(activityTab(state, 'addon'), undefined)
+  tabs.showSavedAddon({ id: 'saved', name: '시계' })
+  const page = activityTab(state, 'addon')!
+  assert.equal(page.key, 'saved')
+  assert.equal(activityContentName('addon', page), '시계')
+  assert.equal(activityTab(state, 'preview')?.id, previewId)
+  render()
+  tabs.showSavedAddon({ id: 'updated', name: '달력' })
+  assert.equal(activityTab(state, 'addon')?.id, page.id)
+  assert.equal(activityTab(state, 'addon')?.key, 'updated')
+  dispatch({ type: 'close', id: page.id })
+  render()
   fs('early.ts')
   await flush()
   await flush()
@@ -400,7 +431,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   assert.equal(tabIdOf(await nextResult), previewId)
   assert.equal(state.tabs[previewId].key, 'second.md')
   assert.equal(state.outer.split, splitWithPreview)
-  assert.deepEqual(render().kinds, { diff: true, preview: true, browser: true })
+  assert.deepEqual(render().kinds, { diff: true, preview: true, browser: true, addon: true })
   tabs.placeWorkspace({ type: 'keepKind', kind: 'file' })
   follow = render()
   assert.equal(render().active, false)
@@ -408,7 +439,7 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   follow = await flush()
   assert.deepEqual(state.outer, { active: 'activity' })
   assert.equal(follow.active, true, 'AI 작업 탭으로 돌아오면 바로 켜진다')
-  assert.deepEqual(follow.kinds, { diff: true, preview: true, browser: true })
+  assert.deepEqual(follow.kinds, { diff: true, preview: true, browser: true, addon: true })
   dispatch({ type: 'selectKind', kind: 'file' })
   render()
   fs('early.ts')
@@ -603,6 +634,10 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   assert.equal(follow.active, false)
   assert.equal(follow.enabled, true)
   assert.equal(follow.canFollow('preview'), false)
+  tabs.showSavedAddon({ id: 'hidden', name: '메모' })
+  assert.equal(activityTab(state, 'addon'), undefined)
+  const regular = Object.values(state.tabs).find(tab => tab.kind === 'addon' && tab.key === 'hidden')!
+  dispatch({ type: 'close', id: regular.id })
   fs('last.md')
   fs('early.ts')
   now += 2100
@@ -717,6 +752,15 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
     ['실행 11', '실행 10', '실행 9', '실행 8', '실행 6', '실행 5', '실행 4', '실행 3', '실행 2', '실행 1'])
 
   follow = render()
+  follow.setKind('addon', false)
+  render()
+  sendRun(run)
+  sendRun({ ...run, result })
+  tabs.showSavedAddon({ id: 'off', name: '시계' })
+  assert.equal(activityTab(state, 'addon'), undefined)
+  dispatch({ type: 'close', id: Object.values(state.tabs).find(tab => tab.kind === 'addon' && tab.key === 'off')!.id })
+  render().setKind('addon', true)
+  follow = render()
   follow.setKind('preview', false)
   assert.equal(render().kinds.preview, false)
   const ordinaryPreview = openResult('ordinary.md')
@@ -802,16 +846,16 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   project = 'saved-preview'
   storage.set(`hanul.followPreview.${project}`, 'preview')
   await flush()
-  assert.deepEqual(render().kinds, { diff: false, preview: true, browser: true })
+  assert.deepEqual(render().kinds, { diff: false, preview: true, browser: true, addon: true })
   project = savedProject
   await flush()
-  assert.deepEqual(render().kinds, { diff: true, preview: false, browser: true })
+  assert.deepEqual(render().kinds, { diff: true, preview: false, browser: true, addon: true })
 
   follow = render()
   follow.toggle()
   follow = render()
   assert.equal(follow.enabled, false)
-  assert.deepEqual(follow.kinds, { diff: false, preview: false, browser: false })
+  assert.deepEqual(follow.kinds, { diff: false, preview: false, browser: false, addon: false })
   project = 'saved-preview'
   follow = await flush()
   assert.equal(follow.enabled, true)
@@ -820,13 +864,15 @@ test('따라가기: 사용자가 고른 보기 방식과 편집 화면을 유지
   assert.equal(follow.enabled, false)
   follow.toggle()
   follow = render()
-  assert.deepEqual(follow.kinds, { diff: true, preview: false, browser: true })
+  assert.deepEqual(follow.kinds, { diff: true, preview: false, browser: true, addon: true })
   follow.setKind('diff', false)
   render().setKind('browser', false)
+  assert.equal(render().enabled, true)
+  render().setKind('addon', false)
   assert.equal(render().enabled, false)
   render().toggle()
   follow = render()
-  assert.deepEqual(follow.kinds, { diff: true, preview: false, browser: true })
+  assert.deepEqual(follow.kinds, { diff: true, preview: false, browser: true, addon: true })
 
   follow.pickGit.current({ repo: '.', path: 'early.ts', staged: false }, 'early.ts', 'HEAD ↔ 작업 파일')
   await flush()

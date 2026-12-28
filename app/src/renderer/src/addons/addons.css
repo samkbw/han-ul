@@ -41,3 +41,6 @@
 .addon-save .sidebar-icon { display: block; width: 14px; height: 14px; }
 .chat-message:hover > .chat-copy-actions .addon-save,
 .addon-save:focus-visible { opacity: 1; pointer-events: auto; }
+
+.activity-addon-run { overflow: auto; padding: 8px; }
+.activity-addon-run .addon-output { max-height: none; }

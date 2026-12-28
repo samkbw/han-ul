@@ -1,3 +1,5 @@
+import { ActivityRun } from '../addons/RunResult'
+import type { AddonRunEvent } from '@shared/ipc-types'
 import { t } from '../../../shared/i18n'
 import { createElement, type ReactNode } from 'react'
 import { fileModelId, type Tab, type TabKind } from './types'
@@ -35,10 +37,11 @@ registerTabKind({ kind: 'diff', label: 'Diff', render: (tab, ctx) => createEleme
   key: tab.id, tab, projectId: ctx.projectId, previewPath: ctx.diffPreviewPath, onPreview: ctx.previewDiff, onOpenFile: ctx.openFile
 }) })
 
-registerTabKind({ kind: 'addon', get label() { return t('common:addons') }, render: tab => createElement(AddonTab, { key: tab.id, id: tab.key }) })
+registerTabKind({ kind: 'addon', get label() { return t('common:addons') }, render: tab => createElement(AddonTab, { key: tab.key, id: tab.key }) })
 
 registerTabKind({ kind: 'activity', get label() { return t('workspace:aiTask') }, render: (tab, ctx) => {
-  const item = tab.state as { view?: 'preview' | 'browser'; image?: string; sourceUrl?: string } | undefined
+  const item = tab.state as { run?: AddonRunEvent; view?: 'preview' | 'browser' | 'addon'; image?: string; sourceUrl?: string } | undefined
+  if (item?.view === 'addon' && item.run) return createElement(ActivityRun, { key: item.run.runId, run: item.run })
   if (item?.view === 'browser') {
     if (item.image) return createElement('img', { src: item.image, alt: tab.title, className: 'activity-browser-frame' })
     return createElement(BrowserTab, {

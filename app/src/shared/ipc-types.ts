@@ -1,3 +1,8 @@
+export type AddonRunEvent = {
+  conversationId: string; projectId: string; runId: string; id: string; name: string
+  result?: import('./addons').AddonRunResult
+}
+
 import { t } from './i18n'
 import { formatNumber } from './i18n/format'
 import type { ThemeName } from './theme'
@@ -519,6 +524,7 @@ type Api0 = {
   deferUpdate(): Promise<void>
   openUpdateRelease(): Promise<void>
   closeUpdateWindow(): Promise<void>
+  onAddonRun(cb: (event: AddonRunEvent) => void): () => void
   onAddonsChanged(cb: () => void): () => void
   onAddonInput(cb: (input: import('./addons').AddonInput) => void): () => void
   onScheduleChanged(cb: () => void): () => void
@@ -553,7 +559,7 @@ export interface IpcChannels {
   'addons.theme': (theme: Record<string,string>) => void
   'addons.list': () => import('./addons').AddonList
   'addons.proposals': (conversationId: string) => import('./addons').AddonProposal[]
-  'addons.decide': (conversationId: string, id: string, save: boolean, patch?: Partial<import('./addons').AddonManifest>) => void
+  'addons.decide': (conversationId: string, id: string, save: boolean, patch?: Partial<import('./addons').AddonManifest>) => { id: string; name: string } | undefined
   'addons.update': (id: string, patch: Partial<import('./addons').AddonManifest>) => void
   'addons.order': (ids: string[]) => void
   'addons.exportMany': (ids: string[]) => boolean

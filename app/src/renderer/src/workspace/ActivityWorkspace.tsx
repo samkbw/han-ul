@@ -104,6 +104,13 @@ function ActivityFileBar({ kind, tab, t, diff, gitMarks }: Pick<Props, 't' | 'di
   const gitKind = preview ? gitKindOf(gitMarks, tab.key) : undefined
   const knownChange = gitKind === 'modified' || gitKind === 'added' || gitKind === 'deleted'
   const gitChanged = usePreviewGitChange(t.workspaceProjectId, preview && !preview.outside && !gitKind ? tab.key : undefined)
+  if (kind === 'addon' && (tab.state as { run?: unknown }).run) return null
+  if (kind === 'addon') return <div className="activity-file-bar">
+    <span title={tab.title}>{tab.title}</span>
+    <button type="button" className="small" onClick={() => t.openFromActivity({ kind: 'addon', key: tab.key, title: tab.title })}>
+      {translate('workspace:openInAddons')}
+    </button>
+  </div>
   if (kind === 'browser') {
     const { url } = tab.state as { url: string }
     return <div className="activity-file-bar">

@@ -2345,6 +2345,7 @@ declare module 'i18next' {
         "aiTaskTabs": "AI task tabs",
         "followKind": "Follow {{label}}",
         "closeContent": "Close {{label}} content",
+        "openInAddons": "Open in Add-ons",
         "openInBrowserTab": "Open in browser tab",
         "reloadPage": "Reload",
         "openPreview": "Open preview",

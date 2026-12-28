@@ -1,6 +1,7 @@
 // 애드온: 저장소·허용·화면·스크립트·MCP를 묶어 화면(IPC)과 AI 도구에 내준다.
 import { answerHistory, initialRequest, validateProposal } from './history'
-import type { Message } from '../../shared/ipc-types'
+import { randomUUID } from 'node:crypto'
+import type { AddonRunEvent, Message } from '../../shared/ipc-types'
 import type { AddonManifest } from '../../shared/addons'
 import { writeFile } from 'node:fs/promises'
 import { clipboard, dialog, type BrowserWindow, type IpcMainInvokeEvent, type WebContents, type WebPreferences } from 'electron'
@@ -26,6 +27,7 @@ export interface AddonDeps {
   createWindow: (title: string, webPreferences: WebPreferences) => BrowserWindow
   openLink: (url: string) => Promise<void>
   resolveConversation: (id: string) => string
+  onRun: (event: Omit<AddonRunEvent, 'projectId'>) => void
   changed: () => void
 }
 
@@ -55,14 +57,16 @@ export class Addons {
     const trial = this.trials.get(item.id)
     return trial ? { ...item, testing: [trial.file] } : item
   }) }
-  async decide(conversationId: string, draftId: string, save: boolean, patch?: Partial<AddonManifest>): Promise<void> {
+  async decide(conversationId: string, draftId: string, save: boolean, patch?: Partial<AddonManifest>) {
     if (this.trials.has(draftId)) await this.stop(draftId)
     const target = save === true ? this.deps.repository.draftTarget(draftId) : undefined
     // 옛 내용으로 돌던 것을 끝낸 뒤 바꾼다. 가운데 탭은 바뀐 내용으로 스스로 다시 연다
     if (target) await this.scripts.stop(target)
-    this.deps.repository.decide(draftId, this.mine(conversationId), save === true, patch)
+    const id = this.deps.repository.decide(draftId, this.mine(conversationId), save === true, patch)
     if (target) this.closeViews(target)
     this.deps.changed()
+    const saved = id && this.deps.repository.get(id)
+    if (saved && saved.kind === 'page') return { id: saved.id, name: saved.name }
   }
   rename(id: string, name: string): void { this.deps.repository.rename(id, name); this.deps.changed() }
   async remove(id: string): Promise<void> {
@@ -159,9 +163,25 @@ export class Addons {
       return true
     })
   }
-  async run(id: string, input?: unknown): Promise<AddonRunResult | null> {
+  async run(id: string, input?: unknown, cid?: string): Promise<AddonRunResult | null> {
     const opened = await this.approved(id, 'script')
-    return opened && this.scripts.run(id, this.deps.repository.dir(id), opened.addon.entry!, input)
+    return opened && this.execute(cid, id, opened.addon.name, this.deps.repository.dir(id), opened.addon.entry!, input)
+  }
+  private async execute(cid: string | undefined, id: string, name: string, dir: string, file: string, input: unknown) {
+    if (!cid) return this.scripts.run(id, dir, file, input)
+    const event = { conversationId: cid, runId: randomUUID(), id, name }
+    let started = false
+    try {
+      const result = await this.scripts.run(id, dir, file, input, () => {
+        started = true
+        this.deps.onRun?.(event)
+      })
+      if (started) this.deps.onRun?.({ ...event, result })
+      return result
+    } catch (error) {
+      if (started) this.deps.onRun?.({ ...event, result: { output: '', error: String(error), exitCode: null, stopped: false } })
+      throw error
+    }
   }
   async stop(id: string): Promise<void> {
     const trial = this.trials.get(id)
@@ -188,7 +208,7 @@ export class Addons {
       if (this.trials.has(args.id)) throw new Error(t('workspace:addon_testing'))
       const temp = trial.prepare()
       let success = false
-      const done = this.scripts.run(args.id, temp.dir, trial.script, args.input).then(result => {
+      const done = this.execute(cid, args.id, trial.manifest.name, temp.dir, trial.script, args.input).then(result => {
         success = !result.stopped && result.exitCode === 0
         return result
       }).finally(() => {
@@ -213,8 +233,8 @@ export class Addons {
       return { items: items.map(({ id, name, description, kind, uses }) => ({ id, name, description, kind, uses })), broken }
     },
     read_addon: (_conversationId: string, args: { id: string }) => this.deps.repository.read(args.id),
-    run_addon: async (_conversationId: string, args: { id: string; input?: unknown }) => {
-      const result = await this.run(args.id, args.input)
+    run_addon: async (conversationId: string, args: { id: string; input?: unknown }) => {
+      const result = await this.run(args.id, args.input, conversationId)
       if (!result) throw new Error('The user did not allow this add-on to run.')
       return result
     }

@@ -1,18 +1,19 @@
 import { t } from '../../../shared/i18n'
+import { sidebarTabs } from '../components/SidebarIcon'
 import type { FollowKind } from '../follow/activityKinds'
 
 export const closeIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
 
-const activityIconPaths: Record<FollowKind, string> = {
+const activityIconPaths: Record<Exclude<FollowKind, 'addon'>, string> = {
   diff: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3M6 8h4m-4 3h4',
   preview: 'M1.5 2.5h13v11h-13zM1.5 11.5l4-4 3 3 2-2 4 3.5M9.5 5.6a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0',
   browser: 'M1.5 3h13v10h-13zM1.5 6h13'
 }
 
 export function ActivityKindIcon({ kind }: { kind: FollowKind }) {
-  return <svg className="activity-kind-icon" width="12" height="12" viewBox="0 0 16 16" fill="none"
+  return <svg className="activity-kind-icon" width="12" height="12" viewBox={kind === 'addon' ? '0 0 20 20' : '0 0 16 16'} fill="none"
     stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d={activityIconPaths[kind]} />
+    {kind === 'addon' ? <g className="sidebar-icon">{sidebarTabs.addons.icon}</g> : <path d={activityIconPaths[kind]} />}
   </svg>
 }
 

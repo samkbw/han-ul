@@ -9,7 +9,7 @@ import {
 } from '../shared/channels'
 import { CODEX_PLUGINS_CHANGED } from '../shared/codexPlugins'
 import { CLAUDE_MODS_CHANGED } from '../shared/claudePlugins'
-import type { SubagentTranscriptEvent } from '../shared/ipc-types'
+import type { AddonRunEvent, SubagentTranscriptEvent } from '../shared/ipc-types'
 import type { ActiveLanguage } from '../shared/i18n/packTypes'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { fontCssVars, type FontSettings } from '../shared/fonts'
@@ -65,6 +65,11 @@ const api: Api = {
       pendingMessengerRoom = undefined
     }
     return () => { if (openMessengerRoom === cb) openMessengerRoom = undefined }
+  },
+  onAddonRun(cb) {
+    const h = (_e: Electron.IpcRendererEvent, event: AddonRunEvent) => cb(event)
+    ipcRenderer.on(ADDONS_EVENT + ':run', h)
+    return () => { ipcRenderer.removeListener(ADDONS_EVENT + ':run', h) }
   },
   onAddonsChanged(cb) {
     const h = () => cb()

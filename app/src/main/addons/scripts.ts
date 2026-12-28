@@ -25,10 +25,11 @@ export class AddonScripts {
   private readonly running = new Map<string, Set<{ child: ChildProcessWithoutNullStreams; stopped: boolean }>>()
   constructor(private spawn: SpawnCli = spawnCli) {}
 
-  run(id: string, root: string, script: string, input: unknown): Promise<AddonRunResult> {
+  run(id: string, root: string, script: string, input: unknown, onStart?: () => void): Promise<AddonRunResult> {
     return logOp('addons', `스크립트 ${id} ${script}`, () => new Promise<AddonRunResult>((resolve, reject) => {
       const { bin, args, env } = scriptCommand(addonFile(root, script))
       const child = this.spawn(bin, args, undefined, root, env)
+      if (onStart) child.once('spawn', onStart)
       const run = { child, stopped: false }
       const runs = this.running.get(id) ?? new Set()
       this.running.set(id, runs.add(run))

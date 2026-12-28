@@ -26,6 +26,7 @@ import { MenuBar, ProjectTitle } from './components/MenuBar'
 import { useFileModels } from './workspace/fileModels'
 import { PermissionDialog } from './components/PermissionDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { SavedAddonPage } from './addons/requests'
 import { UiSlot } from './addons'
 import { AccountsSettings } from './components/AccountsSettings'
 import { showWindow, useWindowState } from './useScreenMode'
@@ -948,7 +949,8 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               noAccount: lead === null
             }}
             onRunningWorkerConversation={advanced ? setRunningWorkerConversation : undefined} /></ConversationLinkScope.Provider>
-          return <OpenCodePreview.Provider value={advanced ? advancedTabs.ready && openCodePreview : null}>{advanced ? <ResultDiff.Provider value={advancedTabs.ready ? openResultDiff : undefined}>
+          return <OpenCodePreview.Provider value={advanced ? advancedTabs.ready && openCodePreview : null}>{advanced ? <SavedAddonPage.Provider value={conversation && conversation.projectId === draftProject
+            ? advancedTabs.showSavedAddon : undefined}><ResultDiff.Provider value={advancedTabs.ready ? openResultDiff : undefined}>
             <ChatColumn key={selected?.id ?? 'none'} open={chatOpen} conversation={conversation} projectId={draftProject} provider={conversation?.provider ?? currentLead?.provider ?? null} onError={onError}
               tabs={chatTabs?.tabs ?? [emptyChatTab]} selectedTabId={selectedChatTab.id} selectedViewKey={conversation ? chatPanelKey(conversation.id) : draftPanelKey}
               waitingPermissions={waitingPermissions} sendingDrafts={sendingDrafts} permission={selectedPermission}
@@ -957,7 +959,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               onCloseTab={tabId => draftProject ? changeChatTabs({ type: 'close', tabId }, draftProject) : Promise.resolve(false)}
               onComplete={completeConversation}
               onCliResume={(c, tabId, previousConversationId) => { void changeChatTabs({ type: 'open', conversation: c, origin: { tabId, conversationId: previousConversationId ?? null } }, c.projectId) }}>{chat}</ChatColumn>
-          </ResultDiff.Provider>
+          </ResultDiff.Provider></SavedAddonPage.Provider>
             : <ScheduleNoticeTarget.Provider value={activeScheduleTarget}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
               : room === 'list'
               ? <MessengerList tab={messengerTab} onTab={setMessengerTab} projectId={workspace?.projectId ?? null} currentRoom={messengerRoom?.id ?? null}

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ADDON_NAME_LIMIT, type Addon, type AddonRunResult } from '@shared/addons'
 import { api, errText } from '../api'
-import { CopyButton } from '../components/CopyButton'
+import { AddonResult } from './RunResult'
 import { Card } from './Card'
 import { Details } from './Details'
 import { SidebarIcon } from '../components/SidebarIcon'
@@ -146,27 +146,9 @@ export function AddonsPanel({ onClose, ...context }: AddonContext & { onClose?: 
       <div className="addon-actions"><button className="small" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:cancel')}</button>
         <button className="small" disabled={busy} onClick={() => change('삭제', async () => { for (const id of editing.ids ?? [editing.addon.id]) await api.invoke('addons.remove', id); select(undefined) })}>{t('common:delete')}</button></div>
     </div>}
-    {runs.map(run => <AddonResult key={run.addon.id} run={run} onInput={input} onClose={() => setRuns(now => now.filter(item => item !== run))} onStop={() => {
+    {runs.map(run => <AddonResult key={run.addon.id} addon={run.addon} result={run.result} onInput={input} onClose={() => setRuns(now => now.filter(item => item !== run))} onStop={() => {
       void addonRequest('중지', () => api.invoke('addons.stop', run.addon.id)).catch(e => setError(errText(e)))
     }} />)}
     {(error || listError) && <p className="error-text" role="alert">{error || listError}</p>}
   </section>
-}
-
-function AddonResult({ run: { addon, result }, onInput, onClose, onStop }: { run: Run; onInput: (text: string) => void; onClose: () => void; onStop: () => void }) {
-  if (!result) return <div className="addon-card addon-edit" role="status">
-    <span>{t('workspace:addonRunning', { name: addon.name })}</span>
-    <div className="addon-actions"><button className="small" onClick={onStop}>{t('workspace:addonStop')}</button></div>
-  </div>
-  const output = result.output.trim()
-  const failed = !result.stopped && result.exitCode !== 0
-  return <div className="addon-card addon-edit" role="status">
-    <strong>{result.stopped ? t('workspace:addonStopped', { name: addon.name }) : failed ? t('workspace:addonFailed', { name: addon.name, code: result.exitCode ?? '-' }) : addon.name}</strong>
-    {output ? <pre className="addon-output">{output}</pre> : !result.stopped && !failed && <p className="muted">{t('workspace:addonNoOutput')}</p>}
-    {result.error.trim() && <pre className="addon-output error-text">{result.error.trim()}</pre>}
-    <div className="addon-actions">
-      {output && <><button className="small" onClick={() => onInput(output)}>{t('workspace:addonInsert')}</button><CopyButton text={output} label={t('chat:copy')} className="small" /></>}
-      <button className="small" onClick={onClose}>{t('common:close')}</button>
-    </div>
-  </div>
 }

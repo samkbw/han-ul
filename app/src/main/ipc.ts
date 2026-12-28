@@ -339,6 +339,10 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     mcp: new AddonMcp(adapters.codex, async () => (await accounts.list()).find(row => row.account.provider === 'codex' && row.login === 'ok')?.account, () => mcpCwd()),
     createWindow: (title, webPreferences) => new BrowserWindow({ title, width: 900, height: 680, autoHideMenuBar: true, webPreferences }),
     resolveConversation: id => conversations.currentId(id),
+    onRun: event => {
+      const projectId = projectOfConversation(event.conversationId)
+      if (projectId) registry.sendToProject(projectId, ADDONS_EVENT + ':run', { ...event, projectId })
+    },
     changed: () => registry.broadcast(ADDONS_EVENT, undefined)
   })
   conversations.orchestra.addonTools = addons.tools

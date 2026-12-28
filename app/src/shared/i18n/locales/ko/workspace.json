@@ -234,6 +234,7 @@
   "aiTaskTabs": "AI 작업 하위 탭",
   "followKind": "{{label}} 따라보기",
   "closeContent": "{{label}} 내용 닫기",
+  "openInAddons": "애드온 탭에서 열기",
   "openInBrowserTab": "브라우저 탭에서 열기",
   "reloadPage": "새로 고침",
   "openPreview": "Preview 열기",

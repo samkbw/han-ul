@@ -160,6 +160,10 @@ test('스크립트에 입력을 주고 결과·종료 코드를 한글 그대로
     { path: 'run.js', content: NODE },
     { path: 'run.ps1', content: "$data = $input | Out-String | ConvertFrom-Json\n[Console]::WriteLine('받음 ' + $data.글)\nexit 4" }
   ] })
+  const missing = new AddonScripts(() => spawn(path.join(repo.dir(id), 'missing.exe'), [], { windowsHide: true }))
+  let started = false
+  await assert.rejects(missing.run(id, repo.dir(id), 'run.js', null, () => { started = true }))
+  assert.equal(started, false)
   const scripts = new AddonScripts(direct)
   const js = await scripts.run(id, repo.dir(id), 'run.js', { 글: '안녕' })
   assert.deepEqual([js.output.trim(), js.exitCode, js.stopped], ['받음 안녕', 3, false])
@@ -343,4 +347,54 @@ test('애드온 탭은 내보내기와 삭제를 나누고 작업을 바꾸면 �
   assert.match(tools, /aria-pressed=\{picking \? selection\?\.action === icon/)
   assert.match(panel, /selection\?\.action !== action \? \{ action, ids: \[\] } : undefined/)
   assert.match(panel, /selection.action === 'export' \?[\s\S]*?addons.exportMany[\s\S]*? :\s*<button[\s\S]*?ids: selected[\s\S]*?choose\(\)/)
+})
+
+test('확인 카드에서 저장한 화면만 실제 애드온 번호와 이름을 돌려준다', async t => {
+  const repository = new AddonRepository(home(t))
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
+    pages: { revoke: () => {} } } as unknown as AddonDeps)
+  const draft = repository.propose('c', page)
+  assert.equal(repository.list().items.length, 0)
+  const saved = await addons.decide('c', draft, true)
+  const { id, name } = repository.list().items[0]
+  assert.notEqual(id, draft)
+  assert.deepEqual(saved, { id, name })
+  const edit = repository.propose('c', { ...page, id, name: '새 계산기' })
+  assert.deepEqual(await addons.decide('c', edit, true), { id, name: '새 계산기' })
+  assert.equal(await addons.decide('c', repository.propose('c', page), false), undefined)
+  const script = repository.propose('c', { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] })
+  assert.equal(await addons.decide('c', script, true), undefined)
+})
+
+test('AI 실행과 시험은 허용 후 시작·종료만 알리고 직접 실행은 제외한다', async t => {
+  const repository = new AddonRepository(home(t))
+  const events: Parameters<AddonDeps['onRun']>[0][] = []
+  let allow = false
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
+    confirm: async () => allow, onRun: (event: typeof events[number]) => {
+      events.push(event)
+      if (!event.result && event.name === 'stop') void addons.stop(event.id)
+    } } as unknown as AddonDeps)
+  for (const tool of ['run_addon', 'test_addon'] as const) {
+    for (const name of ['ok', 'stop', 'fail']) {
+      const content = name === 'stop' ? 'setInterval(()=>{},1000)' : name === 'fail' ? 'process.exit(3)' : 'console.log("ok")'
+      const item = { name, kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content }] }
+      const id = tool === 'run_addon' ? saved(repository, item) : repository.propose('c', item)
+      events.length = 0
+      allow = false
+      await assert.rejects(addons.tools[tool]('c', { id }))
+      assert.equal(events.length, 0)
+      allow = true
+      const result = await addons.tools[tool]('c', { id })
+      assert.equal(events.length, 2)
+      assert.deepEqual(events[0], { conversationId: 'c', id, name, runId: events[0].runId })
+      assert.deepEqual(events[1], { ...events[0], result })
+      if (name === 'stop') assert.equal(result.stopped, true)
+      else assert.equal(result.exitCode, name === 'fail' ? 3 : 0)
+      if (name === 'ok' && tool === 'run_addon') {
+        await addons.run(id)
+        assert.equal(events.length, 2)
+      }
+    }
+  }
 })

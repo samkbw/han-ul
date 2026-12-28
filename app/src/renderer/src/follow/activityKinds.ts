@@ -1,18 +1,20 @@
 import { readFollowPreviewMode } from './previewLayout'
 
-export type FollowKind = 'diff' | 'preview' | 'browser'
+export type FollowKind = 'diff' | 'preview' | 'browser' | 'addon'
 type ActivityKinds = Record<FollowKind, boolean>
 const key = (project: string) => `hanul.activityKinds.${project}`
 
 type ActivitySettings = { kinds: ActivityKinds; previous?: ActivityKinds }
-const defaults: ActivityKinds = { diff: true, preview: true, browser: true }
-export const noActivityKinds: ActivityKinds = { diff: false, preview: false, browser: false }
+const defaults: ActivityKinds = { diff: true, preview: true, browser: true, addon: true }
+export const noActivityKinds: ActivityKinds = { diff: false, preview: false, browser: false, addon: false }
 
-export const followsActivity = (kinds: ActivityKinds) => kinds.diff || kinds.preview || kinds.browser
+export const followsActivity = (kinds: ActivityKinds) => kinds.diff || kinds.preview || kinds.browser || kinds.addon
 
-function isActivityKinds(value: unknown): value is ActivityKinds {
-  return !!value && typeof value === 'object' && ['diff', 'preview', 'browser'].every(kind =>
-    typeof (value as Record<string, unknown>)[kind] === 'boolean')
+function readKinds(value: unknown): ActivityKinds | undefined {
+  if (!value || typeof value !== 'object') return
+  const { diff, preview, browser, addon } = value as Partial<ActivityKinds>
+  if (typeof diff !== 'boolean' || typeof preview !== 'boolean' || typeof browser !== 'boolean') return
+  return { diff, preview, browser, addon: typeof addon === 'boolean' ? addon : diff || preview || browser }
 }
 
 export function readActivitySettings(project: string | null, legacyEnabled: boolean | undefined): {
@@ -26,11 +28,13 @@ export function readActivitySettings(project: string | null, legacyEnabled: bool
   } catch (error) {
     console.warn('[따라보기] 보기 설정 읽기 오류', error)
   }
-  if (isActivityKinds(saved?.kinds)) {
-    return { settings: { kinds: saved.kinds, previous: isActivityKinds(saved.previous) && followsActivity(saved.previous) ? saved.previous : undefined } }
+  const current = readKinds(saved?.kinds)
+  if (current) {
+    const previous = readKinds(saved.previous)
+    return { settings: { kinds: current, previous: previous && followsActivity(previous) ? previous : undefined } }
   }
   const previousMode = readFollowPreviewMode(project)
-  const kinds = isActivityKinds(saved) ? saved : { diff: previousMode !== 'preview', preview: previousMode !== 'diff', browser: true }
+  const kinds = readKinds(saved) ?? { diff: previousMode !== 'preview', preview: previousMode !== 'diff', browser: true, addon: true }
   if (legacyEnabled) return { settings: { kinds } }
   console.info('[따라보기] 이전 꺼짐 설정 읽기 완료', Math.round(performance.now() - started), 'ms')
   return { settings: { kinds: noActivityKinds, previous: followsActivity(kinds) ? kinds : undefined }, migrate: true }

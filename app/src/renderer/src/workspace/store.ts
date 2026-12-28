@@ -1,3 +1,4 @@
+import type { AddonRunEvent } from '../../../shared/ipc-types'
 import { useReducer } from 'react'
 import { fileModelId, type CloseTarget, type GroupTarget, type Tab, type TabKind, type Layout, type WorkspaceState, type KindState, type LegacyWorkspaceState, type Placement, type SplitSide } from './types'
 import { FILE_PREVIEW_ID, isLockedPreview, LOCKED_PREVIEW_PREFIX, samePreviewPath } from '../preview/files'
@@ -184,6 +185,7 @@ function innerReducer(state: LegacyWorkspaceState, a: Exclude<InnerAction, Legac
   return s
 }
 export type Action = Exclude<InnerAction, { type: 'restore' }> & { kind?: TabKind }
+  | { type: 'finishAddonRun'; run: AddonRunEvent }
   | { type: 'refreshFollowFile'; comparison: PinnedFollowDiff; ids: string[] }
   | { type: 'restore'; state: WorkspaceState; pruneKinds?: TabKind[] }
   | { type: 'close'; id: string }
@@ -297,6 +299,7 @@ function migratePreview(state: WorkspaceState, previewOnly?: true): WorkspaceSta
 export function migrateWorkspace(value: SavedWorkspace | LegacyWorkspaceState): WorkspaceState {
   if ('kinds' in value) {
     const { tabs, kinds, activityOrder, outer: { previewOnly, active, split } } = structuredClone(value)
+    if (activityOrder && !activityOrder.includes('addon')) activityOrder.push('addon')
     const state: WorkspaceState = { tabs, ...(activityOrder && { activityOrder }), kinds: { ...initialWorkspace().kinds, ...kinds }, outer: { active } }
     if (split) {
       const order = split.order.length > 2 ? [active, split.order.find(kind => kind !== active)!] : split.order
@@ -323,6 +326,11 @@ export function migrateWorkspace(value: SavedWorkspace | LegacyWorkspaceState): 
   return migratePreview(result)
 }
 export function workspaceReducer(state: WorkspaceState, a: Action): WorkspaceState {
+  if (a.type === 'finishAddonRun') {
+    const tab = Object.values(state.tabs).find(tab => activityKind(tab) === 'addon' && tab.key === a.run.runId)
+    if (!tab) return state
+    return { ...state, tabs: { ...state.tabs, [tab.id]: { ...tab, state: { view: 'addon', run: a.run } } } }
+  }
   if (a.type === 'reorderActivity') {
     if (a.source === a.target) return state
     const order = (state.activityOrder ?? activityTabs.map(tab => tab.kind)).filter(kind => kind !== a.source)
