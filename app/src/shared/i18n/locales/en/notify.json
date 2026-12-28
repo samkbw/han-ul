@@ -6,7 +6,7 @@
   "question": "Question from teammate: {{question}}",
   "permission": "Permission request · {{requester}} · {{tool}}",
   "solo": "Han-ul team · Choose how to continue",
-  "limit": "All teammates have reached {{percent}}% usage. Choose how to continue in the conversation.",
+  "limit": "The lead and all teammates have reached {{percent}}% usage. Choose how to continue in the conversation.",
   "lead": "Lead {{status}}",
   "worker": "Team {{status}}",
   "queue": "Queue {{status}}",

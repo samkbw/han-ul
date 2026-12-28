@@ -253,7 +253,7 @@
   "soloReason": "Solo mode: {{reasons}}",
   "teamLimitWaiting": "Awaiting choice",
   "teamLimitTitle": "Team usage warning",
-  "teamLimitWarning": "All teammates have reached {{percent}}% usage. New assignments pause until you choose. Current tasks continue.",
+  "teamLimitWarning": "The lead and all teammates have reached {{percent}}% usage. New assignments pause until you choose. Current tasks continue.",
   "teamLimitContinue": "Continue team mode",
   "teamLimitCompare": "Assign to the lowest usage first",
   "teamLimitUnavailable": "No teammates are available.",

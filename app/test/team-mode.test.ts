@@ -92,8 +92,8 @@ for (const ending of ['done', 'cancelled', 'reverted'] as const) {
 test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 공식 세션별로 기억한다', async () => {
   const f = fixture()
   let service = f.createService()
-  let percent = 90
-  f.adapters.claude.readUsage = async () => usage(10)
+  let percent = 90, leadPercent = 95
+  f.adapters.claude.readUsage = async () => usage(leadPercent)
   f.adapters.codex.readUsage = async () => usage(percent)
   try {
     const chat = service.create(f.project.id, 'lead', 'claude')
@@ -130,6 +130,10 @@ test('재시작 후 첫 일반 메시지에서만 모드 전환을 전달하고 
     await restart()
     assert.match(await send(id, 'team again') ?? '', /back on/)
     assert.equal(await send(id, 'last'), undefined)
+    percent = 90
+    leadPercent = 10
+    await restart()
+    assert.match(await send(id, 'solo') ?? '', /Switched to solo use/)
   } finally { await f.cleanup() }
 })
 
@@ -202,12 +206,13 @@ const usage = (percent: number, weekly = 10) => ({ windows: [{ label: 'primary',
 const acc = (id: string, name: string, extra: Partial<TeamAccount> & { excluded?: boolean } = {}): TeamAccount =>
   ({ account: { id, provider: 'codex', name, home: id, workerModel: 'default', teamExcluded: extra.excluded }, login: extra.login ?? 'ok', usage: extra.usage === undefined ? usage(10) : extra.usage })
 const lead = acc('lead', 'Claude')
+const fullLead = acc('lead', 'Claude', { usage: usage(90) })
 
 test('teammate available → orchestra', () => {
   assert.deepEqual(teamMode([lead, acc('c', 'Codex')], 'lead', false), { solo: false, reasons: [], keep: false, teammateStopPercent: 90, stoppedByUsage: false, autoExcluded: {} })
 })
 test('no usable teammate with known overage → waiting with reasons', () => {
-  const mode = teamMode([lead, acc('a', 'Codex', { usage: usage(99) }), acc('b', 'Codex2', { excluded: true }), acc('c', 'Codex3', { login: 'logged_out' }), acc('d', 'Codex4', { usage: null }), acc('e', 'Codex5', { usage: usage(90) })], 'lead', false)
+  const mode = teamMode([fullLead, acc('a', 'Codex', { usage: usage(99) }), acc('b', 'Codex2', { excluded: true }), acc('c', 'Codex3', { login: 'logged_out' }), acc('d', 'Codex4', { usage: null }), acc('e', 'Codex5', { usage: usage(90) })], 'lead', false)
   assert.equal(mode.phase, 'waiting')
   assert.equal(mode.solo, false)
   assert.deepEqual(mode.reasons, ['Codex 한도', 'Codex2 팀원 제외', 'Codex3 로그인 안 됨', 'Codex4 사용량 모름', 'Codex5 사용량 90% 이상'])
@@ -216,7 +221,7 @@ test('no usable teammate with known overage → waiting with reasons', () => {
 })
 test('팀원 배정 중단 기준을 5시간·7일에 따로 적용한다', () => {
   const mode = (fiveHours: number, week: number, stop?: number) =>
-    teamMode([lead, acc('c', 'Codex', { usage: usage(fiveHours, week) })], 'lead', false, stop)
+    teamMode([fullLead, acc('c', 'Codex', { usage: usage(fiveHours, week) })], 'lead', false, stop)
   assert.equal(mode(80, 89).solo, false)
   assert.equal(mode(89, 80).solo, false)
   assert.equal(mode(90, 89).stoppedByUsage, true)
@@ -227,13 +232,32 @@ test('팀원 배정 중단 기준을 5시간·7일에 따로 적용한다', () =
 test('무료 계정(30일 창 하나)도 팀원으로 쓰고 멈춤·한도는 그 창에 적용한다', () => {
   const monthly = (percent: number) => ({ windows: [{ label: '30일', minutes: 43200, percent }], checkedAt: Date.now() })
   assert.equal(teamMode([lead, acc('f', 'Free', { usage: monthly(3) })], 'lead', false).solo, false)
-  assert.equal(teamMode([lead, acc('f', 'Free', { usage: monthly(90) })], 'lead', false).stoppedByUsage, true)
+  assert.equal(teamMode([fullLead, acc('f', 'Free', { usage: monthly(90) })], 'lead', false).stoppedByUsage, true)
   assert.deepEqual(teamMode([lead, acc('f', 'Free', { usage: monthly(99) })], 'lead', false).reasons, ['Free 한도'])
 })
 test('only lead → solo', () => { assert.deepEqual(teamMode([lead], 'lead', false).reasons, ['다른 계정 없음']) })
 test('keep team allows teammates at the stop threshold and excludes unavailable accounts', () => {
   assert.equal(teamMode([lead, acc('e', 'C', { usage: usage(90) })], 'lead', true).solo, false)
-  assert.equal(teamMode([lead, acc('a', 'C', { usage: usage(99) }), acc('b', 'D', { excluded: true })], 'lead', true).phase, 'waiting')
+  assert.equal(teamMode([fullLead, acc('a', 'C', { usage: usage(99) }), acc('b', 'D', { excluded: true })], 'lead', true).phase, 'waiting')
+})
+test('팀원만 기준 이상이고 리드에 여유가 있으면 묻지 않고 단독이 된다', () => {
+  const over = acc('a', 'C', { usage: usage(90) })
+  const roomy = [lead, acc('lead', 'Claude', { excluded: true }), acc('lead', 'Claude', { usage: null }), acc('lead', 'Claude', { usage: usage(89, 89) })]
+  for (const row of roomy) {
+    const mode = teamMode([row, over], 'lead', false)
+    assert.equal(mode.phase, undefined)
+    assert.equal(mode.solo, true)
+    assert.equal(mode.limit, undefined)
+    assert.deepEqual(mode.reasons, ['C 사용량 90% 이상'])
+  }
+  for (const row of [fullLead, acc('lead', 'Claude', { usage: usage(10, 90) }), acc('lead', 'Claude', { usage: usage(95), excluded: true })]) {
+    assert.equal(teamMode([row, over], 'lead', false).phase, 'waiting')
+  }
+  // 고르기 전에 리드 사용량이 내려오면 선택 대기를 끝낸다. 팀 계속 쓰기 선택은 남긴다.
+  assert.deepEqual(decideTeam([lead, over], 'lead', { kind: 'waiting', stopped: ['a'] }, 90, true), { selection: undefined, phase: undefined, returned: [] })
+  assert.equal(decideTeam([lead, over], 'lead', { kind: 'continue', stopped: ['a'] }, 90, true).phase, 'continue')
+  const blocked = decideTeam([lead, acc('a', 'C', { usage: usage(99) })], 'lead', { kind: 'continue', stopped: ['a'] }, 90, true)
+  assert.deepEqual(blocked, { selection: { kind: 'continue', stopped: ['a'] }, phase: undefined, returned: [] })
 })
 test('solo instructions drop team and delegation guidance', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-solo-'))
@@ -342,10 +366,10 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
   const dir = mkdtempSync(path.join(tmpdir(), 'hanul-orch-'))
   const db = openDb(path.join(dir, 'db.sqlite'))
   db.prepare("INSERT INTO accounts(id,provider,name,home) VALUES('cl','claude','Claude','h1'),('cx','codex','Codex','h2')").run()
-  let teammateUsage = 99, leadId = 'cl'
+  let teammateUsage = 99, leadUsage = 95, leadId = 'cl'
   const accounts = new Accounts(db, dir, {} as Record<Provider, Adapter>)
   accounts.list = (async () => ['cl', 'cx'].map(id => ({ account: accounts.get(id), isDefault: true, installed: true, login: 'ok' as const }))) as any
-  accounts.usage = (async (id: string) => usage(id === leadId ? 10 : teammateUsage)) as any
+  accounts.usage = (async (id: string) => usage(id === leadId ? leadUsage : teammateUsage)) as any
   const notices: string[] = []
   const orchestra = new Orchestra(db, dir, {} as any, accounts, {} as any, () => undefined, (_id, text) => notices.push(text), async () => {})
   const desktop: { id: string; percent: number }[] = []
@@ -365,7 +389,7 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
     await orchestra.teamMode('conv')
     assert.ok(await orchestra.leadNote('conv'))
     assert.equal(notices.length, 3)
-    assert.match(notices[2], /모든 팀원의 사용량이 90% 이상/)
+    assert.match(notices[2], /리드와 모든 팀원의 사용량이 90% 이상/)
     assert.doesNotMatch(notices[1], /keep_team/)
     assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }, { id: 'conv', percent: 90 }])
     teammateUsage = 10
@@ -377,6 +401,18 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
     leadId = 'cx'; teammateUsage = 99
     await orchestra.teamMode('conv')
     await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Waiting for the user/)
+    // 리드만 내려오면 단독, 팀원이 내려오면 팀으로 자동 전환한다.
+    leadUsage = 10
+    assert.equal((await orchestra.teamMode('conv')).solo, true)
+    assert.match(notices.at(-1)!, /단독 사용으로 바꿨습니다/)
+    await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Solo mode/)
+    const count = notices.length
+    await orchestra.teamMode('conv')
+    assert.equal(notices.length, count)
+    teammateUsage = 10
+    assert.equal((await orchestra.teamMode('conv')).solo, false)
+    assert.match(notices.at(-1)!, /팀 모드로 돌아왔습니다/)
+    assert.equal(desktop.length, 2)
   } finally { await orchestra.close(); db.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -432,7 +468,7 @@ test('팀 계속 쓰기 스위치와 도구가 대화별 값을 공유하고 끄
     db.exec("INSERT INTO accounts(id,provider,name,home) VALUES('lead','claude','리드','h1'),('other','codex','팀원','h2')")
     accounts.list = async () => ['lead', 'other'].map(id => ({ account: accounts.get(id), isDefault: true, installed: true, login: 'ok' }))
     let percent = 90
-    accounts.usage = async id => usage(id === 'lead' ? 10 : percent)
+    accounts.usage = async id => usage(id === 'lead' ? 95 : percent)
     assert.equal(await orchestra.launchMode('conv', 'lead'), false)
     assert.equal((await orchestra.setKeepTeam('conv', true)).solo, false)
     assert.match(await orchestra.leadNote('conv') ?? '', /authorized continued team use/)
@@ -614,7 +650,7 @@ test('예전 스위치 값과 새 선택을 대화별로 다시 읽는다', asyn
   try {
     let service = f.createService()
     const chat = service.create(f.project.id, 'lead', 'claude')
-    f.adapters.claude.readUsage = async () => usage(83)
+    f.adapters.claude.readUsage = async () => usage(93)
     f.adapters.codex.readUsage = async () => usage(91)
     f.db.prepare('INSERT INTO settings(key, value) VALUES (?, ?)').run(`orchestra.keep.${chat.id}`, '1')
     assert.equal((await service.orchestra.teamMode(chat.id)).phase, 'continue')
@@ -647,7 +683,7 @@ test('지정 팀원만 새 작업을 맡고 리드는 대화와 검토를 계속
     const service = f.createService()
     const chat = service.create(f.project.id, 'lead', 'claude')
     const target = service.create(f.project.id, 'target', 'codex')
-    f.adapters.claude.readUsage = async () => usage(10)
+    f.adapters.claude.readUsage = async () => usage(95)
     f.adapters.codex.readUsage = async () => usage(10, 94)
     const { orchestra } = service
     const choice = { kind: 'teammateOnly' as const, accountId: target.leadAccountId! }
@@ -681,7 +717,7 @@ test('지정 팀원의 제외·로그아웃·막힘·리드 변경은 선택을 
     acc('a', 'A', { excluded: true }), acc('a', 'A', { login: 'logged_out' }),
     acc('a', 'A', { usage: { ...usage(93), blocked: { reason: 'limit' } } })
   ]) {
-    assert.equal(decideTeam([lead, invalid, b], 'lead', selected, 90, true).phase, 'waiting')
+    assert.equal(decideTeam([fullLead, invalid, b], 'lead', selected, 90, true).phase, 'waiting')
   }
   assert.equal(decideTeam([lead, a, b], 'a', selected, 90, true).selection, undefined)
   assert.equal(decideTeam([lead, a, acc('b', 'B')], 'lead', selected, 90, true).selection, undefined)

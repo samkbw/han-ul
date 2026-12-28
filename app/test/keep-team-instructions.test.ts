@@ -61,7 +61,7 @@ test('MCP의 keep_team 응답과 이후 모드 안내는 저장된 대화별 허
   }))
   let workerUsage = 90
   accounts.usage = async id => ({
-    windows: [{ label: 'primary', minutes: 300, percent: id === 'worker' ? workerUsage : 10 }],
+    windows: [{ label: 'primary', minutes: 300, percent: id === 'worker' ? workerUsage : 95 }],
     checkedAt: Date.now()
   })
   orchestra.lookup = () => ({ cwd: dir, leadId: 'lead', projectId: 'p' })

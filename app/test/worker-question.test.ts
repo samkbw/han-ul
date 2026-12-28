@@ -7,7 +7,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
   const f = fixture()
   try {
     let primary = 89, weekly = 10
-    f.adapters.claude.readUsage = async () => ({ windows: [{ label: 'primary', percent: 30 }], checkedAt: Date.now() })
+    f.adapters.claude.readUsage = async () => ({ windows: [{ label: 'primary', percent: 95 }], checkedAt: Date.now() })
     f.adapters.codex.readUsage = async () => ({
       windows: [{ label: 'primary', percent: primary }, { label: 'secondary', percent: weekly }], checkedAt: Date.now()
     })
@@ -44,7 +44,7 @@ test('a teammate assigned at 89% can resume after the 5-hour or weekly window re
     assert.equal((await orchestra.teamMode(id)).phase, 'waiting')
     const conversationId = service.currentId(id)
     assert.deepEqual(desktopNotices, [conversationId])
-    assert.equal(service.snapshot(id).messages.filter(message => message.text.includes('모든 팀원의 사용량이 90% 이상')).length, 1)
+    assert.equal(service.snapshot(id).messages.filter(message => message.text.includes('리드와 모든 팀원의 사용량이 90% 이상')).length, 1)
     const continuation = await postMcp(f.adapters.claude.opens[0].mcpServers![0], {
       jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'continue_task', arguments: { taskId, prompt: answer } }
     })

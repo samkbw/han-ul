@@ -44,7 +44,7 @@ test('팀 사용 방식 선택 전후에는 리드 안내가 겹치지 않는다
     const service = f.createService()
     const chat = service.create(f.project.id, 'lead', 'claude')
     const usage = (percent: number) => ({ checkedAt: Date.now(), windows: [{ label: '5시간', minutes: 300, percent }] })
-    f.adapters.claude.readUsage = async () => usage(82)
+    f.adapters.claude.readUsage = async () => usage(92)
     f.adapters.codex.readUsage = async () => usage(95)
     const notice = () => service['leadUsageNotice'](chat.id)
     assert.equal((await service.orchestra.teamMode(chat.id)).phase, 'waiting')

@@ -6,7 +6,7 @@
   "question": "팀원 질문: {{question}}",
   "permission": "권한 요청 · {{requester}} · {{tool}}",
   "solo": "한울 팀 · 사용 방식 선택",
-  "limit": "모든 팀원의 사용량이 {{percent}}% 이상입니다. 대화에서 사용 방식을 골라 주세요.",
+  "limit": "리드와 모든 팀원의 사용량이 {{percent}}% 이상입니다. 대화에서 사용 방식을 골라 주세요.",
   "lead": "리드 {{status}}",
   "worker": "팀원 {{status}}",
   "queue": "대기열 {{status}}",

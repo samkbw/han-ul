@@ -266,8 +266,10 @@ export class Orchestra {
         this.notice(id, t('ai:teamLimitPartial', { names: returned.map(row => row.account.name).join(', ') }))
       } else if (previous?.kind === 'teammateOnly' && !returned.length && !phase) {
         this.notice(id, t('ai:teamLimitTeammateEnded'))
-      } else if (previous?.stopped.length && !selection) {
-        this.notice(id, previous.kind === 'leadOnly' || previous.kind === 'teammateOnly' ? t('ai:teamLimitSingleEnded') : t('ai:teamLimitRestored'))
+      } else if (previous?.stopped.length && !selection && (previous.kind === 'leadOnly' || previous.kind === 'teammateOnly')) {
+        this.notice(id, t('ai:teamLimitSingleEnded'))
+      } else if (previous?.stopped.length && !selection && !mode.solo) {
+        this.notice(id, t('ai:teamLimitRestored'))
       } else if (last && last.solo !== mode.solo && !phase) {
         this.notice(id, mode.solo ? t('ai:soloSwitch', { reasons: mode.reasons.join(', '), tip: '' }) : t('ai:teamRestored'))
       }

@@ -71,7 +71,7 @@ function peakUsage(usage: Usage): number {
 export function atTeammateStop(usage: Usage, teammateStopPercent: number): boolean {
   return usage.windows.some(w => w.percent >= teammateStopPercent)
 }
-/** 새 조회로 확인한 계정만 초과 목록에서 뺀다. 미리 켠 스위치는 첫 발동 전까지 빈 목록이다. */
+/** 새 조회로 확인한 계정만 초과 목록에서 뺀다. 미리 켠 스위치는 첫 발동 전까지 빈 목록이다. 리드까지 기준 이상일 때만 사용자에게 묻고, 리드에 여유가 있으면 자동 단독이 된다. */
 export function decideTeam(accounts: TeamAccount[], leadId: string, previous: TeamSelection | undefined, threshold: number, fresh: boolean) {
   const known = accounts.filter(row => row.login === 'ok' && !row.account.teamExcluded && usageKnown(row.usage))
   const teammates = known.filter(row => row.account.id !== leadId)
@@ -107,10 +107,14 @@ export function decideTeam(accounts: TeamAccount[], leadId: string, previous: Te
     const selection = previous?.kind === 'continue' ? { ...previous, stopped: ids } : previous
     return { selection, phase: undefined, returned }
   }
-  const selection: TeamSelection = { kind: previous?.kind === 'continue' ? 'continue' : 'waiting', stopped: ids }
-  const phase: TeamLimitPhase = selection.kind === 'continue' && over.some(row => headroom(row.usage!) >= 0)
-    ? 'continue' : 'waiting'
-  return { selection, phase, returned }
+  const keep = previous?.kind === 'continue'
+  if (keep && over.some(row => headroom(row.usage!) >= 0)) {
+    return { selection: { kind: 'continue', stopped: ids } as TeamSelection, phase: 'continue' as const, returned }
+  }
+  const lead = accounts.find(row => row.account.id === leadId)?.usage
+  const leadOver = !!lead && usageKnown(lead) && (headroom(lead) < 0 || atTeammateStop(lead, threshold))
+  const selection: TeamSelection | undefined = keep ? { kind: 'continue', stopped: ids } : leadOver ? { kind: 'waiting', stopped: ids } : undefined
+  return { selection, phase: leadOver ? 'waiting' as const : undefined, returned }
 }
 
 export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean, teammateStopPercent = DEFAULT_TEAMMATE_STOP_PERCENT, audience: 'screen' | 'ai' | 'summary' = 'summary', phase = decideTeam(accounts, leadId, keep ? { kind: 'continue', stopped: [] } : undefined, teammateStopPercent, true).phase): TeamMode {

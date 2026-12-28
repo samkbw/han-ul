@@ -253,7 +253,7 @@
   "soloReason": "단독 사용: {{reasons}}",
   "teamLimitWaiting": "선택 대기",
   "teamLimitTitle": "팀원 사용량 경고",
-  "teamLimitWarning": "모든 팀원의 사용량이 {{percent}}% 이상입니다. 고를 때까지 새 일을 맡기지 않습니다. 하던 일은 계속합니다.",
+  "teamLimitWarning": "리드와 모든 팀원의 사용량이 {{percent}}% 이상입니다. 고를 때까지 새 일을 맡기지 않습니다. 하던 일은 계속합니다.",
   "teamLimitContinue": "팀원 모드 계속",
   "teamLimitCompare": "적게 쓴 쪽부터 맡깁니다",
   "teamLimitUnavailable": "지금 맡을 수 있는 팀원이 없습니다.",

@@ -17,7 +17,7 @@ test('switching Claude → Codex → Claude starts a new Claude session and hand
   try {
     const service = f.createService()
     const { claude, codex } = f.adapters
-    claude.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 10 }] })
+    claude.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 90 }] })
     codex.readUsage = async () => ({ checkedAt: Date.now(), windows: [{ label: 'primary', percent: 90 }] })
     const chat = service.create(f.project.id, 'lead', 'claude')
     service.send(chat.id, 'first Claude turn')
