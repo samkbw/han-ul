@@ -1,11 +1,12 @@
 import { t } from '../../../shared/i18n'
-import { useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { workActivityLabel, type Conversation } from '@shared/ipc-types'
 import type { ChatTab } from '@shared/chatTabs'
 import { useConversationRowMenu } from './ConversationRow'
 import { useListedConversation } from './SessionPicker'
 import { useLeadTransitions } from '../leadTransitions'
+import { useRevealTab } from '../useRevealTab'
 import './conversationTabs.css'
 
 export type ConversationTab = ChatTab
@@ -44,16 +45,15 @@ export function ConversationTabs({ tabs, selectedTabId, waitingPermissions, onSe
   const menuTab = tabs.find(tab => tab.id === menuTabId)
   const current = menuTab?.conversation
   const listed = useListedConversation(current?.projectId, current?.id, current?.leadAccountId)
-  const activeTab = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [selectedTabId])
+  const strip = useRevealTab<HTMLDivElement>(selectedTabId)
   return <div className="conversation-tabs">
-    <div className="worker-tabs conversation-tabs-strip" role="tablist" aria-label={t('chat:conversationTabs')} onWheel={e => {
+    <div className="worker-tabs conversation-tabs-strip" ref={strip} role="tablist" aria-label={t('chat:conversationTabs')} onWheel={e => {
       if (!e.deltaX && !e.shiftKey) e.currentTarget.scrollLeft += e.deltaY
     }}>
       {tabs.map(tab => <ConversationTabButton key={tab.id} tab={tab} selected={tab.id === selectedTabId}
         transitioning={!!tab.conversation && transitions.has(tab.conversation.id)}
         waitingPermission={!!tab.conversation && waitingPermissions.has(tab.conversation.id)}
-        tabRef={tab.id === selectedTabId ? activeTab : undefined} onSelect={() => onSelectTab(tab.id)}
+        onSelect={() => onSelectTab(tab.id)}
         onClose={() => onCloseTab(tab.id)}
         onMenu={event => { setMenuTabId(tab.id); open(event) }} />)}
     </div>
@@ -65,15 +65,15 @@ export function ConversationTabs({ tabs, selectedTabId, waitingPermissions, onSe
   </div>
 }
 
-function ConversationTabButton({ tab, selected, waitingPermission, transitioning, tabRef, onSelect, onClose, onMenu }: {
+function ConversationTabButton({ tab, selected, waitingPermission, transitioning, onSelect, onClose, onMenu }: {
   tab: ConversationTab; selected: boolean; waitingPermission: boolean; transitioning: boolean
-  tabRef?: Ref<HTMLDivElement>; onSelect: () => void; onClose: () => void; onMenu: (event: React.MouseEvent) => void
+  onSelect: () => void; onClose: () => void; onMenu: (event: React.MouseEvent) => void
 }) {
   const conversation = tab.conversation
   const listed = useListedConversation(conversation?.projectId, conversation?.id, conversation?.leadAccountId)
   const title = listed?.title ?? conversation?.title ?? t('ai:newChat')
   const activity = workActivityLabel(tab.workActivity) ?? t('main:leadWorking')
-  return <div className="worker-tab" ref={tabRef} onContextMenu={onMenu}
+  return <div className="worker-tab" onContextMenu={onMenu}
     onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
     onAuxClick={event => { if (event.button === 1) { event.preventDefault(); onClose() } }}>
     <button type="button" role="tab" aria-selected={selected} title={title} onClick={onSelect}>

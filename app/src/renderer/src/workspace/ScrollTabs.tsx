@@ -1,13 +1,14 @@
 import { t } from '../../../shared/i18n'
-import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
+import { useEffect, useState, type HTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuDismiss } from '../useMenuDismiss'
+import { useRevealTab } from '../useRevealTab'
 
 export type ScrollTabItem = { id: string; label: string; select: () => void }
 
 /** 좁으면 가로로 스크롤되는 책갈피 줄. 다 안 보일 때만 끝에 전체 목록(»)이 나온다. */
 export function ScrollTabs({ items, active, children, ...list }: { items: ScrollTabItem[]; active?: string } & HTMLAttributes<HTMLDivElement>) {
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRevealTab<HTMLDivElement>(active)
   const [overflow, setOverflow] = useState(false)
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null)
   useMenuDismiss(!!menu, () => setMenu(null), '.scroll-tabs-menu, .scroll-tabs-more')
@@ -19,9 +20,6 @@ export function ScrollTabs({ items, active, children, ...list }: { items: Scroll
     observer.observe(box.current!)
     return () => observer.disconnect()
   }, [])
-  useEffect(() => {
-    box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [active, overflow])
   return <div className="scroll-tabs">
     <div {...list} ref={box} role="tablist" onWheel={e => { if (!e.deltaX && !e.shiftKey) e.currentTarget.scrollLeft += e.deltaY }}>{children}</div>
     {overflow && <button type="button" className="icon-btn scroll-tabs-more" aria-label={t('workspace:tabList')} title={t('workspace:tabList')} aria-haspopup="menu" aria-expanded={!!menu}

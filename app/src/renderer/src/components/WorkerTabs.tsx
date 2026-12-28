@@ -1,10 +1,11 @@
 import { t } from '../../../shared/i18n'
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Provider, WorkActivity, WorkerTabAction, WorkerViewState, WorkerViewTask } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { elapsedMs, formatElapsed, workerProgressLabel } from '../progress'
 import { providerLabel } from '../team'
 import type { SubagentTask } from './SubagentTranscript'
+import { useRevealTab } from '../useRevealTab'
 import './workerTabs.css'
 
 export const AdvancedChat = createContext(false)
@@ -78,12 +79,11 @@ export function WorkerTabs({ view, leadProvider, subagent, onCloseSubagent, onCh
   const preview = view?.tabs.preview ?? null
   const open = view?.tabs.open.flatMap(id => view.tasks.find(task => task.id === id) ?? []) ?? []
   const now = useWorkerClock(open.some(task => task.endedAt === undefined))
-  const activeTab = useRef<HTMLButtonElement>(null)
-  useLayoutEffect(() => { activeTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [selected])
-  return <WorkerViewBar tabs={<div className="worker-tabs" role="tablist" aria-label={t('chat:leadAndWork')}>
-    <button type="button" role="tab" className="provider-mark" data-provider={leadProvider} aria-selected={selected === null} ref={selected === null ? activeTab : undefined} onClick={() => onChange({ type: 'lead' })}>{t('ai:leadBadge')}</button>
+  const strip = useRevealTab<HTMLDivElement>(selected)
+  return <WorkerViewBar tabs={<div className="worker-tabs" role="tablist" ref={strip} aria-label={t('chat:leadAndWork')}>
+    <button type="button" role="tab" className="provider-mark" data-provider={leadProvider} aria-selected={selected === null} onClick={() => onChange({ type: 'lead' })}>{t('ai:leadBadge')}</button>
     {open.map(task => <div className="worker-tab" data-preview={preview === task.id} key={task.id}>
-      <button type="button" role="tab" className="provider-mark" data-provider={task.provider} aria-selected={selected === task.id} ref={selected === task.id ? activeTab : undefined} title={task.title}
+      <button type="button" role="tab" className="provider-mark" data-provider={task.provider} aria-selected={selected === task.id} title={task.title}
         onClick={() => onChange({ type: 'open', taskId: task.id })}
         onDoubleClick={() => { if (preview === task.id) onChange({ type: 'pin', taskId: task.id }) }}>
         <span className="worker-tab-status" data-status={task.status} title={workerStatus(task)} aria-label={workerStatus(task)}>
@@ -100,7 +100,7 @@ export function WorkerTabs({ view, leadProvider, subagent, onCloseSubagent, onCh
       <button type="button" className="workspace-tab-close" aria-label={t('chat:closeNamedTab', { title: task.title })} onClick={() => onChange({ type: 'close', taskId: task.id })}><span className="close-mark">×</span></button>
     </div>)}
     {subagent && <div className="worker-tab">
-      <button type="button" role="tab" className="provider-mark" data-provider={subagent.provider} aria-selected ref={activeTab} title={subagent.title}>
+      <button type="button" role="tab" className="provider-mark" data-provider={subagent.provider} aria-selected title={subagent.title}>
         <span className="worker-tab-title">{subagent.title}</span>
         <span className="muted">{t('chat:subagent')} · {workerStatus(subagent)}</span>
       </button>
