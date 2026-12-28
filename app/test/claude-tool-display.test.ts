@@ -2,7 +2,7 @@ import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { claudeActivity, claudeActivityResult } from '../src/main/adapters/types'
-import { groupCompletedActivities } from '../src/renderer/src/chatActivities'
+import { groupClaudeExplorations } from '../src/renderer/src/chatActivities'
 import { claudeExplorationCount, claudeToolLabel } from '../src/renderer/src/claudeToolDisplay'
 import { applyTranscriptEvent, type Message } from '../src/shared/ipc-types'
 
@@ -43,10 +43,10 @@ test('Claude folds runs of two or more lookups across live and completed rows', 
   const reply: Message = { ...tool('7', 'Unknown'), role: 'lead', activity: undefined, text: 'Reply' }
   const last = tool('8', 'mcp__browser__fetch')
   const rows = [first, second, error, single, edit, glob, reply, last]
-  assert.deepEqual(groupCompletedActivities(rows, 0), [
+  assert.deepEqual(groupClaudeExplorations(rows, 0), [
     { messages: [first, second], explored: 2, running: true }, error, single, edit, glob, reply, last
   ])
-  assert.deepEqual(groupCompletedActivities(rows, rows.length)[0], {
+  assert.deepEqual(groupClaudeExplorations(rows, rows.length)[0], {
     messages: [first, second], explored: 2, running: false
   })
   assert.equal(claudeExplorationCount({ name: 'mcp__desk__delete' }), 0)

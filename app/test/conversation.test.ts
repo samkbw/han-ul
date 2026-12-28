@@ -284,3 +284,33 @@ test('Claude refreshes the official summary after a streamed context event', asy
     assert.deepEqual(service.snapshot(conversation.id).context, { usedTokens: 1000, maxTokens: 200000 })
   } finally { await f.cleanup() }
 })
+
+for (const provider of ['claude', 'codex'] as const) test(`${provider} command output pieces are ${provider === 'codex' ? 'batched into the live row before the next event' : 'not sent to the chat'}`, async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const conversation = service.create(f.project.id, '대화', provider)
+    service.send(conversation.id, 'run')
+    const adapter = f.adapters[provider]
+    await waitFor(() => Boolean(adapter.sessions[0]?.sent.length))
+    const session = adapter.sessions[0]
+    const activity = { type: 'commandExecution', name: 'commandExecution', command: 'npm test' }
+    const row = () => service.snapshot(conversation.id).messages.find(message => message.id === 'cmd')
+    session.emit({ t: 'activity', id: 'cmd', activity: { ...activity, status: 'inProgress' } })
+    for (let index = 0; index < 100; index++) session.emit({ t: 'toolOutput', id: 'cmd', text: `${index}\n`, append: true })
+    const all = Array.from({ length: 100 }, (_, index) => `${index}\n`).join('')
+    // 다음 이벤트가 없어도 모은 출력이 나온다
+    if (provider === 'codex') await waitFor(() => row()?.activity?.output === all)
+    session.emit({ t: 'toolOutput', id: 'cmd', text: 'end', append: true })
+    session.emit({ t: 'activity', id: 'cmd', activity: { ...activity, status: 'completed' } })
+    session.emit({ t: 'done', text: '', turnStatus: 'completed' })
+    await waitFor(() => !service.snapshot(conversation.id).active)
+    const sent = f.notifications.filter(notification => notification.event.t === 'toolOutput').length
+    if (provider === 'claude') assert.equal(sent, 0)
+    else {
+      assert.ok(sent >= 2 && sent < 10, `${sent}`)
+      const events = f.notifications.map(notification => notification.event).filter(event => event.t === 'toolOutput' || event.t === 'activity')
+      assert.deepEqual(events.slice(-2).map(event => event.t), ['toolOutput', 'activity'])
+    }
+  } finally { await f.cleanup() }
+})

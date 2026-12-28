@@ -59,7 +59,7 @@ export function claudeActivityDiffs(activity: TranscriptActivity, output: unknow
 }
 
 export function codexActivityWithDiffs(item: any, changes = item?.changes): TranscriptActivity | undefined {
-  const activity = codexActivity(item)
+  const activity = codexActivity(item?.type === 'fileChange' ? { ...item, changes } : item)
   if (!activity || item.type !== 'fileChange') return activity
   const diffs: ActivityDiff[] = []
   if ((item.status === 'inProgress' || item.status === 'completed') && Array.isArray(changes)) {

@@ -1,5 +1,5 @@
 import { t } from '../../../shared/i18n'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { Message } from '@shared/ipc-types'
 import { DISPATCH_LABEL, elapsedMs, formatElapsed, workerProgressLabel, type ProgressCard } from '../progress'
 import type { ClaudeExploration } from '../chatActivities'
@@ -10,35 +10,6 @@ import { ProgressDiffs } from './ProgressCards'
 import type { SubagentTask } from './SubagentTranscript'
 import { useWorkerClock } from './WorkerTabs'
 import { QuestionHistory } from './QuestionCard'
-
-const activityLabels: Record<string, string> = {
-  get commandExecution() { return t('chat:toolCommand') },
-  get fileChange() { return t('chat:toolFileChange') },
-  get mcpToolCall() { return t('chat:toolMcp') },
-  get dynamicToolCall() { return t('chat:toolCall') },
-  get collabAgentToolCall() { return t('chat:toolAgent') },
-  get subAgentActivity() { return t('chat:toolSubagent') },
-  get functionCallOutput() { return t('chat:toolResult') },
-  get webSearch() { return t('chat:toolWebSearch') },
-  get imageView() { return t('chat:toolViewImage') },
-  get imageGeneration() { return t('chat:toolCreateImage') },
-  get contextCompaction() { return t('chat:toolCompact') }
-}
-
-const statusLabels: Record<string, string> = {
-  get pending() { return t('chat:waiting') }, get queued() { return t('chat:waiting') }, get inProgress() { return t('chat:inProgress') }, get completed() { return t('common:done') },
-  get failed() { return t('chat:failed') }, get declined() { return t('chat:declined') }, get interrupted() { return t('chat:interrupted') }, get cancelled() { return t('chat:cancelled') }
-}
-
-export function CompletedActivities({ messages }: { messages: Message[] }) {
-  return <>
-    {messages.map(message => message.provider === 'claude' || message.elapsedMs === undefined ? null : <LeadElapsed key={message.id} elapsedMs={message.elapsedMs} />)}
-    <details className="chat-activity">
-      <summary>{t('chat:activityCount', { count: messages.length })}</summary>
-      {messages.map(message => message.activity && <ChatActivity key={message.id} activity={message.activity} />)}
-    </details>
-  </>
-}
 
 export function ExploredActivities({ exploration }: { exploration: ClaudeExploration }) {
   const tool = exploration.messages.findLast(message => message.activity?.status === 'inProgress')?.activity?.name
@@ -103,46 +74,6 @@ export function ClaudeThinking({ activity, running, onFile, onError }: {
     <summary>{label}</summary>
     <MarkdownReply text={activity.thinking} onFile={onFile} onError={onError} copyCode="claude" />
   </details>
-}
-
-export function ChatActivity({ activity, showOutput }: { activity: NonNullable<Message['activity']>; showOutput?: boolean }) {
-  const details = useRef<HTMLDetailsElement>(null)
-  const isCommand = activity.type === 'commandExecution'
-  const status = activity.status
-  const label = activity.type === activity.name ? activityLabels[activity.type] ?? activity.name : activity.name
-  const name = isCommand && status === 'failed' && activity.exitCode !== undefined ? t('chat:commandFailed', { label, code: activity.exitCode }) : label
-  useLayoutEffect(() => {
-    if (isCommand && details.current) {
-      details.current.open = status === 'inProgress' || status === 'failed' || status === 'declined'
-    }
-  }, [isCommand, status])
-
-  if (activity.type === 'contextCompaction') return <div className="chat-activity">{name}</div>
-  if (activity.type === 'functionCallOutput' && typeof activity.output === 'string')
-    return <div className="chat-activity"><pre className="plain">{activity.output}</pre></div>
-  if (showOutput && (activity.input !== undefined || activity.output !== undefined)) return <div className="chat-activity">
-    <span>{name}</span>
-    {activity.input !== undefined && <pre className="plain">{toolContent(activity.input)}</pre>}
-    {activity.output !== undefined && <pre className="plain" aria-label={t('chat:toolResult')}>{toolContent(activity.output)}</pre>}
-    {!!activity.diffs?.length && <ProgressDiffs diffs={activity.diffs} />}
-  </div>
-  if (activity.diffs?.length) return <div className="chat-activity">
-    <span role={status === 'inProgress' ? 'status' : undefined}>{name}{status === 'inProgress' && ` · ${t('chat:inProgress')}`}</span>
-    <ProgressDiffs diffs={activity.diffs} />
-  </div>
-  if (!activity.server && !status && activity.durationMs === undefined) return <div className="chat-activity">{name}</div>
-  return <details ref={details} className="chat-activity">
-    <summary>{name}</summary>
-    <dl>
-      {activity.server && <><dt>{t('chat:server')}</dt><dd>{activity.server}</dd></>}
-      {status && <><dt>{t('chat:status')}</dt><dd>{statusLabels[status] ?? status}</dd></>}
-      {activity.durationMs !== undefined && <><dt>{t('chat:duration')}</dt><dd>{formatElapsed(activity.durationMs)}</dd></>}
-    </dl>
-  </details>
-}
-
-export function LeadElapsed({ elapsedMs }: { elapsedMs: number }) {
-  return <div className="chat-lead-elapsed">{t('chat:workedFor', { duration: formatElapsed(elapsedMs) })}</div>
 }
 
 /** '팀에 맡김' 카드: 진행 중(움직이는 점·맡은 AI·걸린 시간), 끝남(완료·걸린 시간, 펼치면 결과), 확인 필요, 실패 */

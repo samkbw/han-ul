@@ -1801,6 +1801,19 @@ export class Conversations {
     let status: 'done' | 'error' | 'cancelled' = 'done'
     let errorMessage = ''
     let checkedLate = false
+    // 명령 출력 조각은 공식 앱처럼 50ms씩 모아 한 번에 화면으로 보낸다
+    const outputs = new Map<string, string>()
+    let outputTimer: ReturnType<typeof setTimeout> | undefined
+    const flushOutputs = () => {
+      clearTimeout(outputTimer)
+      outputTimer = undefined
+      for (const [itemId, text] of outputs) {
+        const event = { t: 'toolOutput' as const, id: itemId, text, append: true }
+        state.items = applyTranscriptEvent(state.items, event, info.account.id, info.account.provider)
+        this.notify(id, event, ++state.version)
+      }
+      outputs.clear()
+    }
     const liveClaude = () => info.account.provider === 'claude' && state.session?.alive?.() === true
     // AI가 준 세션 번호를 따라간다(대화 번호 = 리드 세션 id). DB에는 두지 않는다
     const persistSession = () => { if (state.session?.sessionId) this.followSession(id, info.account, state.session.sessionId) }
@@ -1878,6 +1891,12 @@ export class Conversations {
         const leadIds = new Set<string>()
         const acknowledgedInputs = new Set<string>()
         for await (const event of streamEvents()) {
+          if (event.t === 'toolOutput' && event.append && info.account.provider === 'codex') {
+            outputs.set(event.id, (outputs.get(event.id) ?? '') + event.text)
+            outputTimer ??= setTimeout(flushOutputs, 50)
+            continue
+          }
+          flushOutputs()
           // 멈추거나 실패해서 온 끝 알림은 응답이 아니다
           if (receivedTypes.has(event.t) || event.t === 'done' && !state.cancelled) state.responded = true
           turnTiming.getStore()?.mark('first-event')
@@ -1919,6 +1938,7 @@ export class Conversations {
             state.items = state.items.filter(item => item.role !== 'lead' || item.text.trim())
             const last = state.items.findLast(item => leadIds.has(item.id) && (item.role === 'lead' || item.role === 'activity'))
             if (last && typeof event.elapsedMs === 'number' && Number.isFinite(event.elapsedMs) && event.elapsedMs >= 0) last.elapsedMs = event.elapsedMs
+            if (last && event.turnStatus) last.turnStatus = event.turnStatus
           }
           if (event.t === 'thinking') state.thinking = (state.thinking + (event.section && state.thinking ? '\n\n' : '') + event.delta).slice(-20000)
           if (event.t === 'toolOutput' || event.t === 'diff' || event.t === 'todos' || event.t === 'subagent') continue
@@ -1957,6 +1977,7 @@ export class Conversations {
       }
       this.notify(id, { ...event, message: errorMessage }, ++state.version)
     } finally {
+      flushOutputs()
       state.leadTurnEnded = true
       this.publishLeadWork(id, state)
       onStart?.(new Error(errorMessage || t('ai:turnFailed')))

@@ -584,8 +584,8 @@ test('Codex live item order matches thread items, including completion-only acti
     const result = collect(session.send('go')); await tick()
     const send = (method: string, payload: object) => child.emitMessage({ method, params: { threadId: 'thread-1', turnId: 'turn-1', ...payload } })
     const first = { type: 'agentMessage', id: 'first', text: 'first text' }
-    const tool = { type: 'commandExecution', id: 'cmd', command: 'private', status: 'completed', aggregatedOutput: 'private' }
-    const search = { type: 'webSearch', id: 'search', query: 'private' }
+    const tool = { type: 'commandExecution', id: 'cmd', command: 'npm test', status: 'completed', aggregatedOutput: 'passed' }
+    const search = { type: 'webSearch', id: 'search', query: 'docs' }
     const second = { type: 'agentMessage', id: 'second', text: 'second text' }
     send('item/started', { item: { ...first, text: '' } })
     send('item/started', { item: { ...tool, status: 'inProgress' } })
@@ -598,13 +598,13 @@ test('Codex live item order matches thread items, including completion-only acti
     send('turn/completed', { turn: { id: 'turn-1' } })
     const events = await result
     assert.deepEqual(events.filter(event => event.t === 'activity' && event.id === 'cmd'), [
-      { t: 'activity', id: 'cmd', activity: { name: 'commandExecution', type: 'commandExecution', status: 'inProgress' } },
-      { t: 'activity', id: 'cmd', activity: { name: 'commandExecution', type: 'commandExecution', status: 'completed' } },
+      { t: 'activity', id: 'cmd', activity: { name: 'commandExecution', type: 'commandExecution', status: 'inProgress', command: 'npm test', output: 'passed' } },
+      { t: 'activity', id: 'cmd', activity: { name: 'commandExecution', type: 'commandExecution', status: 'completed', command: 'npm test', output: 'passed' } },
     ])
     const rows = transcriptRows(events, 'codex')
     assert.deepEqual(rows.map(row => row.id), ['first', 'cmd', 'search', 'second'])
     assert.deepEqual(visibleRows(rows), visibleRows(parseCodexTurns([{ id: 'turn-1', items: [first, tool, search, second] }], 'account')))
-    assert.equal(JSON.stringify(rows).includes('private'), false)
+    assert.equal(rows[2].activity?.query, 'docs')
   } finally { await session.close() }
 })
 

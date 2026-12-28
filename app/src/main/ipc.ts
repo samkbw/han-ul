@@ -1241,7 +1241,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
         if (!threadId || !(message.activity.taskId === threadId || message.activity.agentThreadIds?.includes(threadId)))
           throw new Error(t('main:subagentThreadMissing'))
         watches.set(subscription, watchCodexSubagentTranscript(async () =>
-          parseCodexTurns(await adapters.codex.readSubagent(account, threadId), account.id, cwd, true), live, send))
+          parseCodexTurns(await adapters.codex.readSubagent(account, threadId), account.id, cwd), live, send))
       } else if (message.provider === 'claude' && account?.provider === 'claude' && sessionId && message.activity.taskId && !request.workerTaskId) {
         watches.set(subscription, watchSubagentTranscript(account, cwd, sessionId, message.activity.taskId, live, send))
       } else throw new Error(t('main:subagentSessionMissing'))

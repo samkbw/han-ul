@@ -483,7 +483,7 @@ test('Codex initializes, streams notifications, skips unknown notifications and 
   child.emitMessage({ method: 'turn/completed', params: { turn: { id: 'turn-1', status: 'completed' } } })
   const events = await result
   assert.equal(events.filter(e => e.t === 'text').map(e => e.delta).join(''), 'hi')
-  assert.deepEqual(events.at(-1), { t: 'done', text: 'hi' })
+  assert.deepEqual(events.at(-1), { t: 'done', text: 'hi', turnStatus: 'completed' })
   assert.deepEqual(events.filter(e => e.t === 'tool').map(e => e.phase), ['start', 'end'])
   assert.equal(events.find(e => e.t === 'usage')?.usage.plan, 'free')
   assert.deepEqual(events.filter(e => e.t === 'context'), [{ t: 'context', context: { usedTokens: 32768, maxTokens: 131072 } }])

@@ -1033,9 +1033,10 @@ export class CodexAdapter implements Adapter {
           }
           const activity = codexActivityWithDiffs(p.item, p.item?.changes ?? approvalItem?.changes)
           if (opts.role === 'lead' && typeof p.item?.id === 'string') {
-            if (activity) queue?.push({ t: 'activity', id: p.item.id, activity })
+            if (activity) queue?.push({ t: 'activity', id: p.item.id, activity: activity.type === 'commandExecution' && m.method === 'item/started' && typeof p.startedAtMs === 'number'
+              ? { ...activity, startedAtMs: p.startedAtMs } : activity })
             if (m.method === 'item/started' && (p.item.type === 'agentMessage' || p.item.type === 'plan'))
-              queue?.push({ t: 'text', id: p.item.id, delta: '' })
+              queue?.push({ t: 'text', id: p.item.id, delta: '', ...(typeof p.item.phase === 'string' ? { phase: p.item.phase } : {}) })
           }
           // 공식 대조(2026-12-15): app-server thread_queue.rs:473 — 큐에서 시작한 글도 item/started의 userMessage 및 clientId로 본문에 들어온다.
           if (m.method === 'item/started' && p.item?.type === 'userMessage' && typeof p.item.id === 'string') {
@@ -1052,7 +1053,7 @@ export class CodexAdapter implements Adapter {
           }
           if (m.method === 'item/completed' && p.item?.type === 'agentMessage' && typeof p.item.id === 'string') {
             const reply = codexAssistantText(p.item)
-            if (reply !== undefined) queue?.push({ t: 'reply', id: p.item.id, text: reply })
+            if (reply !== undefined) queue?.push({ t: 'reply', id: p.item.id, text: reply, ...(typeof p.item.phase === 'string' ? { phase: p.item.phase } : {}) })
           }
           if (m.method === 'item/completed' && p.item?.type === 'fileChange') {
             if (p.item.status === 'completed') for (const f of fileChangeList(p.item.changes ?? approvalItem?.changes)) queue?.push({ t: 'file', ...f })
@@ -1092,7 +1093,7 @@ export class CodexAdapter implements Adapter {
           if (p.turn?.error) queue?.push(aiError(p.turn.error.message, codexErrorCode(p.turn.error.codexErrorInfo), codexBlock(p.turn.error.codexErrorInfo)))
           else {
             const elapsedMs = codexTurnElapsed(p.turn)
-            queue?.push({ t: 'done', text, ...(elapsedMs !== undefined ? { elapsedMs } : {}) })
+            queue?.push({ t: 'done', text, ...(elapsedMs !== undefined ? { elapsedMs } : {}), ...(typeof p.turn?.status === 'string' ? { turnStatus: p.turn.status } : {}) })
           }
           completedTurn = queue && p.turn?.status === 'completed' && !p.turn.error && typeof p.turn.id === 'string' && (!turnId || p.turn.id === turnId)
             ? { queue, id: p.turn.id } : undefined

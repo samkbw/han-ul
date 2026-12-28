@@ -31,9 +31,11 @@ import { ResultFiles } from './ResultFiles'
 import { SentFiles } from './SentFiles'
 import { SentAttachmentImage } from './SentAttachmentImage'
 import { presentationFiles } from '@shared/sentFiles'
-import { ChatActivity, ClaudeActivity, ClaudeThinking, CompletedActivities, DispatchCard, ExploredActivities, LeadElapsed, SubagentCard } from './ChatActivity'
+import { ClaudeActivity, ClaudeThinking, DispatchCard, ExploredActivities, SubagentCard } from './ChatActivity'
+import { CodexElapsed, CodexGroup, CodexImages, CodexItem, CodexPlain, CodexTurnHeader, useCodexExpansion, type CodexExpansion } from './CodexActivity'
 import { subagentTasks, type SubagentTask } from './SubagentTranscript'
-import { groupCompletedActivities, type ClaudeExploration } from '../chatActivities'
+import { groupClaudeExplorations } from '../chatActivities'
+import { codexEntries, codexRows, codexTurns, type CodexTurn } from '../codexActivities'
 import { ActiveChatProgress } from './ActiveChatProgress'
 import { CodexFollowups } from './CodexFollowups'
 import { PendingSend } from './PendingSend'
@@ -501,7 +503,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         if (event.t === 'workActivity') return { ...s, version, workActivity: event.activity }
         if (event.t === 'suggestion') return { ...s, version, suggestion: event.text }
         if (event.t === 'context') return { ...s, version, context: event.context }
-        if (event.t === 'text' || event.t === 'reply' || event.t === 'activity') return {
+        if (event.t === 'text' || event.t === 'reply' || event.t === 'activity' || event.t === 'toolOutput' && event.append && s.account?.provider === 'codex') return {
           ...s, version, active: true, messages: applyTranscriptEvent(s.messages, event, s.account?.id ?? null, s.account?.provider ?? null)
         }
         if (event.t === 'notice') return { ...s, version, active: true, progress: noticeLine(event) }
@@ -1571,7 +1573,7 @@ function WorkerHistoryBody({ conversationId, task, messages, onFile, onError, ch
   const sentFileContext = useMemo(() => ({ conversationId, taskId: task.id }), [conversationId, task.id])
   const { chatBody, chatContent, scrollHandlers, latestButton, historyStart, olderButton } = useTranscriptScroll(task.id, messages, undefined, task.provider, true, running, undefined, undefined, contentVersion)
   const transcript = useTranscript({ timeline: messages, historyStart, turnActive: running, leadProvider: task.provider, requestId: messages?.findLast(message => message.role === 'user')?.id,
-    onFile, setError: onError, onReplyError, readOnly: true, instructionId, sentFileContext: showToolOutput ? undefined : sentFileContext, showToolOutput, subagents, onViewSubagent })
+    onFile, setError: onError, onReplyError, readOnly: true, instructionId, expansionScope: task.id, sentFileContext: showToolOutput ? undefined : sentFileContext, showToolOutput, subagents, onViewSubagent })
   return <>
     <div className="chat-body" ref={chatBody} aria-live="polite" {...scrollHandlers}>{olderButton}<div ref={chatContent} className="chat-content">{transcript}{children}</div></div>
     {latestButton}
@@ -1579,6 +1581,8 @@ function WorkerHistoryBody({ conversationId, task, messages, onFile, onError, ch
 }
 
 interface TranscriptOptions {
+  /** 펼침 상태를 나누는 단위(대화 또는 작업) */
+  expansionScope?: string
   sentFileContext?: { conversationId: string; taskId: string }
   timeline?: Message[] | null
   historyStart: number
@@ -1622,15 +1626,19 @@ function transcriptTimeline(messages: Message[] | null | undefined, workerTasks?
   return timeline
 }
 
-function renderActivity(message: Message, context: { conversationId: string; taskId?: string } | undefined, running: boolean, onError: (message: string) => void) {
+function renderActivity(message: Message, context: { conversationId: string; taskId?: string } | undefined, running: boolean, onError: (message: string) => void,
+  expansion: CodexExpansion, turn?: CodexTurn) {
   const activity = message.activity!
   const files = context && presentationFiles(message)
   if (files && context) return <SentFiles {...context} messageId={message.id} files={files} onError={onError} />
-  return message.provider === 'claude' ? <ClaudeActivity activity={activity} running={running} /> : <ChatActivity activity={activity} />
+  if (message.provider === 'claude') return <ClaudeActivity activity={activity} running={running} />
+  if (activity.type !== 'mcpToolCall') return <CodexPlain activity={activity} />
+  return codexEntries(message, turn).map(entry => <CodexItem key={entry.id} entry={entry} turn={turn} expansion={expansion} grouped={false} />)
 }
 
 function useTranscript({ timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId,
-  active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, showToolOutput, onFavorite, readOnly, instructionId, sentFileContext }: TranscriptOptions) {
+  active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, showToolOutput, onFavorite, readOnly, instructionId, sentFileContext, expansionScope }: TranscriptOptions) {
+  const expansion = useCodexExpansion(expansionScope ?? conversationId)
   // Typing updates the composer without reprocessing the existing replies.
   const transcript = useMemo(() => {
     if (!timeline) return null
@@ -1656,24 +1664,19 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
     }
     const fileContext = sentFileContext ?? (conversationId ? { conversationId } : undefined)
     const visible = timeline.slice(historyStart)
-    const groups = (showToolOutput ? visible : groupCompletedActivities(visible, Math.max(0, activeFrom - historyStart))).flatMap<Message | Message[] | ClaudeExploration>(group => {
-      if (!Array.isArray(group)) return [group]
-      const rows: (Message | Message[])[] = []
-      for (const message of group) {
-        const activity = message.activity
-        if (fileContext && presentationFiles(message) || activity?.type === 'contextCompaction' ||
-            activity?.type === 'functionCallOutput' || onViewSubagent && (activity?.taskId || activity?.agentThreadIds?.length)) rows.push(message)
-        else {
-          const previous = rows.at(-1)
-          if (Array.isArray(previous)) previous.push(message)
-          else rows.push([message])
-        }
-      }
-      return rows
-    })
-    return groups.map(message => {
-      if (Array.isArray(message)) return <CompletedActivities key={message[0].id} messages={message} />
-      if ('explored' in message) return <ExploredActivities key={message.messages[0].id} exploration={message} />
+    const groups = showToolOutput ? visible : groupClaudeExplorations(visible, Math.max(0, activeFrom - historyStart))
+    return codexRows(groups, codexTurns(timeline, !!turnActive), expansion.isTurnOpen).map(row => {
+      if ('explored' in row) return <ExploredActivities key={row.messages[0].id} exploration={row} />
+      if (row.kind === 'turn') return <CodexTurnHeader key={`turn:${row.turn.id}`} turn={row.turn} open={row.open} onToggle={() => expansion.toggleTurn(row.turn)} />
+      if (row.kind === 'elapsed') return <CodexElapsed key={row.id} elapsedMs={row.elapsedMs} />
+      if (row.kind === 'group') return <CodexGroup key={row.id} row={row} expansion={expansion} />
+      if (row.kind === 'images') return <CodexImages key={row.id} count={row.messages.length}>
+        {row.messages.map(message => {
+          const files = fileContext && presentationFiles(message)
+          return files && <SentFiles key={message.id} {...fileContext} messageId={message.id} files={files} onError={setError} />
+        })}
+      </CodexImages>
+      const { message } = row
       if (message.id === instructionId) return <details className="worker-instruction" key={message.id}>
         <summary>{t('chat:assignedInstruction')}</summary><div className="plain">{message.text}</div>
         {!!message.attachments?.length && chips(message.attachments, undefined, fileContext && { ...fileContext, messageId: message.id })}
@@ -1688,7 +1691,6 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
       const responseCopyLabel = provider === 'claude' ? (isClaudeCommandOutput ? t('chat:copyMessage') : t('chat:copyReply')) : t('chat:copy')
       return <Fragment key={message.id}>
         {message.kind === 'task_dispatch' ? dispatchCard(message) : <>
-        {message.provider !== 'claude' && message.elapsedMs !== undefined && <LeadElapsed elapsedMs={message.elapsedMs} />}
         {message.activity?.type === 'thinking' && message.provider === 'claude'
           ? <ClaudeThinking activity={message.activity} running={activeMessageIds.has(message.id) && message.activity.status === 'inProgress'} onFile={onFile} onError={onReplyError} />
           : onViewSubagent && message.activity && (message.activity.taskId || message.provider === 'codex' && message.activity.agentThreadIds?.length)
@@ -1696,9 +1698,7 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
                 <SubagentCard key={task.id} task={task} onView={() => onViewSubagent(task.id)} />)
           : showToolOutput && message.provider === 'claude' && message.activity
             ? <ClaudeActivity activity={message.activity} running={!!turnActive} showOutput />
-          : showToolOutput && message.provider === 'codex' && message.activity
-            ? <ChatActivity activity={message.activity} showOutput />
-          : message.activity ? renderActivity(message, fileContext, activeMessageIds.has(message.id), setError) : message.role === 'lead' && !message.text.trim() ? null : message.role === 'user' ? <article className="chat-message user">
+          : message.activity ? renderActivity(message, fileContext, activeMessageIds.has(message.id), setError, expansion, row.turn) : message.role === 'lead' && !message.text.trim() ? null : message.role === 'user' ? <article className="chat-message user">
             {conversationId && canRewind(message, leadProvider, !!active, sessionId) && <RewindMenu disabled={!!switching} conversationId={conversationId} message={message} onOpen={onOpen} onNew={onNew} onError={setError} />}
             <div className="chat-user-content">
               {userReply?.alerts.length ? <blockquote className="schedule-reply-quote">{userReply.alerts.map((alert, index) => <div key={index}>{alert}</div>)}</blockquote> : null}
@@ -1722,6 +1722,6 @@ function useTranscript({ timeline, historyStart, requestId, startedAt, turnActiv
         </>}
       </Fragment>
     })
-  }, [timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId, active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, showToolOutput, onFavorite, readOnly, instructionId, sentFileContext])
+  }, [timeline, historyStart, requestId, startedAt, turnActive, leadProvider, sessionId, switching, conversationId, active, onOpen, onNew, onFile, setError, onReplyError, cards, finishedAnswerId, workerTasks, onViewWorker, onViewSubagent, subagents, showToolOutput, onFavorite, readOnly, instructionId, sentFileContext, expansion])
   return transcript
 }

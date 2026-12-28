@@ -276,7 +276,7 @@ export function mapClaudeMessages(records: unknown[], accountId: string, cwd = p
 // ---------- Codex ----------
 
 /** cwd: 그 대화 폴더(파일 칩을 Claude 기록과 같이 폴더 기준 경로로 보인다) */
-export function parseCodexTurns(turns: unknown[], accountId: string, cwd = process.cwd(), showToolOutput = false): Message[] {
+export function parseCodexTurns(turns: unknown[], accountId: string, cwd = process.cwd()): Message[] {
   const out: Message[] = []
   const subagents: CodexSubagents = new Map()
   const seen = new Set<string>()
@@ -307,20 +307,10 @@ export function parseCodexTurns(turns: unknown[], accountId: string, cwd = proce
         const base = { id, role: 'lead' as const, kind: null, accountId, provider: 'codex' as const, createdAt: end }
         const text = codexAssistantText(item)
         if (text?.trim()) {
-          reply = { ...base, text, sourceIds: [id] }
+          reply = { ...base, text, sourceIds: [id], ...(typeof item.phase === 'string' ? { phase: item.phase } : {}) }
           items.push(reply)
         } else {
           const activity = codexActivityWithDiffs(item)
-          if (activity && showToolOutput) {
-            if (item.type === 'commandExecution') {
-              activity.input = item.command
-              activity.output = item.aggregatedOutput
-            }
-            if (item.type === 'mcpToolCall' || item.type === 'dynamicToolCall') {
-              activity.input = item.arguments
-              activity.output = item.error ?? item.result ?? item.contentItems
-            }
-          }
           if (activity) items.push({ ...base, role: 'activity', text: '', activity })
           if (item?.type === 'fileChange' && item.status === 'completed')
             for (const f of fileChangeList(item.changes)) changes.add(f.path, f.change)
@@ -329,7 +319,10 @@ export function parseCodexTurns(turns: unknown[], accountId: string, cwd = proce
     }
     if (reply && changes.list().length) reply.files = changes.list()
     const lastLead = items.findLast(message => message.role === 'lead' || message.role === 'activity')
-    if (lastLead) lastLead.elapsedMs = codexTurnElapsed(turn)
+    if (lastLead) {
+      lastLead.elapsedMs = codexTurnElapsed(turn)
+      if (typeof turn.status === 'string' && turn.status !== 'inProgress') lastLead.turnStatus = turn.status
+    }
     out.push(...(hideReply ? items.filter(message => message.role !== 'lead' && message.role !== 'activity') : items))
   }
   return out.map(message => {

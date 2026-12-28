@@ -55,6 +55,10 @@ export interface Message { sessionId?: string; id: string; role: 'user' | 'lead'
   taskId?: string
   activity?: TranscriptActivity
   elapsedMs?: number
+  /** Codex agentMessage의 공식 phase */
+  phase?: string
+  /** 끝난 Codex 턴의 공식 상태. 그 턴의 마지막 항목에만 붙는다(elapsedMs와 같은 자리) */
+  turnStatus?: string
   /** 이 메시지가 담고 있는 공식 기록 ID들(Claude 기록 uuid, Codex 항목 id·clientId). 진행 중 항목을 공식 기록으로 바꿀 때 쓴다 */
   sourceIds?: string[]
   /** 리드 바꾸기 구분선: 새 리드 첫 입력이 가리키는 직전 리드 세션(공식 기록을 따라 읽는다) */
@@ -71,7 +75,16 @@ export function applyEchoMessages(messages: Message[], echoed: Message[], before
   return next
 }
 
-export type TranscriptEvent = Extract<AiEvent, { t: 'text' | 'reply' | 'activity' }>
+export type TranscriptEvent = Extract<AiEvent, { t: 'text' | 'reply' | 'activity' | 'toolOutput' }>
+
+const OUTPUT_LIMIT = 20_000
+const OUTPUT_TRUNCATED = '[output truncated]\n'
+/** Codex 데스크톱 앱 26.1218.6710.0과 같은 실시간 출력 버퍼: 최근 20,000자만 두고, 앞을 버렸으면 맨 앞에 표시한다 */
+export function appendCommandOutput(current: string, delta: string): string {
+  const cut = current.startsWith(OUTPUT_TRUNCATED)
+  const text = (cut ? current.slice(OUTPUT_TRUNCATED.length) : current) + delta
+  return (cut || text.length > OUTPUT_LIMIT || delta.length >= OUTPUT_LIMIT ? OUTPUT_TRUNCATED : '') + text.slice(-OUTPUT_LIMIT)
+}
 
 /** Apply official items in arrival order and update existing rows by ID. */
 export function applyTranscriptEvent(messages: Message[], event: TranscriptEvent,
@@ -80,11 +93,21 @@ export function applyTranscriptEvent(messages: Message[], event: TranscriptEvent
   const target = messages.findIndex(message => message.id === event.id ||
     (event.t === 'reply' && message.id === event.replaces))
   const old = messages[target]
+  if (event.t === 'toolOutput') {
+    if (!old?.activity) return messages
+    const output = event.append ? appendCommandOutput(typeof old.activity.output === 'string' ? old.activity.output : '', event.text) : event.text
+    return messages.with(target, { ...old, activity: { ...old.activity, output } })
+  }
   const message: Message = { ...old, id: event.id, role: event.t === 'activity' ? 'activity' : 'lead', kind: null, accountId, provider,
     createdAt: old?.createdAt ?? createdAt,
     text: event.t === 'activity' ? '' : event.t === 'text' ? (old?.text ?? '') + event.delta : event.text,
-    ...(event.t === 'activity' ? { activity: { ...old?.activity, ...event.activity } } : {}),
+    ...(event.t === 'activity' ? { activity: { ...old?.activity, ...event.activity } } : event.phase ? { phase: event.phase } : {}),
     ...(event.t === 'reply' && event.replaces ? { sourceIds: [event.replaces] } : {}) }
+  // 시작 시각은 실행 중인 명령에만 쓴다(끝난 항목은 다시 연 기록과 같은 모양)
+  if (message.activity?.startedAtMs !== undefined && message.activity.status !== 'inProgress') {
+    const { startedAtMs: _startedAtMs, ...activity } = message.activity
+    message.activity = activity
+  }
   if (target < 0) return [...messages, message]
   const next = messages.slice()
   next[target] = message

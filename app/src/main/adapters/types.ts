@@ -53,6 +53,19 @@ export interface TranscriptActivity {
   exitCode?: number
   thinking?: string
   imagePath?: string
+  /** Codex ThreadItem 값(받은 그대로). output은 aggregatedOutput·result·contentItems, input은 arguments */
+  command?: string
+  commandActions?: unknown[]
+  cwd?: string
+  /** 실행 중일 때만: item/started가 알려 준 시작 시각 */
+  startedAtMs?: number
+  changes?: { path: string; change: 'create' | 'edit' | 'delete' }[]
+  error?: unknown
+  appName?: string
+  mcpAppResourceUri?: string
+  namespace?: string
+  query?: string
+  action?: unknown
   /** 서브에이전트 시작 줄: 공식 작업 ID(Claude agentId, Codex agentThreadId) */
   taskId?: string
   /** Codex 협업 도구가 대상으로 삼은 공식 스레드 ID */
@@ -125,13 +138,41 @@ export function claudeActivityResult(block: any): 'failed' | 'completed' | undef
   return error ? 'failed' : 'completed'
 }
 
+const codexActivityTypes = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
+  'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'contextCompaction'])
+/** 작업 줄로 그리지 않는 공식 항목. 여기에도 위에도 없는 종류는 받은 이름과 내용 그대로 보인다 */
+const codexOtherTypes = new Set(['userMessage', 'agentMessage', 'plan', 'reasoning', 'hookPrompt', 'sleep', 'enteredReviewMode', 'exitedReviewMode'])
+
+/** 종류별 공식 내용. 없는 값은 넣지 않는다 */
+function codexItemContent(item: any): Partial<TranscriptActivity> {
+  const text = (key: string, value: unknown) => typeof value === 'string' && value ? { [key]: value } : {}
+  const value = (key: string, content: unknown) => content === undefined || content === null ? {} : { [key]: content }
+  switch (item.type) {
+    case 'commandExecution': return {
+      ...text('command', item.command), ...text('cwd', item.cwd),
+      ...(Array.isArray(item.commandActions) ? { commandActions: item.commandActions } : {}), ...value('output', item.aggregatedOutput)
+    }
+    case 'fileChange': return item.changes ? { changes: fileChangeList(item.changes) } : {}
+    case 'mcpToolCall': return {
+      ...value('input', item.arguments), ...value('output', item.result), ...value('error', item.error),
+      ...text('appName', item.appContext?.appName ?? item.appContext?.connectorId), ...text('mcpAppResourceUri', item.mcpAppResourceUri)
+    }
+    case 'dynamicToolCall': return { ...text('namespace', item.namespace), ...value('input', item.arguments), ...value('output', item.contentItems) }
+    case 'webSearch': return { ...text('query', item.query), ...value('action', item.action) }
+    default: return {}
+  }
+}
+
 export function codexActivity(item: any): TranscriptActivity | undefined {
   if (item?.type === 'functionCallOutput') {
     const output = codexFunctionOutput(item)
     return output === undefined ? undefined : { type: item.type, name: item.type, output }
   }
-  if (!item || !['commandExecution', 'fileChange', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
-    'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'contextCompaction'].includes(item.type)) return
+  if (typeof item?.type !== 'string' || !item.type || codexOtherTypes.has(item.type)) return
+  if (!codexActivityTypes.has(item.type)) {
+    const { id: _id, type, status, ...content } = item
+    return { type, name: type, ...(typeof status === 'string' ? { status } : {}), ...(Object.keys(content).length ? { input: content } : {}) }
+  }
   // Generated app-server v2 ThreadItem and ImageGenerationItem types.
   const imagePath = item.type === 'imageView' ? item.path :
     item.type === 'imageGeneration' && !item.failure ? item.savedPath : undefined
@@ -145,6 +186,7 @@ export function codexActivity(item: any): TranscriptActivity | undefined {
     ...(item.type === 'commandExecution' && Number.isInteger(item.exitCode) ? { exitCode: item.exitCode } : {}),
     ...(typeof item.status === 'string' ? { status: item.status } :
       item.type === 'subAgentActivity' && typeof item.kind === 'string' ? { status: item.kind } : {}),
+    ...codexItemContent(item),
     ...(item.type === 'subAgentActivity' && item.kind === 'started' && typeof item.agentThreadId === 'string' ? { taskId: item.agentThreadId } : {}),
     ...(item.type === 'collabAgentToolCall' ? {
       agentThreadIds: [...new Set<string>([
@@ -193,8 +235,9 @@ export type AiErrorCode = 'not_logged_in' | 'limit' | 'model' | 'process' | 'oth
 export type AiEvent =
   | { t: 'user'; id: string; clientId?: string; text: string; images?: string[]; display?: import('../../shared/ipc-types').Message[]; beforeId?: string; pendingSends?: string[]; requestId?: string; acknowledged?: boolean }
   | { t: 'inputSettled'; ids: string[]; pendingSends?: string[] }
-  | { t: 'text'; id: string; delta: string }
-  | { t: 'reply'; id: string; replaces?: string; text: string }
+  /** phase: Codex agentMessage의 공식 구분(commentary·final_answer) */
+  | { t: 'text'; id: string; delta: string; phase?: string }
+  | { t: 'reply'; id: string; replaces?: string; text: string; phase?: string }
   /** AI가 알려 준 생각 내용(답이 아님, 저장하지 않음). section: 새 생각 덩어리 시작 */
   | { t: 'activity'; id: string; activity: TranscriptActivity }
   | { t: 'thinking'; delta: string; section?: boolean }
@@ -208,7 +251,8 @@ export type AiEvent =
   | { t: 'usage'; usage: Usage }
   | { t: 'context'; context: ContextUsage }
   | { t: 'suggestion'; text: string }
-  | { t: 'done'; text: string; elapsedMs?: number }
+  /** turnStatus: Codex turn/completed의 공식 turn.status */
+  | { t: 'done'; text: string; elapsedMs?: number; turnStatus?: string }
   /** 진행 알림(압축·재시도·모델 변경·경고). kind = 공식 메시지 이름, label = 한울의 짧은 한국어 이름, text·detail = 공식 값 그대로 */
   | { t: 'notice'; kind: string; label: string; text: string; detail?: string }
   | { t: 'error'; code: AiErrorCode; message: string; blocked?: UsageBlock }

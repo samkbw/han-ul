@@ -42,8 +42,7 @@ test('공식 항목의 파일명과 추가·삭제·수정 내용을 표시한�
 
 test('지금 쓰는 카드에 연결되고 색은 테마 변수만 쓴다', () => {
   for (const f of ['components/ChatActivity.tsx', 'components/ActiveChatProgress.tsx']) assert.match(readFileSync(join(dir, f), 'utf8'), /<ProgressDiffs /, f)
-  const activity = readFileSync(join(dir, 'components/ChatActivity.tsx'), 'utf8')
-  assert.equal([...activity.matchAll(/<ProgressDiffs diffs=\{activity\.diffs\}/g)].length, 3)
+  for (const f of ['components/ChatActivity.tsx', 'components/CodexActivity.tsx']) assert.match(readFileSync(join(dir, f), 'utf8'), /<ProgressDiffs diffs=\{activity\.diffs\}/, f)
   const css = readFileSync(join(dir, 'styles.css'), 'utf8')
   for (const sel of ['.diff-add', '.diff-del']) {
     const rule = css.slice(css.indexOf(`${sel} {`), css.indexOf('}', css.indexOf(`${sel} {`)))
