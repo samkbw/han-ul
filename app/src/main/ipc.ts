@@ -181,7 +181,7 @@ export interface WindowOpener { newMain(): void; openMain(): Promise<void>; open
 const reads = new TranscriptReads()
 
 export function registerLanguageIpc(): void {
-  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => reads.closing ? undefined : activeLanguage())
+  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => activeLanguage())
 }
 
 export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, windows: WindowRoles, opener: WindowOpener,
@@ -388,7 +388,6 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   conversations.orchestra.addonTools = addons.tools
   events.on('turn.finished', ({ conversationId }) => addons.turnFinished(conversationId))
   ipcMain.handle(ADDON_CALL_CHANNEL, async (event, method: unknown, args: unknown): Promise<IpcResult<unknown>> => {
-    if (reads.closing) return { ok: false, error: t('main:exiting') }
     try { return { ok: true, data: await logOp('addons', `화면 요청 ${String(method)}`, () => addons.call(event, method, args)) } }
     catch (e) { return { ok: false, error: errMsg(e) } }
   })
@@ -1529,7 +1528,6 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     const fn = handlers[channel] as (...a: unknown[]) => unknown
     ipcMain.handle(channel, (e, ...args: unknown[]): Promise<IpcResult<unknown>> => callers.run(registry.fromSender(e.sender), async (): Promise<IpcResult<unknown>> => {
       const t0 = performance.now()
-      if (reads.closing) return { ok: false, error: t('main:exiting') }
       const quiet = QUIET.includes(channel)
       const desc = ipcDescription(channel, args)
       if (!quiet) log.info('ipc', `${desc} start`)
