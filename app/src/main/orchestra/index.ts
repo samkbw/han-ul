@@ -46,8 +46,9 @@ const DISPATCH_KEYS = new Set<string>(['title', 'prompt', 'files', 'readOnly', '
 export class Orchestra {
   readonly bridge = new Bridge()
   scheduleTools?: {
+    start(conversationId: string, id: string, date: string): unknown
     setNotifications(id: string, enabled: boolean): boolean
-    add(input: unknown): unknown; list(offset?: number): unknown; complete(id: string, date: string): unknown
+    add(input: unknown): unknown; list(offset?: number): unknown
     search(query?: string, offset?: number): unknown; change(id: string, date: string, input: unknown): unknown
     drop(id: string, date?: string): unknown; mark(id: string, date: string, state: import('../schedule/repository').OccurrenceState | 'pending'): unknown
   }
@@ -466,7 +467,8 @@ export class Orchestra {
       if (name === 'change_schedule') return this.scheduleTools.change(args.id, args.occurrenceDate, args)
       if (name === 'mark_schedule') return this.scheduleTools.mark(args.id, args.date, args.state)
       if (name === 'drop_schedule') return this.scheduleTools.drop(args.id, args.date)
-      if (name === 'complete_schedule') return this.scheduleTools.complete(args.id, args.date)
+      if (name === 'start_schedule') return this.scheduleTools.start(id, args.id, args.date)
+      if (name === 'complete_schedule') return this.scheduleTools.mark(args.id, args.date, 'complete')
     }
     if (this.addonTools && Object.hasOwn(this.addonTools, name)) return this.addonTools[name](id, args)
     if (name === 'switch_lead') return this.switchLead(id, args.provider, args.model, args.account)

@@ -6,6 +6,7 @@ import { SidebarTabs, SidebarToggle, type SidebarView } from './SidebarTabs'
 import { Explorer } from './Explorer'
 import { gitChanges } from '../gitColor'
 import { GitPanel, type OpenGitDiff } from './GitPanel'
+import { useSchedulePanel } from '../schedule/useSchedulePanel'
 import { ScheduleTools } from '../schedule/MiniSchedule'
 import './sidePanel.css'
 
@@ -25,18 +26,18 @@ export function SidePanel({ view, open, onToggle, onView, workerRunning, explore
   gitError?: string
   gitBranch?: GitBranch
   onOpenDiff?: OpenGitDiff
-  scheduleTools?: Omit<ComponentProps<typeof ScheduleTools>, 'panel' | 'sidebar' | 'visible' | 'onPendingCount'>
+  scheduleTools?: Omit<ComponentProps<typeof ScheduleTools>, 'panel' | 'sidebar' | 'visible'>
 }) {
   const projectKey = explorer ? `${explorer.projectId}:${explorer.path}` : ''
   const [badge, setBadge] = useState<{ project: string; count?: number }>()
   const onCount = useCallback((count: number | undefined) => setBadge({ project: projectKey, count }), [projectKey])
   const fallbackCount = explorer?.gitMarks ? gitChanges(explorer.gitMarks).length : 0
   const count = badge?.project === projectKey ? badge.count ?? fallbackCount : fallbackCount
-  const [pendingNotices, setPendingNotices] = useState(0)
+  const { data: schedule } = useSchedulePanel()
   const toolPanel = view === 'schedule' || view === 'addons' ? view : null
   return <aside id="advanced-side-panel" className="advanced-side-panel" aria-label={t('workspace:sidebar')} hidden={!open}>
     <div className="sidebar-head">
-      <SidebarTabs active={view} onSelect={onView} workerRunning={workerRunning} changes={count} pendingNotices={pendingNotices} />
+      <SidebarTabs active={view} onSelect={onView} workerRunning={workerRunning} changes={count} scheduleTotal={schedule?.total} scheduleRed={schedule?.red} />
       <SidebarToggle open onToggle={onToggle} />
     </div>
     {notice}
@@ -50,7 +51,7 @@ export function SidePanel({ view, open, onToggle, onView, workerRunning, explore
           onOpenDiff={onOpenDiff} onCount={onCount} onChanged={explorer?.onRefreshGit} />
       </div>
       {scheduleTools && <div className="advanced-side-content" hidden={!toolPanel}>
-        <ScheduleTools {...scheduleTools} panel={toolPanel} sidebar visible={open} onPendingCount={setPendingNotices} />
+        <ScheduleTools {...scheduleTools} panel={toolPanel} sidebar visible={open} />
       </div>}
       {!toolPanel && view !== 'git' && (view !== 'explorer' || !explorer) && <div className="advanced-side-content">
         {view === 'explorer' && explorerFallback}

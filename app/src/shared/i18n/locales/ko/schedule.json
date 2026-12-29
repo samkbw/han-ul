@@ -1,4 +1,13 @@
 {
+  "startWork": "시작하기",
+  "resumeWork": "이어서 하기",
+  "viewChat": "대화 보기",
+  "answerWork": "답하기",
+  "changeDate": "날짜 바꾸기",
+  "setWorkDate": "날짜 정하기",
+  "behind": "{{count}}번 밀림",
+  "workCount": "일정 {{count}}건",
+  "noDate": "날짜 없음",
   "holidayResponse": "공휴일 API 응답 ",
   "holidayError": "공휴일 응답 형식 오류",
   "invalidDate": "조회할 날짜를 확인해 주세요.",

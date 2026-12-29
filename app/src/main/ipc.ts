@@ -176,6 +176,7 @@ export interface WindowOpener { newMain(): void; openMain(): Promise<void>; open
   settingsWindow?(): BrowserWindow | undefined
   /** 안 읽음 합이 바뀜(트레이·작업표시줄 배지) */ unreadChanged(total: number): void
   /** 알림에서 대화를 열 본창(없으면 만든다) */ mainForNotice(): BrowserWindow
+  startSchedule(id: string, date: string, roomId?: string): void
   /** 메신저 방을 연다: 방 창이 있으면 그 창, 없으면 미니 창 */ openMessengerRoom(roomId: string): void
   /** 미리 만들어 둔 창(예비 창): 창 목록에는 없지만 설정 변경(테마·글꼴·배율 등)은 받는다 */ spareWindows(): BrowserWindow[] }
 
@@ -421,7 +422,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   events.on('turn.finished', ({ conversationId, status }) => {
     if (status !== 'done') return
     const roomId = messenger.roomOfConversation(conversationId)
-    if (roomId && addUnread(roomId, 'AI 답')) messengerChanged()
+    if (roomId) addUnread(roomId, 'AI 답')
   })
   events.on('lead.changed', () => messengerChanged())
   // 방을 연 채로 숨었던 창이 다시 앞에 오면 읽은 것으로
@@ -448,17 +449,25 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     const conversation = room.conversationId ? await conversations.findMessengerConversation(room.projectId, room.conversationId) : null
     return { room, conversation }
   }
-  events.on('permission.requested', scheduleChanged)
-  events.on('permission.answered', scheduleChanged)
-  events.on('task.finished', ({ status }) => { if (status === 'question') scheduleChanged() })
+  const workChanged = () => { scheduleChanged(); messengerChanged() }
+  events.on('turn.started', workChanged)
+  events.on('turn.finished', workChanged)
+  events.on('permission.requested', workChanged)
+  events.on('permission.answered', workChanged)
+  events.on('task.finished', ({ status }) => { if (status === 'question') workChanged() })
   const question = db.prepare("SELECT 1 FROM tasks WHERE conversation_id=? AND status='question' LIMIT 1")
+  const working = (id: string) => conversations.isTurnActive(id)
   const waitingForReply = (id: string) => permissions.waitingForReply(id) || !!question.get(id)
+  const activeOccurrence = (id: string, date: string) => {
+    const item = scheduleDetail(schedules, id, date)
+    if (item.status && item.status !== 'later' || schedules.schedules().find(row => row.id === id)?.droppedAt)
+      throw new Error(t('main:scheduleInactive'))
+    return item
+  }
   const startOccurrence = async (id: string, date: string, provider?: Provider, accountId?: string, openOnly?: boolean,
     source?: ReturnType<MessengerRooms['room']>) => {
     const result = db.transaction(() => {
-      const item = scheduleDetail(schedules, id, date)
-      if (item.status && item.status !== 'later' || schedules.schedules().find(row => row.id === id)?.droppedAt)
-        throw new Error(t('main:scheduleInactive'))
+      const item = activeOccurrence(id, date)
       const projectId = source?.projectId ?? ensureWorkspace(db, app.getPath('home')).projectId
       const target = messenger.start(projectId, { scheduleId: id, date, title: item.title, body: item.notes ?? '' }, source?.id)
       const room = messenger.room(target)
@@ -509,11 +518,17 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   }
   conversations.orchestra.scheduleTools = {
     add: addSchedule,
+    start: (conversationId, id, date) => {
+      const item = activeOccurrence(id, date)
+      messenger.startInConversation(conversationId, id, date, item.title)
+      messengerChanged()
+      scheduleChanged()
+      return { id, date, started: true }
+    },
     list: (offset = 0) => {
       const { date, today, ongoing, upcoming, recent, older, more } = buildScheduleView(schedules, historyCount(offset))
       return { date, today, ongoing, upcoming, recent, older, more, unscheduled: readSchedulePanel(schedules, date, date.slice(0, 7) + '-01').unscheduled }
     },
-    complete: (id, date) => markSchedule(id, date, 'complete'),
     change: changeSchedule, drop: dropSchedule, mark: markSchedule, setNotifications: setScheduleNotifications,
     search: (query, offset) => searchScheduleRecords(schedules, query, historyCount(offset ?? 0))
   }
@@ -786,7 +801,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
         ? { ...room, preview: conversations.latestMessagePreview(room.conversationId), progress: workActivityLabel(conversations.leadWork(room.conversationId)) }
         : room)
     },
-    'messenger.alerts': roomId => ({ room: messenger.room(roomId), items: messenger.alerts(roomId) }),
+    'messenger.alerts': roomId => ({ room: messenger.room(roomId), items: messenger.alerts(roomId, waitingForReply, working) }),
     'messenger.accounts': () => (db.prepare('SELECT id FROM accounts').all() as { id: string }[]).map(row => row.id),
     'messenger.conversations': (projectId, accountId, ids) => conversations.messengerConversations(projectId, accountId, ids),
     'messenger.conversation': (projectId, id) => conversations.findMessengerConversation(projectId, id),
@@ -817,7 +832,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'messenger.attach': (roomId, conversationId) => { const room = messenger.attach(roomId, conversations.currentId(conversationId)); messengerChanged(); scheduleChanged(); return room },
     'messenger.touch': roomId => { const room = messenger.touch(roomId); messengerChanged(); return room },
     'messenger.complete': roomId => {
-      const room = messenger.complete(roomId, (id, date) => schedules.mark(id, date, 'complete'))
+      const room = messenger.complete(roomId, schedules)
       if (room.kind === 'schedule') scheduleScheduler.refresh()
       messengerChanged()
       return room
@@ -833,14 +848,14 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     },
     'schedule.view': (limit = 0) => buildScheduleView(schedules, 0, historyCount(limit)),
     'schedule.add': addSchedule,
-    'schedule.detail': (id, date) => scheduleDetail(schedules, id, date, waitingForReply),
+    'schedule.detail': (id, date) => scheduleDetail(schedules, id, date, waitingForReply, working),
     'schedule.overlaps': (date, time, endTime, id, recurrence) => checkScheduleOverlaps(schedules, date, time, endTime, id, recurrence),
     'schedule.openDetail': (id, date) => { scheduleDetail(schedules, id, date); opener.openScheduleDetail(id, date) },
     'schedule.change': changeSchedule,
     'schedule.setNotifications': setScheduleNotifications,
     'schedule.drop': dropSchedule,
     'schedule.holidays': year => holidays.read(app.getLocaleCountryCode().toUpperCase(), year),
-    'schedule.panel': (date, month, older) => readSchedulePanel(schedules, date, month, older, Date.now(), waitingForReply),
+    'schedule.panel': (date, month, older) => readSchedulePanel(schedules, date, month, older, Date.now(), waitingForReply, working),
     'schedule.search': (query, offset) => searchScheduleRecords(schedules, query, historyCount(offset ?? 0)),
     'schedule.mark': (id, date, state) => { markSchedule(id, date, state) },
     'schedule.dismiss': key => { schedules.dismiss(key); scheduleChanged() },
@@ -872,6 +887,10 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       roomViewing.set(win, roomId)
       tabPermissions.setViewing(win, roomId ? conversations.currentId(messenger.room(roomId).conversationId ?? '') || null : null)
       readRoom(win)
+    },
+    'window.startSchedule': (id, date) => {
+      const item = activeOccurrence(id, date)
+      opener.startSchedule(id, date, item.roomId ?? undefined)
     },
     'window.openRoom': roomId => { if (typeof roomId !== 'string' || !roomId) throw new Error(t('main:invalidRoom')); opener.openRoom(roomId) },
     'window.viewing': conversationId => { const w = caller(); if (w) { viewing.set(w, typeof conversationId === 'string' ? conversationId : null); tabPermissions.setViewing(w, typeof conversationId === 'string' ? conversationId : null) } },

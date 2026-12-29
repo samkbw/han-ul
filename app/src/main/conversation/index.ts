@@ -1651,7 +1651,6 @@ export class Conversations {
       return session
     }
   }
-  /** 총괄 세션을 연다(있으면 이어 하기). 역할 안내는 새 대화와 똑같이 넣는다. */
   private scheduleGuide(id?: string): string {
     if (!id) return ''
     const work = this.db.prepare(`SELECT p.schedule_id AS id,p.date FROM schedule_progress p
@@ -1659,6 +1658,7 @@ export class Conversations {
     return work ? t('main:scheduleWorkGuide', work) : ''
   }
 
+  /** 총괄 세션을 연다(있으면 이어 하기). 역할 안내는 새 대화와 똑같이 넣는다. */
   private async openLead(lead: { account: Account; cwd: string; model: string; effort?: string; title?: string }, rowId: string, resumeId?: string, conversationId?: string, separate = false, handoff?: string, prestart = false): Promise<Session> {
     const global = launchRules(this.db, lead.account)
     // 단독이면 팀 안내·일 맡기기 안내 없이 연다(대화 없는 미리 띄우기는 예전처럼)

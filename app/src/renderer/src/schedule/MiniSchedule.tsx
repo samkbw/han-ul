@@ -1,7 +1,7 @@
 import { t } from '../../../shared/i18n'
 import { formatNumber, formatScheduleDate, formatScheduleTime } from '../../../shared/i18n/format'
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { pendingScheduleNoticeCount, type Occurrence, type ScheduleView } from '../../../shared/schedule'
+import { type Occurrence, type ScheduleView } from '../../../shared/schedule'
 import type { Addon } from '@shared/addons'
 import type { Provider } from '@shared/ipc-types'
 import { api, errText } from '../api'
@@ -15,10 +15,10 @@ export type MiniToolPanel = 'schedule' | 'addons' | null
 export const ScheduleNoticeTarget = createContext<{ key: string } | undefined>(undefined)
 
 export function ScheduleTools({ panel, onPanel, onSuggest, onAddonInput, onOpenAddon, provider, projectId, accountId,
-  sidebar, mini = false, visible = true, onPendingCount }: {
+  sidebar, mini = false, visible = true }: {
   panel: MiniToolPanel; onPanel?: (panel: MiniToolPanel) => void; onSuggest: (message: string) => void
   onAddonInput: (message: string, make?: boolean) => void; onOpenAddon?: (addon: Addon) => void; provider?: Provider; projectId?: string | null; accountId?: string
-  sidebar?: boolean; mini?: boolean; visible?: boolean; onPendingCount?: (count: number) => void
+  sidebar?: boolean; mini?: boolean; visible?: boolean
 }) {
   const open = visible && panel === 'schedule'
   const [snapshot, setSnapshot] = useState<{ view: ScheduleView; target?: { key: string } }>()
@@ -40,14 +40,13 @@ export function ScheduleTools({ panel, onPanel, onSuggest, onAddonInput, onOpenA
       void scheduleRequest('일정 목록 읽기', () => api.invoke('schedule.view')).then(value => {
         if (active && request === latest) {
           setSnapshot({ view: value, target: sidebarTarget })
-          onPendingCount?.(pendingScheduleNoticeCount(value.pendingNotices))
         }
       }).catch(e => { if (active && request === latest) setError(errText(e)) })
     }
     const off = api.onScheduleChanged(refresh)
     refresh()
     return () => { active = false; off() }
-  }, [onPendingCount, sidebarTarget])
+  }, [sidebarTarget])
 
   function run(label: string, work: () => Promise<unknown>, done?: () => void) {
     setBusy(true)

@@ -29,6 +29,7 @@ import { closeNotices, initNotices, isNoticeWindow } from './notify/popup'
 import { badgeText, badgeImages, isBadgeWindow } from './notify/badge'
 /** 앱 창만(알림·배지 생성용 창, 미리 만들어 둔 예비 창 제외) */
 const appWindows = () => BrowserWindow.getAllWindows().filter(w => !isNoticeWindow(w) && !isBadgeWindow(w) && !isUpdateWindow(w) && !spares.has(w))
+import { START_SCHEDULE_EVENT } from '../shared/channels'
 import { OPEN_SCHEDULE_NOTICE_EVENT, type ScheduleNotice } from '../shared/schedule'
 import { OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT, roomOpenTarget } from '../shared/messenger'
 
@@ -186,7 +187,7 @@ async function openFromHeader(role: WindowRole): Promise<void> {
 }
 
 /** 일정 알림 카드: 미니 창에서 그 알림의 메신저 방(방이 없으면 일정 탭)을 연다 */
-function openScheduleNotice(key: string, roomId?: string): void {
+function openScheduleNotice(key: string, roomId?: string, start?: [string, string]): void {
   if (exiting) return
   logOpSync('schedule', `일정 알림에서 미니 창 열기 key=${key} room=${roomId ?? '-'}`, () => {
     // 그 방이 따로 창으로 열려 있으면 그 창을 앞으로
@@ -194,6 +195,7 @@ function openScheduleNotice(key: string, roomId?: string): void {
     if (roomId && roomWin && !roomWin.isDestroyed() && roomOpenTarget(roomId, [...roomWindows.keys()]) === 'window') { registry.focus(roomWin); log.info('messenger', `알림 카드에서 방 창 앞으로 room=${roomId}`); return }
     const win = bringWindow('mini', 'schedule notice')
     const reveal = () => {
+      if (start) return registry.send([win], START_SCHEDULE_EVENT, start)
       if (roomId) {
         registry.send([win], OPEN_MESSENGER_ROOM_EVENT, roomId)
         log.info('messenger', `알림 카드에서 방 열기 전달 room=${roomId} window=${win.id}`)
@@ -509,6 +511,7 @@ app.whenReady().then(async () => {
     unreadChanged: updateBadge,
     spareWindows: () => spares.all(),
     mainForNotice: () => bringWindow('main', 'notice'),
+    startSchedule: (id, date, roomId) => openScheduleNotice('-', roomId, [id, date]),
     openMessengerRoom: roomId => openScheduleNotice('-', roomId)
   }, notifySchedule)
   ipcMain.handle(WINDOW_ASSIGNMENT_CHANNEL, e => assignments.wait(e.sender.id))

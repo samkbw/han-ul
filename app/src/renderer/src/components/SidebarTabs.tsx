@@ -32,17 +32,17 @@ export function SidebarToggle({ open, onToggle }: { open: boolean; onToggle: () 
   </button>
 }
 
-export function SidebarTabs({ active, onSelect, workerRunning, changes, pendingNotices = 0 }: {
-  active: SidebarView; onSelect: (view: SidebarView) => void; workerRunning?: boolean; changes: number; pendingNotices?: number
+export function SidebarTabs({ active, onSelect, workerRunning, changes, scheduleTotal = 0, scheduleRed }: {
+  active: SidebarView; onSelect: (view: SidebarView) => void; workerRunning?: boolean; changes: number; scheduleTotal?: number; scheduleRed?: boolean
 }) {
   const keys: Partial<Record<SidebarView, string>> = { explorer: useKeyHint('explorer'), search: useKeyHint('search'), git: useKeyHint('git') }
   return <div className="sidebar-tabs" role="tablist" aria-label={t('workspace:sidebarTools')}>
     {views.map((view, index) => {
       const { label } = tabs[view]
       const running = view === 'conversations' && workerRunning
-      const count = view === 'git' ? changes : view === 'schedule' ? pendingNotices : 0
+      const count = view === 'git' ? changes : view === 'schedule' ? scheduleTotal : 0
       const hint = running ? t('workspace:chatTeamRunning') : !count ? label
-        : view === 'schedule' ? t('workspace:schedulePending', { total: count }) : t('workspace:gitChangeCount', { total: count })
+        : view === 'schedule' ? t('schedule:workCount', { count }) : t('workspace:gitChangeCount', { total: count })
       return <button key={view} type="button" role="tab" id={`sidebar-tab-${view}`} aria-label={label} title={hint + (keys[view] ?? '')}
         aria-description={hint === label ? undefined : hint} aria-selected={active === view} tabIndex={active === view ? 0 : -1}
         aria-controls="sidebar-view" onClick={() => onSelect(view)}
@@ -55,7 +55,7 @@ export function SidebarTabs({ active, onSelect, workerRunning, changes, pendingN
           document.getElementById(`sidebar-tab-${views[target]}`)?.focus()
         }}>
         <SidebarIcon name={view} />
-        {count > 0 && <span className={view === 'schedule' ? 'sidebar-schedule-badge' : 'sidebar-git-badge'} aria-hidden="true">{count}</span>}
+        {count > 0 && <span data-red={view === 'schedule' && scheduleRed || undefined} className={view === 'schedule' ? 'sidebar-schedule-badge' : 'sidebar-git-badge'} aria-hidden="true">{count}</span>}
         {running && <span className="sidebar-worker-dot" aria-hidden="true" />}
       </button>
     })}

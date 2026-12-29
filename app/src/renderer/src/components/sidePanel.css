@@ -39,7 +39,9 @@
 .sidebar-icon .sidebar-icon-fill { fill: currentColor; }
 
 .sidebar-git-badge, .sidebar-schedule-badge, .sidebar-worker-dot { position: absolute; top: 1px; right: 1px; border: 1px solid var(--bg); border-radius: 999px; }
-.sidebar-git-badge, .sidebar-schedule-badge { min-width: 14px; padding: 0 2px; background: var(--accent-soft); color: var(--fg); font-size: 9px; line-height: 12px; }
+.sidebar-schedule-badge { background: var(--bg-hover); }
+.sidebar-git-badge { background: var(--accent-soft); }
+.sidebar-git-badge, .sidebar-schedule-badge { min-width: 14px; padding: 0 2px; color: var(--fg); font-size: 9px; line-height: 12px; }
 .sidebar-worker-dot { width: 8px; height: 8px; background: var(--accent); }
 
 .sidebar-view, .advanced-side-explorer { display: flex; flex: 1; flex-direction: column; min-height: 0; }

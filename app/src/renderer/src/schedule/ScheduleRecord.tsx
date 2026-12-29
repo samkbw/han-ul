@@ -1,3 +1,5 @@
+import { overdue } from './work'
+import { WorkActions } from './WorkActions'
 import { t } from '../../../shared/i18n'
 import { formatNumber, formatScheduleDate, formatScheduleTime } from '../../../shared/i18n/format'
 import { useId, useRef } from 'react'
@@ -35,11 +37,11 @@ export function positionSchedulePopover(menu: HTMLElement, button: HTMLButtonEle
 }
 
 export function scheduleRecordSummary(item: Occurrence): string {
-  return [dateLabel(item) || t('schedule:unscheduled'), timeLabel(item), recurrence(item), recordStatus(item)].filter(Boolean).join(' · ')
+  return [dateLabel(item) || t('schedule:unscheduled'), timeLabel(item), overdue(item), recurrence(item), recordStatus(item)].filter(Boolean).join(' · ')
 }
 
-export function ScheduleRecord({ item, disabled, onSeparate, onMark, onChange, onCopy, onRemove, suggestCompletion }: {
-  item: Occurrence; disabled: boolean
+export function ScheduleRecord({ run, item, disabled, onSeparate, onMark, onChange, onCopy, onRemove, suggestCompletion }: {
+  item: Occurrence; disabled: boolean; run: (work: () => Promise<void>) => void
   onSeparate: (item: Occurrence) => void
   onMark?: (item: Occurrence, state: 'complete' | 'pending' | 'later' | 'cancelled') => void
   onChange?: (item: Occurrence) => void; onCopy?: (item: Occurrence) => void
@@ -62,9 +64,11 @@ export function ScheduleRecord({ item, disabled, onSeparate, onMark, onChange, o
           : <span title={t('schedule:alertsOn')} role="img" aria-label={t('schedule:alertsOn')}>🔔</span>)}
         {indicator && (inactive || !onMark) && <span className="schedule-count">{indicator}</span>}</div>
       {item.notes && <details className="schedule-record-notes"><summary>{t('schedule:content')}</summary><p>{item.notes}</p></details>}
-      {item.date && <small className="muted">{[dateLabel(item), timeLabel(item), recurrence(item)].filter(Boolean).join(' · ')}</small>}
+      <small className="muted">{[dateLabel(item) || t('schedule:noDate'), timeLabel(item), overdue(item), recurrence(item)].filter(Boolean).join(' · ')}</small>
       {suggestCompletion && onMark && <div className="schedule-actions"><small>{t('schedule:doneQuestion')}</small><button className="small" disabled={disabled} onClick={() => onMark(item, 'later')}>{t('common:notYet')}</button></div>}
     </div>
+    {!inactive && !item.completed && onMark && onChange && <WorkActions item={item} disabled={disabled} run={run}
+      part="main" complete={() => onMark(item, 'complete')} change={() => onChange(item)} />}
     <button ref={trigger} className="icon-btn" popoverTarget={menu} aria-label={t('common:menuFor', { name: item.title })}>⋯</button>
     <div id={menu} popover="auto" className="schedule-menu" onToggle={event => positionSchedulePopover(event.currentTarget, trigger.current)}>
       <button className="small" popoverTarget={menu} popoverTargetAction="hide" onClick={() => onSeparate(item)}>{t('common:details')}</button>

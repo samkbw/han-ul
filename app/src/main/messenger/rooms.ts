@@ -2,6 +2,7 @@
 import { t } from '../../shared/i18n'
 import { createHash, randomUUID } from 'node:crypto'
 import { localDay } from '../../shared/scheduleDate'
+import type { ScheduleRepository } from '../schedule/repository'
 import type { DB } from '../store/db'
 import { readSetting, saveSetting } from '../store/settings'
 import { log, logOpSync } from '../log'
@@ -15,6 +16,10 @@ type RoomRow = Omit<MessengerRoom, 'autoDone' | 'reopened'> & { autoDone: number
 const toRoom = (row: RoomRow): MessengerRoom => ({ ...row, autoDone: !!row.autoDone, reopened: !!row.reopened })
 
 export interface ScheduleAlertInput { overdueCount?: number; endReminder?: boolean; scheduleId: string; date: string; title: string; body: string; summaryGroup?: MessengerAlert['summaryGroup'] }
+
+export function completeRoom(db: DB, roomId: string, now: number): void {
+  db.prepare('UPDATE messenger_rooms SET completed_at=?, auto_done=0 WHERE id=?').run(now, roomId)
+}
 
 export class MessengerRooms {
   constructor(private db: DB) {}
@@ -61,20 +66,23 @@ export class MessengerRooms {
       FROM messenger_rooms r WHERE project_id=?`).all(projectId) as (RoomRow & { alertPreview: string | null })[])
       .map(({ alertPreview, ...row }) => alertPreview == null ? toRoom(row) : { ...toRoom(row), preview: alertPreview })
   }
-  alerts(roomId: string): MessengerAlert[] {
+  alerts(roomId: string, waiting?: (id: string) => boolean, working?: (id: string) => boolean): MessengerAlert[] {
     return (this.db.prepare(`SELECT a.id, a.room_id AS roomId, a.schedule_id AS scheduleId, a.schedule_date AS scheduleDate, a.title, a.body,
       a.created_at AS createdAt, a.delivered, a.summary_group AS summaryGroup,
-      a.overdue_count AS overdueCount, p.room_id AS workRoomId, p.schedule_id IS NOT NULL AS started,
+      a.overdue_count AS overdueCount, p.room_id AS workRoomId, r.conversation_id AS conversationId, p.schedule_id IS NOT NULL AS started,
       CASE WHEN s.id IS NULL OR (s.repeat='once' AND s.date<>a.schedule_date) THEN 'deleted'
         WHEN s.dropped_at IS NOT NULL THEN 'dropped' ELSE st.state END AS status,
       s.id IS NOT NULL AND (s.repeat<>'once' OR s.date=a.schedule_date) AND s.dropped_at IS NULL
         AND (st.state IS NULL OR st.state='later') AS actionable
       FROM messenger_alerts a LEFT JOIN schedules s ON s.id=a.schedule_id
       LEFT JOIN schedule_progress p ON p.schedule_id=a.schedule_id AND p.date=a.schedule_date
+      LEFT JOIN messenger_rooms r ON r.id=p.room_id
       LEFT JOIN schedule_occurrence_states st ON st.schedule_id=a.schedule_id AND st.date=a.schedule_date
       WHERE a.room_id=? ORDER BY a.created_at`).all(roomId) as
-      (Omit<MessengerAlert, 'delivered' | 'started' | 'actionable'> & { delivered: number; started: number; actionable: number })[])
-      .map(row => ({ ...row, delivered: !!row.delivered, started: !!row.started, actionable: !!row.actionable }))
+      (Omit<MessengerAlert, 'delivered' | 'started' | 'actionable'> & { conversationId: string | null; delivered: number; started: number; actionable: number })[])
+      .map(({ conversationId, ...row }) => ({ ...row,
+        waiting: !!conversationId && !!waiting?.(conversationId), working: !!conversationId && !!working?.(conversationId),
+        delivered: !!row.delivered, started: !!row.started, actionable: !!row.actionable }))
   }
 
   endReminder(roomId: string, alertId?: string) {
@@ -96,10 +104,10 @@ export class MessengerRooms {
     return this.room(id)
   }
   private unused(projectId: string) {
-    return this.db.prepare(`SELECT id,summary_signature AS signature,created_at AS createdAt FROM messenger_rooms
+    return this.db.prepare(`SELECT id,summary_signature AS signature FROM messenger_rooms
       WHERE project_id=? AND kind='schedule' AND conversation_id IS NULL AND schedule_id IS NULL
       AND completed_at IS NULL AND superseded_by IS NULL ORDER BY last_active_at DESC LIMIT 1`)
-      .get(projectId) as { id: string; signature: string | null; createdAt: number } | undefined
+      .get(projectId) as { id: string; signature: string | null } | undefined
   }
 
   private insertAlert(roomId: string, input: ScheduleAlertInput, now: number) {
@@ -133,16 +141,37 @@ export class MessengerRooms {
       const reuse = source && source.projectId === projectId && source.kind !== 'chat' && !source.conversationId &&
         source.completedAt === null && !source.supersededBy && (!source.scheduleId || source.scheduleId === scheduleId && source.scheduleDate === date)
       const id = reuse ? source.id : randomUUID()
-      if (reuse) this.db.prepare(`UPDATE messenger_rooms SET title=?,schedule_id=?,schedule_date=?,summary_signature=NULL,last_active_at=? WHERE id=?`)
-        .run(title, scheduleId, date, now, id)
+      if (reuse) this.assignRoom(id, scheduleId, date, title, now)
       else {
         this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,schedule_id,schedule_date,title,created_at,last_active_at)
           VALUES(?,'schedule',?,?,?,?,?,?)`).run(id, projectId, scheduleId, date, title, now, now)
         this.insertAlert(id, { ...input, summaryGroup: 'notes' }, now)
       }
-      this.db.prepare(`INSERT INTO schedule_progress(schedule_id,date,room_id) VALUES(?,?,?)
-        ON CONFLICT(schedule_id,date) DO UPDATE SET room_id=excluded.room_id`).run(scheduleId, date, id)
+      this.linkProgress(id, scheduleId, date)
       return id
+    })())
+  }
+
+  private assignRoom(id: string, scheduleId: string, date: string, title: string, now: number) {
+    this.db.prepare('UPDATE messenger_rooms SET title=?,schedule_id=?,schedule_date=?,summary_signature=NULL,last_active_at=? WHERE id=?')
+      .run(title, scheduleId, date, now, id)
+  }
+
+  private linkProgress(id: string, scheduleId: string, date: string) {
+    this.db.prepare(`INSERT INTO schedule_progress(schedule_id,date,room_id) VALUES(?,?,?)
+      ON CONFLICT(schedule_id,date) DO UPDATE SET room_id=excluded.room_id`).run(scheduleId, date, id)
+  }
+
+  startInConversation(conversationId: string, scheduleId: string, date: string, title: string): void {
+    logOpSync('messenger', '대화에 일정 연결', () => this.db.transaction(() => {
+      const id = this.roomOfConversation(conversationId)
+      const room = id && this.room(id)
+      if (!room || room.kind === 'chat' || room.completedAt !== null || room.supersededBy) throw new Error(t('main:scheduleAlertOnly'))
+      if (room.scheduleId && (room.scheduleId !== scheduleId || room.scheduleDate !== date)) throw new Error(t('main:scheduleRoomBusy'))
+      const other = this.db.prepare('SELECT 1 FROM schedule_progress WHERE schedule_id=? AND date=? AND room_id<>?').get(scheduleId, date, id)
+      if (other) throw new Error(t('main:scheduleOtherRoom'))
+      this.assignRoom(room.id, scheduleId, date, title, Date.now())
+      this.linkProgress(room.id, scheduleId, date)
     })())
   }
 
@@ -150,16 +179,20 @@ export class MessengerRooms {
     return logOpSync('messenger', '일정 안내 방 기록', () => this.db.transaction(() => {
       const fingerprint = createHash('sha256').update(signature).digest('hex')
       const last = this.unused(projectId)
-      if (last?.signature === fingerprint && localDay(last.createdAt) === localDay(now)) return undefined
-      const id = randomUUID()
-      this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,title,summary_signature,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?,?)`)
-        .run(id, projectId, title, fingerprint, now, now)
-      // 시간 알림은 원래 기록을 보존하고 새 모음에도 전달한다.
-      if (last) this.db.prepare(`INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,end_reminder)
-        SELECT lower(hex(randomblob(16))),?,schedule_id,schedule_date,title,body,created_at,end_reminder
-        FROM messenger_alerts WHERE room_id=? AND summary_group IS NULL`).run(id, last.id)
+      const id = last?.id ?? randomUUID()
+      if (last) {
+        if (last.signature === fingerprint) {
+          const summary = this.db.prepare('SELECT created_at AS at FROM messenger_alerts WHERE room_id=? AND summary_group IS NOT NULL LIMIT 1')
+            .get(id) as { at: number } | undefined
+          if (summary && localDay(summary.at) === localDay(now)) return undefined
+        }
+        this.db.prepare('DELETE FROM messenger_alerts WHERE room_id=? AND summary_group IS NOT NULL').run(id)
+        this.db.prepare('UPDATE messenger_rooms SET title=?,summary_signature=?,last_active_at=? WHERE id=?').run(title, fingerprint, now, id)
+      } else {
+        this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,title,summary_signature,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?,?)`)
+          .run(id, projectId, title, fingerprint, now, now)
+      }
       for (const input of inputs) this.insertAlert(id, input, now)
-      if (last) this.db.prepare('UPDATE messenger_rooms SET superseded_by=?,completed_at=COALESCE(completed_at,?),unread=0,auto_done=0 WHERE id=?').run(id, now, last.id)
       return id
     })())
   }
@@ -199,12 +232,12 @@ export class MessengerRooms {
     if (room.completedAt !== null) log.info('messenger', `글을 써서 방 다시 열림 room=${roomId} auto=${room.autoDone}`)
     return this.room(roomId)
   }
-  complete(roomId: string, markComplete: (scheduleId: string, date: string) => void, now = Date.now()): MessengerRoom {
+  complete(roomId: string, schedules: ScheduleRepository, now = Date.now()): MessengerRoom {
     return logOpSync('messenger', '방 완료', () => this.db.transaction(() => {
       const work = this.db.prepare('SELECT schedule_id AS id,date FROM schedule_progress WHERE room_id=?').get(roomId) as
         { id: string; date: string } | undefined
-      if (work) markComplete(work.id, work.date)
-      this.db.prepare('UPDATE messenger_rooms SET completed_at=?, auto_done=0 WHERE id=?').run(now, roomId)
+      if (work) schedules.mark(work.id, work.date, 'complete', now)
+      else completeRoom(this.db, roomId, now)
       return this.room(roomId)
     })())
   }

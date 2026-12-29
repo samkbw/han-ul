@@ -1,6 +1,6 @@
 import {
   DISPLAY_LANGUAGE_CHANNEL, BROWSER_EVENT, SUBAGENT_TRANSCRIPT_EVENT, CHAT_TABS_EVENT, OPEN_SCHEDULE_NOTICE_EVENT,
-  SCHEDULE_EVENT, ADDONS_EVENT, ADDON_INPUT_EVENT, MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT,
+  START_SCHEDULE_EVENT, SCHEDULE_EVENT, ADDONS_EVENT, ADDON_INPUT_EVENT, MESSENGER_EVENT, OPEN_MESSENGER_ROOM_EVENT, ROOM_WINDOWS_EVENT,
   UPDATE_SETTINGS_CHANNEL, UPDATE_STATE_EVENT, UPDATE_STATE_CHANNEL, UPDATE_CHECK_CHANNEL, UPDATE_RESTART_CHANNEL,
   UPDATE_DEFER_CHANNEL, UPDATE_RELEASE_CHANNEL, UPDATE_CLOSE_CHANNEL, TERMINAL_EVENT, GIT_CLONE_EVENT,
   FS_CHANGED_EVENT, GIT_CHANGED_EVENT, CHAT_EVENT, PERMISSION_EVENT, TAB_PERMISSION_EVENT, CONFIRM_EVENT,
@@ -23,6 +23,12 @@ let openScheduleNotice: ((key: string) => void) | undefined
 ipcRenderer.on(OPEN_SCHEDULE_NOTICE_EVENT, (_event, key: string) => {
   if (openScheduleNotice) openScheduleNotice(key)
   else pendingScheduleNotice = key
+})
+let pendingStart: [string, string] | undefined
+let startSchedule: ((scheduleId: string, date: string) => void) | undefined
+ipcRenderer.on(START_SCHEDULE_EVENT, (_event, request: [string, string]) => {
+  if (startSchedule) startSchedule(...request)
+  else pendingStart = request
 })
 let pendingMessengerRoom: string | undefined
 let openMessengerRoom: ((roomId: string) => void) | undefined
@@ -57,6 +63,14 @@ const api: Api = {
     const h = () => cb()
     ipcRenderer.on(MESSENGER_EVENT, h)
     return () => { ipcRenderer.removeListener(MESSENGER_EVENT, h) }
+  },
+  onStartSchedule(cb) {
+    startSchedule = cb
+    if (pendingStart) {
+      cb(...pendingStart)
+      pendingStart = undefined
+    }
+    return () => { if (startSchedule === cb) startSchedule = undefined }
   },
   onOpenMessengerRoom(cb) {
     openMessengerRoom = cb

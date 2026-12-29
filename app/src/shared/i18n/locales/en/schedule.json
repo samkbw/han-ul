@@ -1,4 +1,13 @@
 {
+  "startWork": "Start",
+  "resumeWork": "Resume",
+  "viewChat": "View chat",
+  "answerWork": "Reply",
+  "changeDate": "Change date",
+  "setWorkDate": "Set date",
+  "behind": "{{count}} overdue",
+  "workCount": "Schedule ({{count}})",
+  "noDate": "No date",
   "holidayResponse": "Holiday API response: ",
   "holidayError": "Invalid holiday data.",
   "invalidDate": "Check the date.",

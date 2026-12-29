@@ -446,10 +446,14 @@ test('v30은 기존 시간 알림 값과 발송 기록을 옮기고 v29 백업�
 })
 
 test('일정 도구는 리드가 쓰고 워커 목록에는 없다', () => {
-  for (const name of ['add_schedule', 'list_schedules', 'complete_schedule', 'search_schedules', 'change_schedule', 'mark_schedule', 'drop_schedule']) {
+  for (const name of ['add_schedule', 'list_schedules', 'start_schedule', 'complete_schedule', 'search_schedules', 'change_schedule', 'mark_schedule', 'drop_schedule']) {
     assert.ok(leadTools.some(tool => tool.name === name))
     assert.ok(!workerTools.some(tool => tool.name === name))
   }
+  const start = leadTools.find(tool => tool.name === 'start_schedule')!
+  assert.deepEqual(start.inputSchema.required, ['id', 'date'])
+  assert.match(start.description, /alert room.*Ask if unclear or before switching/)
+  assert.match(leadTools.find(tool => tool.name === 'complete_schedule')!.description, /wait for agreement.*explicitly requests/)
   for (const name of ['add_schedule', 'change_schedule']) {
     const properties = leadTools.find(tool => tool.name === name)?.inputSchema.properties as Record<string, unknown>
     assert.ok(properties.endDate)
@@ -651,7 +655,7 @@ test('모음과 패널은 지난 반복 회차를 묶고 진행·오늘·할 일
     assert.equal(panel().total, 4)
     assert.equal(panel().total, summary().length)
     assert.equal(panel().red, true)
-    assert.deepEqual(panel().past.map(row => [row.date, row.overdueCount]), [['2026-12-07', 7]])
+    assert.deepEqual(panel().past.map(row => [row.date, row.overdueCount]), [['2026-12-07', 10]])
     assert.equal(panel().todayItems[0].id, daily.id)
     assert.equal(panel().unscheduled[0].id, task.id)
     repo.settings({ showPast: false })
@@ -690,5 +694,40 @@ test('v31은 기존 대화가 있는 일정 방만 진행 중으로 연결하고
     assert.equal(rooms.alerts('work')[0].title, '원본')
     assert.equal(rooms.alerts('idle')[0].started, false)
     assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally { db.close() }
+})
+
+test('시작한 반복 회차를 옮기면 새 일정에 진행 기록과 방이 이어진다', () => {
+  const db = openDb(':memory:')
+  try {
+    const repo = new ScheduleRepository(db)
+    const rooms = new MessengerRooms(db)
+    const daily = repo.add({ title: '반복', date, repeat: 'daily' })
+    const room = rooms.start('p', { scheduleId: daily.id, date, title: daily.title, body: '' })
+    rooms.attach(room, 'chat')
+    const next = repo.change(daily.id, date, { title: '변경', date: '2026-12-11' })
+    assert.notEqual(next.id, daily.id)
+    assert.deepEqual([...repo.progress().values()].map(p => [p.id, p.date, p.roomId, p.conversationId]), [[next.id, next.date, room, 'chat']])
+    assert.equal(rooms.room(room).scheduleId, next.id)
+    assert.equal(rooms.room(room).scheduleDate, next.date)
+    const panel = (active: boolean) => readSchedulePanel(repo, date, '2026-12-01', false, at('12:00'), () => false, id => active && id === 'chat')
+    assert.equal(panel(true).ongoing![0].working, true)
+    assert.equal(panel(false).ongoing![0].working, false)
+  } finally { db.close() }
+})
+
+test('기간 밖에만 밀린 일정은 한 번 세고 전체 보기에서만 합계에 넣는다', () => {
+  const db = openDb(':memory:')
+  try {
+    const repo = new ScheduleRepository(db)
+    repo.settings({ pastDays: 1 })
+    repo.add({ title: '매주', date: '2026-11-04', repeat: 'weekly', weekdays: [3] })
+    repo.add({ title: '매일', date: '2026-12-04', repeat: 'daily' })
+    for (const all of [false, true]) {
+      const p = readSchedulePanel(repo, date, '2026-12-01', all, at('12:00'))
+      assert.equal(p.olderPending, 1)
+      assert.deepEqual(p.past.map(row => row.overdueCount), all ? [4, 5] : [4])
+      assert.equal(p.total, p.past.length + p.todayItems.length + p.ongoing!.length + p.unscheduled.length)
+    }
   } finally { db.close() }
 })

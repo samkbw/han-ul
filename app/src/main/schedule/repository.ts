@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { DEFAULT_SCHEDULE_SETTINGS, SCHEDULE_NOTICE_KINDS, defaultScheduleReminders, validScheduleTime, type Schedule, type RecurrenceOptions, type ScheduleNotice, type ScheduleSettings, type ScheduleReminder } from '../../shared/schedule'
+import { completeRoom } from '../messenger/rooms'
 import { logOpSync } from '../log'
 import type { DB } from '../store/db'
 import { readSetting, saveSetting } from '../store/settings'
@@ -137,14 +138,18 @@ export class ScheduleRepository {
     return this.db.transaction(() => {
       const item = this.schedules().find(row => row.id === id)
       if (!item || !occursOn(item, date) || item.droppedAt) throw new Error(t('schedule:missingEditEvent'))
-      if (item.repeat !== 'once') {
-        this.mark(id, date, 'cancelled')
-        return this.add(input && typeof input === 'object' ? { notifications: item.notifications, ...input } : input)
-      }
+      const recurring = item.repeat !== 'once'
       const status = this.states().get(occurrenceKey(id, date))
-      const next = this.add(input, Date.now(), item)
-      this.db.prepare('UPDATE schedule_progress SET date=? WHERE schedule_id=?').run(next.date, id)
-      this.db.prepare('UPDATE messenger_rooms SET schedule_date=? WHERE id IN (SELECT room_id FROM schedule_progress WHERE schedule_id=?)').run(next.date, id)
+      const next = recurring
+        ? this.add(input && typeof input === 'object' ? { notifications: item.notifications, ...input } : input)
+        : this.add(input, Date.now(), item)
+      this.db.prepare('UPDATE schedule_progress SET schedule_id=?,date=? WHERE schedule_id=? AND date=?').run(next.id, next.date, id, date)
+      this.db.prepare(`UPDATE messenger_rooms SET schedule_id=?,schedule_date=?,title=?
+        WHERE id=(SELECT room_id FROM schedule_progress WHERE schedule_id=? AND date=?)`).run(next.id, next.date, next.title, next.id, next.date)
+      if (recurring) {
+        this.mark(id, date, 'cancelled')
+        return next
+      }
       this.db.prepare('DELETE FROM schedule_occurrence_states WHERE schedule_id=?').run(id)
       this.db.prepare('DELETE FROM schedule_notices WHERE schedule_id=?').run(id)
       if (status === 'complete') this.mark(id, next.date, status)
@@ -164,11 +169,12 @@ export class ScheduleRepository {
     })())
   }
 
-  progress(waiting: (id: string) => boolean = () => false) {
+  progress(waiting: (id: string) => boolean = () => false, working: (id: string) => boolean = () => false) {
     const rows = this.db.prepare(`SELECT p.schedule_id AS id,p.date,p.room_id AS roomId,r.conversation_id AS conversationId
       FROM schedule_progress p LEFT JOIN messenger_rooms r ON r.id=p.room_id`).all() as
       { id: string; date: string; roomId: string | null; conversationId: string | null }[]
-    return new Map(rows.map(row => [occurrenceKey(row.id, row.date), { ...row, started: true, waiting: !!row.conversationId && waiting(row.conversationId) }]))
+    return new Map(rows.map(row => [occurrenceKey(row.id, row.date), { ...row, started: true,
+      waiting: !!row.conversationId && waiting(row.conversationId), working: !!row.conversationId && working(row.conversationId) }]))
   }
 
   states(): Map<string, OccurrenceState> {
@@ -177,7 +183,7 @@ export class ScheduleRepository {
     return new Map(rows.map(row => [occurrenceKey(row.id, row.date), row.state]))
   }
 
-  mark(id: string, date: string, state: OccurrenceState | 'pending'): void {
+  mark(id: string, date: string, state: OccurrenceState | 'pending', now = Date.now()): void {
     logOpSync('schedule', '일정 회차 상태 저장', () => {
       if (!['complete', 'later', 'deleted', 'cancelled', 'pending'].includes(state)) throw new Error(t('schedule:invalidStatus'))
       const item = this.schedules().find(item => item.id === id)
@@ -189,7 +195,11 @@ export class ScheduleRepository {
         }
         const previous = this.db.prepare('SELECT state FROM schedule_occurrence_states WHERE schedule_id=? AND date=?').get(id, date) as { state: OccurrenceState } | undefined
         if (previous?.state === 'deleted' || (previous?.state === 'complete' && state === 'later')) return
-        if (state !== 'later' && state !== 'pending') this.db.prepare('DELETE FROM schedule_progress WHERE schedule_id=? AND date=?').run(id, date)
+        if (state !== 'later' && state !== 'pending') {
+          const work = this.db.prepare('DELETE FROM schedule_progress WHERE schedule_id=? AND date=? RETURNING room_id AS roomId')
+            .get(id, date) as { roomId: string | null } | undefined
+          if (state === 'complete' && work?.roomId) completeRoom(this.db, work.roomId, now)
+        }
         if (state === 'pending') {
           this.db.prepare('DELETE FROM schedule_occurrence_states WHERE schedule_id=? AND date=?').run(id, date)
           return

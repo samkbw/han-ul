@@ -1,4 +1,8 @@
 {
+  "remainingWork": "Remaining tasks",
+  "nextWork": "Next tasks",
+  "waitingWork": "“{{title}}” needs a reply",
+  "finishedWork": "“{{title}}” is finished",
   "chooseTask": "Which task should we start with? ({{count}})",
   "alertsRoom": "Alerts",
   "suggest": "Suggest tasks",

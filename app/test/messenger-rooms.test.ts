@@ -22,7 +22,7 @@ const alert = (date: string, title = '10:00 회의 준비') => ({ scheduleId: 's
 function setup() {
   const db = openDb(':memory:')
   db.prepare("INSERT INTO schedules(id,title,date,repeat,weekdays,created_at) VALUES ('s1','회의','2026-12-13','daily','[]',?)").run(T0)
-  return { db, rooms: new MessengerRooms(db) }
+  return { db, rooms: new MessengerRooms(db), repo: new ScheduleRepository(db) }
 }
 
 test('mini settings and one suggestion per occurrence survive reopening', async () => {
@@ -102,17 +102,18 @@ test('방 목록 시각은 현지 날짜로 오늘, 어제, 올해, 이전 해�
   assert.equal(formatRoomTime(+new Date(2026, 11, 31), +new Date(2027, 0, 1)), '어제')
 })
 
-test('일정·모음 방의 미리보기는 각 방에 마지막으로 추가한 알림 내용이다', () => {
+test('시간 알림과 모음이 같은 방의 미리보기를 차례로 갱신한다', () => {
   const { db, rooms } = setup()
   try {
     const old = alert('2026-12-13', '먼저 온 알림')
     const latest = { ...old, title: '마지막 알림', body: '마지막 알림 본문' }
     const schedule = rooms.addScheduleAlert('p', old, T0)
     rooms.addScheduleAlert('p', latest, T0)
-    const summary = rooms.addSummary('p', '모음', [latest, old], 'signature', T0)
+    assert.equal(rooms.rooms('p', T0).find(room => room.id === schedule)?.preview, latest.body)
+    const summary = rooms.addSummary('p', '모음', [{ ...latest, summaryGroup: 'today' }, { ...old, summaryGroup: 'past' }], 'signature', T0)
     const chat = rooms.createChat('p', 'c1', T0)
     const previews = new Map(rooms.rooms('p', T0).map(room => [room.id, room.preview]))
-    assert.equal(previews.get(schedule), latest.body)
+    assert.equal(summary, schedule)
     assert.equal(previews.get(summary!), old.title)
     assert.equal(previews.get(chat.id), undefined)
   } finally { db.close() }
@@ -128,7 +129,7 @@ test('대화 방을 만들고 같은 대화는 한 방만', () => {
 })
 
 test('일정 알림: 완료하지 않은 방에 붙고 맨 위로, 완료 뒤에는 새 방', () => {
-  const { rooms } = setup()
+  const { rooms, repo } = setup()
   const first = rooms.addScheduleAlert('p', alert('2026-12-13'), T0)
   rooms.createChat('p', 'c1', T0 + 10)
   const again = rooms.addScheduleAlert('p', alert('2026-12-13', '10:00 회의 준비 (다시)'), T0 + 20)
@@ -137,40 +138,44 @@ test('일정 알림: 완료하지 않은 방에 붙고 맨 위로, 완료 뒤에
   const room = rooms.room(first)
   assert.equal(room.lastActiveAt, T0 + 20)
   assert.equal(room.title, '알림')
-  rooms.complete(first, () => undefined, T0 + 30)
+  rooms.complete(first, repo, T0 + 30)
   const next = rooms.addScheduleAlert('p', alert('2026-12-13'), T0 + 40)
   assert.notEqual(next, first)
 })
 
 test('일정 방 완료는 그 회차만 완료로 표시하고 다음 회차 방을 유지한다', () => {
-  const { rooms } = setup()
+  const { rooms, repo } = setup()
   const id = rooms.addScheduleAlert('p', alert('2026-12-13'), T0)
   rooms.addScheduleAlert('p', alert('2026-12-13'), T0 + 1)
   assert.equal(rooms.addScheduleAlert('p', alert('2026-12-14'), T0 + 2), id)
   assert.equal(rooms.start('p', alert('2026-12-13'), id, T0 + 2), id)
   const next = rooms.start('p', alert('2026-12-14'), id, T0 + 2)
   assert.notEqual(next, id)
-  const marked: string[] = []
-  const done = rooms.complete(id, (sid, date) => marked.push(`${sid}/${date}`), T0 + 3)
-  assert.deepEqual(marked, ['s1/2026-12-13'])
+  const done = rooms.complete(id, repo, T0 + 3)
+  assert.deepEqual([...repo.states().values()], ['complete'])
   assert.equal(rooms.room(next).completedAt, null)
   assert.equal(done.completedAt, T0 + 3)
   assert.equal(done.autoDone, false)
 })
 
-test('다음 일정 안내는 이전 방만 갱신된 기록으로 옮긴다', () => {
-  const { db, rooms } = setup()
+test('모음 줄만 교체하고 같은 날 같은 안내는 한 번만 기록한다', () => {
+  const { db, rooms, repo } = setup()
   try {
-    const first = rooms.addSummary('p', '할 일·지난 일정 안내', [alert('')], 'first', T0)!
+    const first = rooms.addSummary('p', '할 일·지난 일정 안내', [{ ...alert(''), summaryGroup: 'task' }], 'first', T0)!
     rooms.addUnread(first)
-    assert.equal(rooms.addSummary('p', '할 일·지난 일정 안내', [alert('')], 'first', T0 + 1), undefined)
-    const next = rooms.addSummary('p', '할 일·지난 일정 안내', [alert('2026-12-12')], 'changed', T0 + 2)!
-    assert.equal(rooms.room(first).supersededBy, next)
-    assert.equal(rooms.room(first).completedAt, T0 + 2)
-    assert.equal(rooms.unreadTotal(), 0)
+    assert.equal(rooms.addSummary('p', '할 일·지난 일정 안내', [{ ...alert(''), summaryGroup: 'task' }], 'first', T0 + 1), undefined)
+    const next = rooms.addSummary('p', '할 일·지난 일정 안내', [{ ...alert('2026-12-12'), summaryGroup: 'past' }], 'changed', T0 + 2)!
+    assert.equal(first, next)
+    assert.equal(rooms.room(first).completedAt, null)
+    assert.equal(rooms.unreadTotal(), 1)
+    assert.deepEqual(rooms.alerts(first).map(a => a.scheduleDate), ['2026-12-12'])
+    const rows = [{ ...alert('2026-12-12'), summaryGroup: 'past' as const }]
+    assert.equal(rooms.addSummary('p', '모음', rows, 'changed', T0 + DAY), first)
+    rooms.addScheduleAlert('p', alert('2026-12-13'), T0 + DAY + 1)
+    assert.equal(rooms.addSummary('p', '모음', rows, 'changed', T0 + DAY + 2), undefined)
     assert.equal(rooms.room(next).kind, 'summary')
-    rooms.complete(next, () => assert.fail('안내 방으로 일정을 완료하면 안 된다'), T0 + 3)
-    assert.equal(rooms.alerts(first).length, 1)
+    rooms.complete(next, repo, T0 + DAY + 3)
+    assert.equal(rooms.alerts(first).length, 2)
   } finally { db.close() }
 })
 
@@ -216,13 +221,13 @@ test('자동 정리: N일 지나면 완료 칸(자동), 0이면 끔, 회차는 �
 })
 
 test('다시 열기·계속 쓰기·새로 열기 결론 한 줄', () => {
-  const { rooms } = setup()
+  const { rooms, repo } = setup()
   const id = rooms.addScheduleAlert('p', alert('2026-12-13'), T0)
-  rooms.complete(id, () => undefined, T0 + 1)
+  rooms.complete(id, repo, T0 + 1)
   const reopened = rooms.reopen(id)
   assert.equal(reopened.completedAt, null)
   assert.equal(reopened.reopened, true)
-  rooms.complete(id, () => undefined, T0 + 2)
+  rooms.complete(id, repo, T0 + 2)
   assert.equal(rooms.touch(id, T0 + 3).completedAt, null)
   assert.deepEqual(rooms.continueNew(id), { projectId: 'p', carry: '이전 작업: 10:00 회의 준비\n' })
   assert.equal(rooms.continueNew(rooms.createChat('p', 'c9', T0).id).carry, '')
@@ -270,6 +275,13 @@ test('설정: 권장값이 처음 값, 잘못된 기간은 거절', () => {
 })
 
 test('방 누르기: 따로 창으로 열린 방은 그 창으로, 아니면 이 창에서', async () => {
+  const main = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8')
+  const ipc = readFileSync(new URL('../src/main/ipc.ts', import.meta.url), 'utf8')
+  const preload = readFileSync(new URL('../src/preload/index.ts', import.meta.url), 'utf8')
+  assert.match(ipc, /'window.startSchedule':[^{]+\{\s+const item = activeOccurrence\(id, date\)\s+opener.startSchedule\(id, date, item.roomId/)
+  assert.match(main, /registry.focus\(roomWin\)[^}]+.*return.*\s+const win = bringWindow\('mini'[\s\S]*?START_SCHEDULE_EVENT, start/)
+  assert.match(preload, /START_SCHEDULE_EVENT[\s\S]*else pendingStart = request/)
+  assert.match(preload, /onStartSchedule\(cb\)[\s\S]*cb\(\.\.\.pendingStart\)\s+pendingStart = undefined/)
   const { roomOpenTarget } = await import('../src/shared/messenger')
   assert.equal(roomOpenTarget('r1', ['r1', 'r2']), 'window')
   assert.equal(roomOpenTarget('r3', ['r1', 'r2']), 'here')
@@ -277,15 +289,14 @@ test('방 누르기: 따로 창으로 열린 방은 그 창으로, 아니면 이
 })
 
 test('미니 목록 메뉴는 대화 방과 일정 방에 같은 완료·다시 열기 호출을 보낸다', async t => {
-  const { db, rooms } = setup()
+  const { db, rooms, repo } = setup()
   t.after(() => db.close())
   const calls: [string, string][] = []
-  const marked: string[] = []
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { api: {
     async invoke(channel: string, id: string) {
       calls.push([channel, id])
-      if (channel === 'messenger.complete') return rooms.complete(id, (sid, date) => marked.push(`${sid}/${date}`), T0 + 1)
+      if (channel === 'messenger.complete') return rooms.complete(id, repo, T0 + 1)
       if (channel === 'messenger.reopen') return rooms.reopen(id)
       throw new Error(`Unexpected IPC ${channel}`)
     }
@@ -307,11 +318,11 @@ test('미니 목록 메뉴는 대화 방과 일정 방에 같은 완료·다시 
     assert.equal((await reopen.run()).completedAt, null)
   }
   assert.deepEqual(calls, [chat, schedule].flatMap(({ id }) => [['messenger.complete', id], ['messenger.reopen', id]]))
-  assert.deepEqual(marked, [])
+  assert.equal(repo.states().size, 0)
 })
 
 test('별도 방 창은 완료한 방을 계속 보여 주고 머리줄에서 같은 방을 다시 연다', async t => {
-  const { db, rooms } = setup()
+  const { db, rooms, repo } = setup()
   t.after(() => db.close())
   const view = readFileSync(new URL('../src/renderer/src/messenger/useRoom.tsx', import.meta.url), 'utf8')
   const completion = /const onComplete = ([\s\S]*?)\r?\n  return \{/.exec(view)?.[1]
@@ -323,7 +334,7 @@ test('별도 방 창은 완료한 방을 계속 보여 주고 머리줄에서 �
   await new Promise<void>((resolve, reject) => {
     const applyRoom = (next: MessengerRoom | null) => { shown = next; resolve() }
     const goToList = () => { left = true }
-    const completeRoom = async (id: string) => rooms.complete(id, () => undefined, T0 + 1)
+    const completeRoom = async (id: string) => rooms.complete(id, repo, T0 + 1)
     onComplete(room, true, completeRoom, applyRoom, goToList, reject)()
   })
   assert.equal(shown?.id, room.id)
@@ -346,7 +357,7 @@ test('별도 방 창은 완료한 방을 계속 보여 주고 머리줄에서 �
 })
 
 test('안 읽음: 늘고, 방을 열면 지워지고, 합계를 센다', () => {
-  const { rooms } = setup()
+  const { rooms, repo } = setup()
   const chat = rooms.createChat('p', 'c1', T0)
   const sched = rooms.addScheduleAlert('p', alert('2026-12-13'), T0)
   assert.equal(rooms.room(chat.id).unread, 0)
@@ -357,7 +368,7 @@ test('안 읽음: 늘고, 방을 열면 지워지고, 합계를 센다', () => {
   assert.equal(rooms.markRead(chat.id), true)
   assert.equal(rooms.markRead(chat.id), false)
   assert.equal(rooms.unreadTotal(), 1)
-  rooms.complete(sched, () => undefined, T0 + 1)
+  rooms.complete(sched, repo, T0 + 1)
   assert.equal(rooms.unreadTotal(), 0) // 완료한 방은 배지에서 뺀다
 })
 
@@ -380,27 +391,31 @@ test('일정 방 알림은 메시지로 보이고 질문 문장은 표시 상태
   assert.match(plain, /chat-message messenger-notice/)
   assert.doesNotMatch(plain, /class="messenger-alerts?"/)
   assert.match(plain, /질문 문장/)
-  assert.match(plain, /이 일정으로 대화 시작/)
+  assert.match(plain, /시작하기/)
   const suggesting = render([row], { view: { hideButtons: true, hideQuestion: true } })
   assert.match(suggesting, /회의/)
-  assert.doesNotMatch(suggesting, /질문 문장|이 일정으로 대화 시작/)
+  assert.doesNotMatch(suggesting, /질문 문장|시작하기/)
   assert.doesNotMatch(render([{ ...row, started: true }]), /질문 문장/)
   assert.match(render([{ ...row, body: '내 메모', summaryGroup: 'notes', started: true }], { view: { hideQuestion: true } }), /내 메모/)
   const check = render([row, { ...row, id: 'b' }], { view: { hideButtons: true, hideQuestion: true, check: { text: '다 하셨나요?', buttons: null } } })
   assert.equal(check.split('다 하셨나요?').length, 2)
   assert.ok(check.lastIndexOf('<article') < check.indexOf('다 하셨나요?'))
   const summary = render([{ ...row, started: true, summaryGroup: 'past' }], { summary: true })
-  assert.match(summary, /class="messenger-alert"/)
-  assert.match(summary, /질문 문장/)
+  assert.match(summary, /class="work-card"/)
+  assert.match(summary, /회의/)
+  assert.match(summary, /aria-expanded="false"/)
+  assert.doesNotMatch(summary, /질문 문장/)
 })
 
-test('시간 알림을 모음으로 넘기되 사용 중인 방은 닫지 않는다', () => {
-  const { db, rooms } = setup()
+test('시간 알림을 그대로 보존하고 사용 중인 방은 닫지 않는다', () => {
+  const { db, rooms, repo } = setup()
   try {
     const input = alert('2026-12-13')
     const first = rooms.addScheduleAlert('p', input, T0)
+    const timed = rooms.alerts(first)[0]
     const summary = rooms.addSummary('p', '모음', [{ ...alert('2026-12-14'), summaryGroup: 'today' }], '1', T0 + 1)!
-    assert.equal(rooms.room(first).supersededBy, summary)
+    assert.equal(first, summary)
+    assert.deepEqual(rooms.alerts(summary)[0], timed)
     assert.deepEqual(rooms.alerts(summary).map(a => a.scheduleDate), [input.date, '2026-12-14'])
     assert.equal(rooms.addScheduleAlert('p', input, T0 + 2), summary)
     rooms.attach(summary, 'unrelated', T0 + 3)
@@ -410,7 +425,7 @@ test('시간 알림을 모음으로 넘기되 사용 중인 방은 닫지 않는
     assert.ok(next)
     assert.equal(rooms.room(summary).completedAt, null)
     assert.equal(rooms.room(work).completedAt, null)
-    rooms.complete(next, () => assert.fail('알림만 닫기'), T0 + 6)
+    rooms.complete(next, repo, T0 + 6)
   } finally { db.close() }
 })
 
@@ -434,8 +449,47 @@ test('두 창의 첫 시작, 자동 정리, 방 삭제와 재시작은 회차마
     const replacement = rooms.start('p', input)
     assert.notEqual(replacement, source)
     assert.equal(rooms.alerts(replacement)[0].started, true)
-    rooms.complete(replacement, (id, date) => repo.mark(id, date, 'complete'))
+    rooms.complete(replacement, repo)
     assert.equal(repo.progress().size, 0)
     assert.equal(rooms.alerts(replacement)[0].started, false)
+  } finally { db.close() }
+})
+
+test('직접 쓴 알림방에 회차를 연결하고 다른 방이나 다른 일로 바꾸지 않는다', () => {
+  const { db, rooms } = setup()
+  try {
+    const input = alert('2026-12-13')
+    const first = rooms.addScheduleAlert('p', input)
+    rooms.attach(first, 'first')
+    const second = rooms.addScheduleAlert('p', input)
+    rooms.attach(second, 'second')
+    rooms.startInConversation('first', 's1', input.date, input.title)
+    assert.equal(rooms.room(first).title, input.title)
+    assert.equal(rooms.alerts(first)[0].workRoomId, first)
+    const linked = rooms.alerts(second, id => id === 'first', id => id === 'first')[0]
+    assert.equal(linked.waiting, true)
+    assert.equal(linked.working, true)
+    assert.equal(rooms.alerts(second, () => false, () => false)[0].working, false)
+    rooms.createChat('p', 'ordinary')
+    assert.throws(() => rooms.startInConversation('ordinary', 's1', input.date, input.title))
+    assert.throws(() => rooms.startInConversation('second', 's1', input.date, input.title))
+    assert.throws(() => rooms.startInConversation('first', 's1', '2026-12-14', '다른 일'))
+    assert.equal(rooms.room(second).scheduleId, null)
+    assert.equal(rooms.room(first).scheduleDate, input.date)
+    assert.equal(new ScheduleRepository(db).progress().size, 1)
+  } finally { db.close() }
+})
+
+test('취소·드롭·삭제는 진행 연결만 지우고 방은 완료하지 않는다', () => {
+  const { db, rooms, repo } = setup()
+  try {
+    for (const state of ['cancelled', 'drop', 'deleted'] as const) {
+      const { id, date, title } = repo.add({ title: state, date: '2026-12-13' })
+      const room = rooms.start('p', { scheduleId: id, date, title, body: '' })
+      if (state === 'drop') repo.drop(id)
+      else repo.mark(id, date, state)
+      assert.equal(repo.progress().size, 0)
+      assert.equal(rooms.room(room).completedAt, null)
+    }
   } finally { db.close() }
 })

@@ -31,6 +31,7 @@ export const ADDON_INPUT_EVENT = 'addons.input'
 /** 애드온 화면(window.hanul) → 본체 */
 export const ADDON_CALL_CHANNEL = 'addon.call'
 export const MESSENGER_EVENT = 'messenger.changed'
+export const START_SCHEDULE_EVENT = 'schedule.startRequested'
 export const OPEN_MESSENGER_ROOM_EVENT = 'messenger.openRoom'
 /** 따로 창으로 열린 방 번호 목록(방 창이 열리거나 닫힐 때 모든 창에) */
 export const ROOM_WINDOWS_EVENT = 'messenger.roomWindows'

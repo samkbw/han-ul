@@ -162,6 +162,9 @@ interface MiniChat {
     onReopen?: () => void
     /** 방 맨 위(일정 알림 말풍선) */
     intro?: React.ReactNode
+    remaining?: React.ReactNode
+    afterMessages?: React.ReactNode
+    workHint?: React.ReactNode
     scheduleStart?: { text: string; consume: () => void }
     /** 일정 알림 방 */
     notificationRoom?: boolean
@@ -1139,6 +1142,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     <div className="chat-body" ref={chatBody} aria-live="polite" {...scrollHandlers}>
       {mini?.room?.intro}
       {!conversation && !mini?.room?.notificationRoom && (empty ?? <div className="chat-empty"><p>{t('chat:startConversation')}</p><p className="muted">{t('chat:startConversationHint')}</p></div>)}
+      {!sending && !conversation && mini?.room?.remaining}
       {!conversation && draft && prestart && !sending && (!mini || prestart.state !== 'ready') && <div className={`connecting ${prestart.state}`} role="status" title={prestart.message}>
         {prestart.state === 'starting' ? <><span className="dots"><i /><i /><i /></span><span className="muted">{t('chat:connecting', { provider: providerLabel(draft.provider) })}</span></>
           : prestart.state === 'ready' ? <><span className="ready-dot" aria-hidden="true" /><span className="muted">{t('chat:ready')}</span></>
@@ -1148,6 +1152,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       {olderButton}
       <div ref={chatContent} className="chat-content">
         {transcript}
+        {mini?.room?.afterMessages}
         {leadResponding && !['lead', 'activity'].includes(snapshot?.messages.at(-1)?.role ?? '') &&
           (name === 'Claude' ? snapshot?.progress && <div className="thinking" role="status">{snapshot.progress}</div> :
             <ThinkingStatus thinking={snapshot?.thinking} progress={snapshot?.progress} />)}
@@ -1203,6 +1208,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     {mini && !mini.replyOpen && error && <p className="error-text" role="alert">{error}</p>}
     {mini?.noAccount && !mini.replyOpen && <p className="error-text" role="status">{t('chat:connectAccount')}</p>}
     {mini?.room?.aboveComposer?.(snapshot?.messages.filter(m => m.role === 'user').length ?? 0)}
+    {mini?.room?.workHint}
     {mini?.room?.replaceComposer}
     {transitionLocked && <div id={transitionHintId} className="muted small" role="status">{t('chat:changingLead')}</div>}
     {completed && <p className="muted small" role="status">{t('chat:completed')}</p>}
@@ -1455,8 +1461,10 @@ function useTranscriptScroll(
     claudeSentAt.current = 0
     pinHistory(Math.max(0, historyStart - TRANSCRIPT_PAGE_SIZE))
   }
+  // 따라갈 기록이 있을 때만 최신 위치에 붙는다. 알림 카드·남은 일만 있는 화면은 위에서부터 보인다
+  const hasTranscript = !!conversationId || !!messages?.length
   useLayoutEffect(() => {
-    followsLatest.current = true
+    followsLatest.current = hasTranscript
     setHasNewContent(false)
     claudeSentAt.current = 0
     claudeGlide.current = null
@@ -1464,7 +1472,7 @@ function useTranscriptScroll(
     lastTop.current = 0
     prepend.current = null
     setHistoryAnchor(null)
-  }, [conversationId])
+  }, [conversationId, hasTranscript])
   useLayoutEffect(() => {
     if (visible && jumpIndex !== undefined && jumpIndex >= 0 && anchoredIndex !== historyStart) pinHistory(historyStart)
   }, [visible, jumpIndex, anchoredIndex, historyStart])

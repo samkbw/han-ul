@@ -1,4 +1,8 @@
 {
+  "remainingWork": "남은 일",
+  "nextWork": "다음 일",
+  "waitingWork": "‘{{title}}’ 답을 기다려요",
+  "finishedWork": "‘{{title}}’ 끝났어요",
   "chooseTask": "{{count}}건 중 어떤 일부터 할까요?",
   "alertsRoom": "알림",
   "suggest": "작업 제안 켜기",

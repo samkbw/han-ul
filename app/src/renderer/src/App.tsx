@@ -1,3 +1,5 @@
+import { StartWork } from './schedule/WorkActions'
+import { RemainingWork, WorkHint } from './messenger/WorkList'
 // 화면 배치: 머리줄 + (미니 창) 메신저 / (본창) 왼쪽 칸 | 가운데 편집기 | 오른쪽 대화창 / (방 창) 메신저 방 하나
 // 본창은 VS Code처럼 프로젝트 하나를 연다(머리줄 이름 ▾).
 import { t as translate } from '../../shared/i18n'
@@ -35,7 +37,7 @@ import { MessengerList, type MessengerView, type MessengerTab } from './messenge
 import { useMessengerSettings } from './messenger/useMessenger'
 import { roomForCreated, useRoom } from './messenger/useRoom'
 import { openRoomWindow } from './messenger/roomActions'
-import type { MessengerRoom } from '@shared/messenger'
+import type { MessengerAlert, MessengerRoom } from '@shared/messenger'
 import { ScheduleNoticeTarget, type MiniToolPanel } from './schedule/MiniSchedule'
 import { miniSendTarget } from './miniConversation'
 import './miniMode.css'
@@ -790,20 +792,23 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(submitFrame) }
   }, [advanced, miniPending, room, !!draft])
   const activeScheduleTarget = scheduleNoticeTarget?.mode === win.mode ? scheduleNoticeTarget : undefined
-  const startSchedule = async (roomId: string, alertId: string, openOnly = false) => {
-    if (openOnly) {
-      const target = await api.invoke('messenger.startSchedule', roomId, alertId, undefined, undefined, true)
-      openMessengerRoom(target.room, target.conversation)
-      return
-    }
-    const selectedLead: Lead | null = currentLead === undefined
-      ? await miniLeadRequest.current
-      : currentLead
-    const target = await api.invoke('messenger.startSchedule', roomId, alertId, selectedLead?.provider, selectedLead?.accountId)
+  const startSchedule = async (id: string, date: string, alert?: MessengerAlert) => {
+    const selectedLead = currentLead === undefined ? await miniLeadRequest.current : currentLead
+    const target = alert
+      ? await api.invoke('messenger.startSchedule', alert.roomId, alert.id, selectedLead?.provider, selectedLead?.accountId)
+      : await api.invoke('schedule.start', id, date, selectedLead?.provider, selectedLead?.accountId)
+    setMessengerTab('chat')
     if (!target.conversation) throw new Error(translate('workspace:scheduleChatMissing'))
     if (await openMiniConversation(target.conversation, target.room) && target.prompt)
       setScheduleStart({ roomId: target.room.id, conversationId: target.conversation.id, text: target.prompt })
   }
+  const startRef = useRef(startSchedule)
+  startRef.current = startSchedule
+  useEffect(() => {
+    if (!advanced && workspace?.projectId && win.ready) return api.onStartSchedule((id, date) => {
+      void startRef.current(id, date).catch(error => onError(errText(error)))
+    })
+  }, [advanced, workspace?.projectId, win.ready, onError])
   const openRoomRef = useRef<(roomId: string) => void>(() => undefined)
   const roomProps = useRoom({ room: advanced ? null : messengerRoom, setRoom: setMessengerRoom, conversationTitle: conversation?.title, onError,
     settings: miniSettings, lead: conversation?.provider ? { provider: conversation.provider, accountId: conversation.leadAccountId ?? undefined } : currentLead,
@@ -811,7 +816,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       if (!sendText.current) throw new Error(translate('workspace:cannotSend'))
       return sendText.current(text)
     },
-    onStartSchedule: startSchedule, onOpenRoom: roomId => openRoomRef.current(roomId),
+    onOpenRoom: roomId => openRoomRef.current(roomId),
     preserveRoomOnComplete: !!roomOnly, onLeave: () => setRoom('list'), onContinue: carry => startWith(carry) })
   // 한울 알림 카드에서 일정 방 열기
   openRoomRef.current = roomId => {
@@ -945,7 +950,9 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
                 onNewWindow: !roomOnly && messengerRoom ? () => { const id = messengerRoom.id
                   // 방은 새 창으로 옮기고 미니 창은 목록으로 돌아간다
                   mini.reset(); setMessengerRoom(null); setConversation(null); setRoom('list')
-                  void openRoomWindow(id).catch(e => onError(errText(e))) } : undefined, ...roomProps },
+                  void openRoomWindow(id).catch(e => onError(errText(e))) } : undefined, ...roomProps,
+                remaining: !messengerRoom && !conversation && !miniSending && !miniPending && lead && <RemainingWork />,
+                workHint: !roomProps.replaceComposer && <WorkHint projectId={workspace?.projectId ?? null} roomId={messengerRoom?.id} onError={onError} onOpen={id => openRoomRef.current(id)} /> },
               noAccount: lead === null
             }}
             onRunningWorkerConversation={advanced ? setRunningWorkerConversation : undefined} /></ConversationLinkScope.Provider>
@@ -960,13 +967,13 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               onComplete={completeConversation}
               onCliResume={(c, tabId, previousConversationId) => { void changeChatTabs({ type: 'open', conversation: c, origin: { tabId, conversationId: previousConversationId ?? null } }, c.projectId) }}>{chat}</ChatColumn>
           </ResultDiff.Provider></SavedAddonPage.Provider>
-            : <ScheduleNoticeTarget.Provider value={activeScheduleTarget}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
+            : <StartWork.Provider value={startSchedule}><ScheduleNoticeTarget.Provider value={activeScheduleTarget}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
               : room === 'list'
               ? <MessengerList tab={messengerTab} onTab={setMessengerTab} projectId={workspace?.projectId ?? null} currentRoom={messengerRoom?.id ?? null}
                   onOpen={openMessengerRoom} onNew={newMiniConversation} onSend={text => startWith(text, true)}
                   onDeleted={id => { mini.forget(id); if (messengerRoom?.conversationId === id) setMessengerRoom(null); if (id === conversation?.id) void pick(null) }} onError={onError}
                   tools={{ onSuggest: startWith, onAddonInput: (text, make) => startWith(text, false, make), provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
-              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider>}</OpenCodePreview.Provider>
+              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider></StartWork.Provider>}</OpenCodePreview.Provider>
         })()}
         {advanced && sidebar.open && <PaneHandle which="sidebar" {...panes} />}
         {advanced && chatOpen && <PaneHandle which="chat" {...panes} />}

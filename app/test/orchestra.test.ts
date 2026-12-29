@@ -2,6 +2,8 @@ import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
+import { MessengerRooms } from '../src/main/messenger/rooms'
+import { ScheduleRepository } from '../src/main/schedule/repository'
 import { Accounts } from '../src/main/accounts'
 import { CodexAdapter } from '../src/main/adapters/codex'
 import { RelayChild } from '../src/main/spawnThreads/relay'
@@ -463,3 +465,37 @@ for (const first of ['done', 'cancelled', 'error', 'killFailed', 'retry', 'shutd
     } finally { procs.forEach(close); await runtime.close(); await f.cleanup() }
   })
 }
+
+test('목록·방·AI 완료가 같은 방을 완료하고 도구 호출 뒤의 답도 기록한다', async () => {
+  const f = setup()
+  try {
+    const rooms = new MessengerRooms(f.db)
+    const repo = new ScheduleRepository(f.db)
+    const runtime = f.service.orchestra
+    runtime.scheduleTools = { mark: repo.mark.bind(repo) } as NonNullable<typeof runtime.scheduleTools>
+    for (const source of ['list', 'room', 'ai']) {
+      const { id, date, title } = repo.add({ title: source, date: '2026-12-13' })
+      const room = rooms.start(f.project.id, { scheduleId: id, date, title, body: '' })
+      if (source === 'ai') {
+        rooms.attach(room, f.id)
+        f.service.send(f.id, '완료해 줘')
+        await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+        await runtime.call(f.id, 'complete_schedule', { id, date })
+        assert.ok(rooms.room(room).completedAt)
+        assert.equal(f.service.snapshot(f.id).active, true)
+        f.adapters.claude.sessions[0].emit({ t: 'done', text: '일정을 완료했습니다.' })
+        await waitFor(() => !f.service.snapshot(f.id).active)
+        assert.ok(f.service.snapshot(f.id).messages.some(m => m.text === '일정을 완료했습니다.'))
+      } else if (source === 'room') rooms.complete(room, repo)
+      else repo.mark(id, date, 'complete')
+      const done = rooms.room(room)
+      assert.ok(done.completedAt)
+      assert.equal(done.autoDone, false)
+      assert.equal(repo.progress().size, 0)
+      assert.deepEqual([...repo.states().values()], ['complete'])
+      repo.mark(id, date, 'pending')
+      assert.equal(repo.states().size, 0)
+      assert.equal(rooms.room(room).completedAt, done.completedAt)
+    }
+  } finally { await f.cleanup() }
+})

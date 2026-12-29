@@ -5,11 +5,11 @@ import { byDate, durationDays, localDay, occurrence, occurrenceDays, occurrenceK
 import type { ScheduleRepository } from './repository'
 import { overlappingScheduleTitles, overlappingTitles, schedulesOn } from './overlaps'
 
-export function readSchedulePanel(repo: ScheduleRepository, date: string, month: string, includeOlder = false, now = Date.now(), waiting?: (id: string) => boolean): SchedulePanelView {
+export function readSchedulePanel(repo: ScheduleRepository, date: string, month: string, includeOlder = false, now = Date.now(), waiting?: (id: string) => boolean, working?: (id: string) => boolean): SchedulePanelView {
   if (!validDay(date) || !validDay(month) || !month.endsWith('-01')) throw new Error(t('schedule:invalidDate'))
   const today = localDay(now)
   const settings = repo.settings()
-  const progress = repo.progress(waiting)
+  const progress = repo.progress(waiting, working)
   const upcomingEnd = shiftDay(today, settings.upcomingDays ?? SCHEDULE_PREVIEW_DAYS)
   const afterMonth = new Date(month + 'T00:00:00Z')
   afterMonth.setUTCMonth(afterMonth.getUTCMonth() + 1)
@@ -94,10 +94,10 @@ export function searchScheduleRecords(repo: ScheduleRepository, query = '', offs
   return results.sort((a, b) => byDate(b, a)).slice(offset, offset + 30)
 }
 
-export function scheduleDetail(repo: ScheduleRepository, id: string, date: string, waiting?: (id: string) => boolean): Occurrence {
+export function scheduleDetail(repo: ScheduleRepository, id: string, date: string, waiting?: (id: string) => boolean, working?: (id: string) => boolean): Occurrence {
   const schedule = repo.schedules().find(item => item.id === id)
   if (!schedule) throw new Error(t('schedule:notFound'))
   const status = schedule.droppedAt && (schedule.droppedOccurrence ?? schedule.date) === date ? 'dropped' : repo.states().get(occurrenceKey(id, date))
   if (status === 'deleted' || !status && !occursOn(schedule, date)) throw new Error(t('schedule:notFound'))
-  return { ...occurrence(schedule, date, status === 'complete'), ...repo.progress(waiting).get(occurrenceKey(id, date)), status }
+  return { ...occurrence(schedule, date, status === 'complete'), ...repo.progress(waiting, working).get(occurrenceKey(id, date)), status }
 }

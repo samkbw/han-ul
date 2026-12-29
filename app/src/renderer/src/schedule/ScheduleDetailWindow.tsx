@@ -1,3 +1,4 @@
+import { WorkActions } from './WorkActions'
 import { t } from '../../../shared/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { reminderLabel, type Occurrence, type ScheduleSettings } from '@shared/schedule'
@@ -90,7 +91,10 @@ export function ScheduleDetailWindow({ id, date }: { id: string; date: string })
         <strong className="schedule-detail-memo-label">{t('schedule:notes')}</strong>
         {item.notes && <div className="schedule-detail-memo" tabIndex={0} aria-label={t('schedule:notes')}><p>{item.notes}</p></div>}
         <footer className="schedule-detail-actions">
-          {!inactive && <>
+          {!inactive && !item.completed && <WorkActions item={item} disabled={saving} run={work => void run('일정 시작', work)}
+            complete={() => void run('일정 완료', () => api.invoke('schedule.mark', item.id, item.date, 'complete'))}
+            change={() => void run('일정 수정 열기', async () => setEditor({ item, settings: await api.invoke('schedule.settings') }))} />}
+          {!inactive && item.completed && <>
             <button className="small primary" disabled={saving} onClick={() => void run(item.completed ? '완료 취소' : '일정 완료',
               () => api.invoke('schedule.mark', item.id, item.date, item.completed ? 'pending' : 'complete'))}>{item.completed ? t('schedule:undoDone') : t('common:done')}</button>
             <button className="small" disabled={saving} onClick={() => void run('일정 수정 열기', async () =>

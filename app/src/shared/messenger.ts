@@ -47,6 +47,8 @@ export interface MessengerAlert {
   body: string
   /** 모음 방의 구역. notes는 일정 방에서 본문이 질문이 아니라 사용자의 일정 메모라는 뜻 */
   overdueCount?: number | null
+  waiting?: boolean
+  working?: boolean
   workRoomId?: string | null
   summaryGroup?: 'today' | 'ongoing' | 'past' | 'task' | 'notes' | null
   createdAt: number

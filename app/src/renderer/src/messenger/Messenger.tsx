@@ -8,6 +8,7 @@ import { api, errText } from '../api'
 import { useRoomWindows } from './useRoomWindows'
 import { ConversationRow, useConversationRowMenu } from '../components/ConversationRow'
 import { SidebarIcon } from '../components/SidebarIcon'
+import { useSchedulePanel } from '../schedule/useSchedulePanel'
 import { ScheduleTools } from '../schedule/MiniSchedule'
 import { useMessengerConversations, useMessengerRooms } from './useMessenger'
 import { openRoomWindow, roomCompletionAction } from './roomActions'
@@ -36,6 +37,7 @@ export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNe
   const [doneOpen, setDoneOpen] = useState(false)
   const [text, setText] = useState('')
   const send = () => { const message = text.trim(); if (!message || !projectId) return; openRequest.current++; console.info('[메신저] 목록 입력창에서 새 대화 보내기'); setText(''); onSend(message) }
+  const { data: schedule } = useSchedulePanel()
   const pick = (next: MessengerTab) => { openRequest.current++; setOpening(null); console.info(`[메신저] ${next} 탭`); onTab(next) }
   const inWindows = useRoomWindows()
   // 따로 창으로 열린 방은 그 창을 앞으로, 아니면 이 창에서 연다
@@ -99,7 +101,8 @@ export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNe
   return <div className="messenger">
     <div className="messenger-tabs" role="tablist">
       <button role="tab" aria-selected={tab === 'chat'} onClick={() => pick('chat')}>{t('common:chat')}</button>
-      <button role="tab" aria-selected={tab === 'schedule'} onClick={() => pick('schedule')}><SidebarIcon name="schedule" />{t('common:schedule')}</button>
+      <button role="tab" aria-selected={tab === 'schedule'} onClick={() => pick('schedule')}><SidebarIcon name="schedule" />{t('common:schedule')}
+        {!!schedule?.total && <span className="schedule-count" data-red={schedule.red}>{schedule.total}</span>}</button>
       <button role="tab" aria-selected={tab === 'addons'} onClick={() => pick('addons')}><SidebarIcon name="addons" />{t('common:addons')}</button>
     </div>
     <div className="messenger-page">

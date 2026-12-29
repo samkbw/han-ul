@@ -81,3 +81,20 @@ test('a height clamp without user input keeps following and restores the bottom 
   assert.equal(body.scrollTop, 1000)
   assert.equal(scrolls.length, 2)
 })
+
+test('a view with only cards opens at the top and starts following once a transcript exists', () => {
+  const open = (conversationId: string | undefined, messages: object[] | null) => {
+    const effects: (() => void)[] = []
+    const { useTranscriptScroll } = loadScrollHook(
+      (value: unknown) => ({ current: value }), (calculate: () => unknown) => calculate(),
+      (effect: () => void) => effects.push(effect), () => {}, (value: unknown) => [value, () => {}], class {}, 2000
+    )
+    const { followsLatest } = useTranscriptScroll(conversationId, messages, undefined, 'claude', true)
+    effects.forEach(effect => effect())
+    return followsLatest.current
+  }
+  assert.equal(open(undefined, null), false)
+  assert.equal(open(undefined, []), false)
+  assert.equal(open(undefined, [{ id: 'sending', role: 'user', text: 'hi' }]), true)
+  assert.equal(open('conversation', null), true)
+})

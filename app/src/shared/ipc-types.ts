@@ -532,6 +532,7 @@ type Api0 = {
   onScheduleChanged(cb: () => void): () => void
   onOpenScheduleNotice(cb: (key: string) => void): () => void
   onMessengerChanged(cb: () => void): () => void
+  onStartSchedule(cb: (scheduleId: string, date: string) => void): () => void
   onOpenMessengerRoom(cb: (roomId: string) => void): () => void
   pathForFile(file: File): string
   invoke<C extends IpcChannel>(
@@ -642,6 +643,7 @@ export interface IpcChannels {
   'window.openSettings': (target?: Parameters<IpcChannels['team.mode']>[0]) => void
   'window.settingsTeamTarget': () => Parameters<IpcChannels['team.mode']>[0] | undefined
   /** 메신저 방 하나만 따로 작은 창으로 */
+  'window.startSchedule': (scheduleId: string, date: string) => void
   'window.openRoom': (roomId: string) => void
   /** 따로 창으로 열린 방 번호들 */
   'window.roomWindows': () => string[]

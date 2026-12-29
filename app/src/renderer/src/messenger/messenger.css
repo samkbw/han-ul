@@ -28,11 +28,25 @@
 .messenger-room-row button.conversation-more { flex: none; visibility: visible; cursor: pointer; }
 .messenger-room-row:hover .conversation-more, .messenger-room-row:focus-within .conversation-more { opacity: 1; }
 .messenger-auto { flex: none; font-size: 11px; }
-.messenger-alerts { display: flex; flex-direction: column; gap: 8px; padding: 8px 4px; }
-.messenger-alert { align-self: flex-start; max-width: 85%; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-hover); display: flex; flex-direction: column; gap: 2px; }
-.messenger-alert .summary-item { color: var(--accent); text-align: start; font-weight: 600; padding: 0; background: none; border: none; cursor: pointer; }
-.messenger-alert p { margin: 0; white-space: pre-wrap; }
-/* 일정 방의 알림: 대화 답변(.chat-message)과 같은 크기·간격의 메시지 */
+.messenger-alerts { padding: 8px 4px; min-width: 0; }
+.messenger-alerts h3 { margin: 18px 2px 7px; font-size: 12px; color: var(--muted); }
+.work-card { background: var(--bg); border: 1px solid var(--border); border-radius: 11px; margin-bottom: 9px; overflow-wrap: anywhere; }
+.work-card:has([aria-expanded=true]) { border-color: var(--border-strong); box-shadow: 0 3px 12px rgb(0 0 0 / .13); }
+.work-head, .work-toggle, .work-hint, .work-hint button { display: flex; align-items: center; gap: 10px; }
+.work-head { padding: 0 11px; }
+.work-head > .small, .work-hint button { white-space: nowrap; }
+.work-toggle, .work-hint button { border: 0; background: none; color: var(--fg); padding: 9px 0; text-align: start; }
+.work-toggle, .work-toggle span, .work-hint button:first-child, .work-hint span { flex: 1; min-width: 0; }
+.work-toggle small, .work-hint span, .work-toggle[aria-expanded=false] strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-toggle small { color: var(--muted); font-size: 12px; }
+.work-toggle i { flex: none; width: 8px; height: 8px; border: 1.5px solid var(--dot,var(--muted)); border-radius: 50%; background: var(--dot,transparent); }
+.work-toggle i[data-state=past] { --dot: var(--danger); }
+.work-toggle i[data-state=waiting] { --dot: var(--warning, #c98419); }
+.work-toggle i[data-state=working] { --dot: var(--accent); }
+.work-more { padding: 0 12px 11px 29px; }
+.work-more p { margin: 0 0 10px; white-space: pre-wrap; }
+.work-hint { margin: 0 8px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-hover); }
+.work-hint button { font-size: 12px; }
 .messenger-alert-from { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .messenger-alert-from time { font-weight: 400; }
 .messenger-notice p { margin: 0; white-space: pre-wrap; }

@@ -40,24 +40,21 @@ export function scheduleGroups(schedules: readonly Schedule[], states: ReadonlyM
       if (period) { ongoing.push(period); continue }
       if ((row.endDate ?? date) >= today) { todayItems.push(row); continue }
       if (settings.showPast === false) continue
-      if ((row.endDate ?? date) < cutoff) {
-        olderPending++
-        if (!includeOlder) continue
-      }
-      if (!latest) {
-        latest = row
-        past.push(row)
-      }
+      latest ??= row
       if (schedule.repeat !== 'once') latest.overdueCount = (latest.overdueCount ?? 0) + 1
+    }
+    if (latest) {
+      const older = (latest.endDate ?? latest.date) < cutoff
+      if (older) olderPending++
+      if (!older || includeOlder) past.push(latest)
     }
   }
   ongoing.sort(byDate)
   todayItems.sort(byDate)
   past.sort((a, b) => byDate(b, a))
-  const visiblePast = past.filter(row => (row.endDate ?? row.date) >= cutoff)
-  const items = [...visiblePast, ...todayItems, ...ongoing, ...unscheduled]
+  const items = [...past, ...todayItems, ...ongoing, ...unscheduled]
   return { todayItems, ongoing, unscheduled, past, olderPending, items, total: items.length,
-    red: visiblePast.length > 0 || ongoing.some(row => row.waiting) }
+    red: past.length > 0 || ongoing.some(row => row.waiting) }
 }
 
 export function summaryItems(schedules: readonly Schedule[], states: ReadonlyMap<string, OccurrenceState>, now: number,

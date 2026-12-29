@@ -45,6 +45,7 @@ export type Occurrence = Pick<Schedule, 'id' | 'title' | 'time' | 'endTime' | 'r
   roomId?: string | null
   conversationId?: string | null
   waiting?: boolean
+  working?: boolean
   overdueCount?: number
   overlaps?: string[]
   status?: ScheduleRecordState

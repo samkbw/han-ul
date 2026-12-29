@@ -1,7 +1,8 @@
+import { useSchedulePanel } from './useSchedulePanel'
 import { t } from '../../../shared/i18n'
 import { formatDate, formatMonth } from '../../../shared/i18n/format'
 import { useEffect, useId, useRef, useState } from 'react'
-import type { Occurrence, ScheduleInput, SchedulePanelView } from '@shared/schedule'
+import type { Occurrence, ScheduleInput } from '@shared/schedule'
 import { SCHEDULE_PREVIEW_DAYS } from '@shared/schedule'
 import { localDay, shiftDay } from '@shared/scheduleDate'
 import { api, errText } from '../api'
@@ -27,8 +28,8 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
   const [month, setMonth] = useState(today.slice(0, 7) + '-01')
   const holidays = useScheduleHolidays(Number(month.slice(0, 4)))
   const [layout, setLayout] = useState(readLayout)
-  const [data, setData] = useState<SchedulePanelView>()
   const [older, setOlder] = useState(false)
+  const { data, error: readError } = useSchedulePanel(date, month, older)
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>(() => readLayout()[mode + 'Rows' as 'mainRows' | 'miniRows'] ?? {})
   const [editor, setEditor] = useState<{ date: string; item?: Occurrence; editing?: boolean }>()
   const [confirm, setConfirm] = useState<{ item: Occurrence; action: 'drop' | 'delete' }>()
@@ -53,18 +54,6 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     window.addEventListener('storage', storage)
     return () => { window.removeEventListener('resize', resize); window.removeEventListener('storage', storage) }
   }, [mini])
-  useEffect(() => {
-    let current = true, revision = 0
-    function refresh() {
-      const request = ++revision
-      void api.invoke('schedule.panel', date, month, older).then(value => {
-        if (current && request === revision) setData(value)
-      }).catch(reason => { if (current && request === revision) setError(errText(reason)) })
-    }
-    const off = api.onScheduleChanged(refresh)
-    refresh()
-    return () => { current = false; off() }
-  }, [date, month, older])
   useEffect(() => {
     if (query === undefined || limit === undefined) return
     let current = true, revision = 0
@@ -124,7 +113,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     const visible = expanded[key] ? items : items.slice(0, limit)
     return <>
       {visible.map(item => <ScheduleRecord key={item.id + ':' + item.date} item={item} disabled={busy}
-        onSeparate={openSeparate} onMark={mark}
+        run={run} onSeparate={openSeparate} onMark={mark}
         onChange={row => setEditor({ date: row.date, item: row, editing: true })}
         onCopy={row => setEditor({ date: today, item: row })}
         onRemove={(row, action) => setConfirm({ item: row, action })}
@@ -134,7 +123,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
         {expanded[key] ? t('common:collapse') : t('schedule:remaining', { count: items.length - limit })}</button>}
     </>
   }
-  const rows = { selected: data?.selected ?? [], ongoing: data?.ongoing ?? [], upcoming: data?.upcoming ?? [], tasks: data?.unscheduled ?? [], past: data?.past ?? [] }
+  const rows = { selected: (date === data?.today ? data.todayItems : data?.selected) ?? [], ongoing: data?.ongoing ?? [], upcoming: data?.upcoming ?? [], tasks: data?.unscheduled ?? [], past: data?.past ?? [] }
   const nextDate = rows.upcoming[0]?.date
   const monthDate = new Date(month + 'T12:00')
   const selectedDate = new Date(date + 'T12:00')
@@ -152,19 +141,21 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
       <button className="small primary" aria-label={t('schedule:addEvent')} title={t('schedule:addEvent')} onClick={() => setEditor({ date: '' })}>＋<span>{t('schedule:addEventText')}</span></button>
       {onClose && <button className="icon-btn" aria-label={t('schedule:close')} onClick={onClose}>×</button>}
     </div></header>
-    {error && <p className="error-text" role="alert">{error}</p>}
+    {(error || readError) && <p className="error-text" role="alert">{error || readError}</p>}
     <section className="schedule-section">
-      <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>
-        <span className="schedule-bookmark">{t('schedule:calendar')}</span>
-      </button>
+      <div className="schedule-section-head">
+        <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>
+          <span className="schedule-bookmark">{t('schedule:calendar')}</span>
+        </button>
+        {isOpen('calendar') && <button className="small schedule-add-day" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>{t('schedule:today')}</button>}
+      </div>
       {isOpen('calendar') && <div className="schedule-box"><div className="schedule-calendar-header">
         <button className="small" aria-label={t('schedule:previousMonth')} onClick={() => moveMonth(-1)}>‹</button>
         <strong>{formatMonth(monthDate)}</strong>
         <button className="small" aria-label={t('schedule:nextMonth')} onClick={() => moveMonth(1)}>›</button>
-        <button className="small" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>{t('schedule:today')}</button>
       </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={setDate} /></div>}
     </section>
-    {order.filter(key => key === 'upcoming' ? data?.settings.showUpcoming !== false : key === 'past' ? data?.settings.showPast !== false : true).map(key => <section key={key} className={'schedule-section schedule-section-' + key + (dragOver?.section === key ? dragOver.after ? ' drop-after' : ' drop-before' : '')}
+    {data && order.filter(key => key === 'upcoming' ? data?.settings.showUpcoming !== false : key === 'past' ? data?.settings.showPast !== false : true).map(key => <section key={key} className={'schedule-section schedule-section-' + key + (dragOver?.section === key ? dragOver.after ? ' drop-after' : ' drop-before' : '')}
       onDragOver={event => {
         if (!moving.current || moving.current === key) return
         event.preventDefault()
@@ -183,7 +174,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
               {date === (data?.today ?? today) && t('schedule:todayMarker')}</strong> : <strong>{sectionNames[key]}</strong>}
             {key === 'upcoming'
               ? nextDate && <span className="schedule-next">{t('schedule:nextDate', { date: formatDate(new Date(nextDate + 'T12:00'), { month: 'long', day: 'numeric' }) })}</span>
-              : <span className="schedule-count">{t('schedule:count', { count: key === 'past' && !older ? rows[key].length + (data?.olderPending ?? 0) : rows[key].length })}</span>}
+              : <span className="schedule-count">{t('schedule:count', { count: rows[key].length })}</span>}
           </span>
         </button>
         {key === 'selected' && isOpen(key) && <button className="small schedule-add-day" aria-label={t('schedule:addDay')} title={t('schedule:addDay')} onClick={() => setEditor({ date })}>＋<span>{t('schedule:addDayText')}</span></button>}
@@ -196,7 +187,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     {search && <ScheduleDialog title={t('schedule:search')} onClose={() => setSearch(undefined)}>
       <label>{t('schedule:searchLabel')}<input type="search" autoFocus value={search.query} onChange={e => setSearch({ query: e.target.value, limit: 30 })} /></label>
       {results.map(item => <ScheduleRecord key={item.id + ':' + item.date + ':' + item.status} item={item} disabled={busy}
-        onSeparate={openSeparate} onMark={mark}
+        run={run} onSeparate={openSeparate} onMark={mark}
         onChange={row => setEditor({ date: row.date, item: row, editing: true })}
         onRemove={(row, action) => setConfirm({ item: row, action })} />)}
       {!results.length && <p className="muted">{t('schedule:noResults')}</p>}

@@ -844,7 +844,10 @@ declare module 'i18next' {
         "addons": "Add-ons"
       },
       "main": {
-        "scheduleWorkGuide": "Working on schedule {{id}}, occurrence \"{{date}}\". When it looks finished, ask whether to mark it complete. Use complete_schedule only after the user agrees. Ask before switching tasks and leave this one in progress.",
+        "scheduleAlertOnly": "Schedules can only be linked in an open alert room.",
+        "scheduleRoomBusy": "This room is already working on another task.",
+        "scheduleOtherRoom": "This occurrence is already in progress in another room.",
+        "scheduleWorkGuide": "Working on schedule {{id}}, occurrence \"{{date}}\". Leave this task in progress when switching tasks.",
         "trayIconError": "Could not read the tray icon.",
         "exiting": "Han-ul is closing.",
         "closedEarly": "The window closed before it appeared.",
@@ -1243,6 +1246,10 @@ declare module 'i18next' {
         "loadingLicenses": "Loading licenses…"
       },
       "messenger": {
+        "remainingWork": "Remaining tasks",
+        "nextWork": "Next tasks",
+        "waitingWork": "“{{title}}” needs a reply",
+        "finishedWork": "“{{title}}” is finished",
         "chooseTask": "Which task should we start with? ({{count}})",
         "alertsRoom": "Alerts",
         "suggest": "Suggest tasks",
@@ -1503,6 +1510,15 @@ declare module 'i18next' {
         "resetDefaults": "Restore defaults"
       },
       "schedule": {
+        "startWork": "Start",
+        "resumeWork": "Resume",
+        "viewChat": "View chat",
+        "answerWork": "Reply",
+        "changeDate": "Change date",
+        "setWorkDate": "Set date",
+        "behind": "{{count}} overdue",
+        "workCount": "Schedule ({{count}})",
+        "noDate": "No date",
         "holidayResponse": "Holiday API response: ",
         "holidayError": "Invalid holiday data.",
         "invalidDate": "Check the date.",
