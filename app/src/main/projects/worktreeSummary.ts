@@ -3,18 +3,18 @@ import { promisify } from 'node:util'
 import path from 'node:path'
 import type { GitFileSummary } from '../../shared/ipc-types'
 import { gitRepoStatus } from '../fs/gitOps'
-import { gitEnv } from '../fs/gitStatus'
+import { gitEnv, gitProgram, gitQuery } from '../fs/gitProgram'
 import { realFsp } from '../fs/realFs'
 import { worktreeDiffRequest } from '../git/worktreeDiffRequest'
 import { logOp } from '../log'
 import { resolveInside } from './paths'
 
 const exec = promisify(execFile)
-const flags = ['--numstat', '-z', '--no-color', '--no-ext-diff', '--no-textconv']
+const flags = ['--numstat', '-z', '--no-color']
 
 async function diff(cwd: string, args: string[], noIndex = false): Promise<string> {
   try {
-    return (await exec('git', ['--literal-pathspecs', 'diff', ...flags, ...args],
+    return (await exec(gitProgram(cwd), await gitQuery(cwd, ['diff', ...flags, ...args]),
       { cwd, env: gitEnv(), windowsHide: true, timeout: 15_000, maxBuffer: 8 * 1024 * 1024 })).stdout
   } catch (e) {
     const error = e as { code?: number; stdout?: string }

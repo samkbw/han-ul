@@ -1,19 +1,12 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { logOp } from '../log'
+import { gitProgram, gitEnv, gitQuery } from './gitProgram'
 import { gitMissing } from './gitMissing'
 import type { GitBranch, GitStatusResult } from '../../shared/ipc-types'
 
 const exec = promisify(execFile)
 
-export function gitEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' }
-  for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
-    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_PREFIX', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT']) {
-    delete (env as NodeJS.ProcessEnv)[key]
-  }
-  return env
-}
 
 /** --branch 머리줄("## ...") → 브랜치. 분리된 HEAD·첫 커밋 전도 구분한다. */
 export function parseGitBranch(header: string): GitBranch | undefined {
@@ -59,8 +52,9 @@ export function gitStatus(root: string): Promise<GitStatusResult> {
     const options = { cwd: root, windowsHide: true, timeout: 10_000, maxBuffer: 8 * 1024 * 1024,
       env: gitEnv() }
     try {
-      const { stdout: prefix } = await exec('git', ['rev-parse', '--show-prefix'], options)
-      const { stdout } = await exec('git', ['--no-optional-locks', 'status', '--porcelain=v1', '--branch', '--ahead-behind', '-z', '--untracked-files=all', '--ignored=matching'], options)
+      const program = gitProgram(root)
+      const { stdout: prefix } = await exec(program, await gitQuery(root, ['rev-parse', '--show-prefix']), options)
+      const { stdout } = await exec(program, await gitQuery(root, ['status', '--porcelain=v1', '--branch', '--ahead-behind', '-z', '--untracked-files=all', '--ignored=matching']), options)
       const result = parseGitStatusResult(stdout, prefix.replace(/\r?\n$/, ''))
       const { branch, marks } = result
       console.info(`[git] status ${root}: 변경 ${marks.filter(([, s]) => s !== '!!').length}개, 무시됨 ${marks.filter(([, s]) => s === '!!').length}개, 브랜치 ${branch?.detached ? '(분리된 HEAD)' : branch?.name ?? '-'}`)

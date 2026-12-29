@@ -1,3 +1,4 @@
+import { gitProgram } from '../fs/gitProgram'
 import { t } from '../../shared/i18n'
 import { realFs, realFsp } from '../fs/realFs'
 const { existsSync, mkdirSync, realpathSync, rmdirSync, lstatSync, statSync } = realFs
@@ -27,7 +28,7 @@ export function cloneName(input: string): string {
 export class GitClones {
   private active = new Map<string, { child: ReturnType<SpawnCli>; target: string; cancelled: boolean; finished: Promise<void> }>()
   constructor(private emit: (event: CloneProgress) => void, private add: (name: string, folder: string) => Project, private spawnFn: SpawnCli = spawnCli, private kill = killChild) {}
-  async available(): Promise<boolean> { try { await command(this.spawnFn, 'git', ['--version']); return true } catch { return false } }
+  async available(): Promise<boolean> { try { await command(this.spawnFn, gitProgram(), ['--version']); return true } catch { return false } }
   start(url: string, parent: string): string {
     const name = cloneName(url)
     if (typeof parent !== 'string' || !existsSync(parent) || !statSync(parent).isDirectory()) throw new Error(t('main:cloneParent'))
@@ -37,7 +38,7 @@ export class GitClones {
     const created = lstatSync(target)
     const cloneId = randomUUID(), started = performance.now()
     let child: ReturnType<SpawnCli>
-    try { child = this.spawnFn('git', ['clone', '--progress', url, target], undefined, root) }
+    try { child = this.spawnFn(gitProgram(root), ['clone', '--progress', url, target], undefined, root, { GIT_TERMINAL_PROMPT: '0' }) }
     catch (e) { rmdirSync(target); throw e }
     let resolveFinished!: () => void
     const completion = new Promise<void>(resolve => { resolveFinished = resolve })

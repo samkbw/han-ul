@@ -7,7 +7,8 @@ import { promisify } from 'node:util'
 import type { GitDiffRequest, GitDiffResult, GitOperation, GitStatusResult } from '../../shared/ipc-types'
 import { errMsg, log, logOp } from '../log'
 import { isInside, resolveInside } from '../projects/paths'
-import { gitEnv, parseGitStatusResult } from './gitStatus'
+import { gitProgram, gitEnv, gitQuery } from './gitProgram'
+import { parseGitStatusResult } from './gitStatus'
 import { gitMissing } from './gitMissing'
 
 const exec = promisify(execFile)
@@ -28,7 +29,8 @@ type GitOperationOptions = {
 
 async function git(repo: string, args: string[], timeout = 15_000, input?: string): Promise<string> {
   try {
-    const child = exec('git', ['--literal-pathspecs', ...args], { cwd: repo, windowsHide: true, timeout, maxBuffer, env: gitEnv() })
+    const read = ['rev-parse', 'status', 'ls-tree', 'ls-files', 'show'].includes(args[0])
+    const child = exec(gitProgram(repo), read ? await gitQuery(repo, args) : ['--literal-pathspecs', ...args], { cwd: repo, windowsHide: true, timeout, maxBuffer, env: gitEnv() })
     child.child.stdin?.on('error', () => { /* Git의 종료 결과에서 오류를 받는다. */ })
     child.child.stdin?.end(input)
     const { stdout } = await child
@@ -188,7 +190,7 @@ export function gitRepositories(project: string, refresh = false): Promise<strin
 }
 
 async function readStatus(repo: string): Promise<GitStatusResult> {
-  return parseGitStatusResult(await git(repo, ['--no-optional-locks', 'status', '--porcelain=v1', '--branch', '--ahead-behind', '-z', '--untracked-files=all']))
+  return parseGitStatusResult(await git(repo, ['status', '--porcelain=v1', '--branch', '--ahead-behind', '-z', '--untracked-files=all']))
 }
 
 export function gitRepoStatus(project: string, rel: string): Promise<GitStatusResult> {
