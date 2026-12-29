@@ -600,7 +600,6 @@ export interface IpcChannels {
   'messenger.reopen': (roomId: string) => import('./messenger').MessengerRoom
   'messenger.continueNew': (roomId: string) => { projectId: string; carry: string }
   'messenger.settings': (patch?: Partial<import('./messenger').MessengerSettings>) => import('./messenger').MessengerSettings
-  'schedule.view': (historyLimit?: number) => import('./schedule').ScheduleView
   'schedule.holidays': (year: number) => Record<string, string>
   'schedule.panel': (date: string, month: string, older?: boolean) => import('./schedule').SchedulePanelView
   'schedule.search': (query: string, offset?: number) => import('./schedule').Occurrence[]
@@ -613,7 +612,6 @@ export interface IpcChannels {
   'schedule.openDetail': (id: string, date: string) => void
   'schedule.add': (input: import('./schedule').ScheduleInput) => import('./schedule').Schedule
   'schedule.mark': (id: string, date: string, state: 'complete' | 'later' | 'deleted' | 'cancelled' | 'pending') => void
-  'schedule.dismiss': (key: string) => void
   'schedule.settings': (patch?: Partial<import('./schedule').ScheduleSettings>) => import('./schedule').ScheduleSettings
 }
 

@@ -1,5 +1,5 @@
 import type { Occurrence } from '../../shared/schedule'
-import { byDate, durationDays, endsAt, localDay, localTime, occurrence, occurrenceDays, occurrenceKey, ongoingPeriod, shiftDay, splitPast } from './occurrences'
+import { byDate, durationDays, endsAt, localDay, occurrence, occurrenceDays, occurrenceKey, ongoingPeriod, shiftDay, splitPast } from './occurrences'
 import type { ScheduleRepository } from './repository'
 
 export const HISTORY_PAGE = 20
@@ -39,14 +39,8 @@ export function buildScheduleView(repo: ScheduleRepository, offset = 0, limit = 
   const { recent, older } = splitPast(past.sort((a, b) => byDate(b, a)), now)
   today.sort(byDate)
   upcoming.sort(byDate)
-  const next = today.find(row => !row.completed && (!row.time || localTime(row.date, row.time) > now))
-    ?? upcoming.find(row => !row.completed)
-  const notices = repo.notices()
   return {
-    date, today, ongoing: ongoing.sort(byDate), upcoming, next,
-    recent, older: older.slice(offset, offset + limit), more: older.length > offset + limit,
-    notices,
-    pendingNotices: notices,
-    settings: repo.settings()
+    date, today, ongoing: ongoing.sort(byDate), upcoming,
+    recent, older: older.slice(offset, offset + limit), more: older.length > offset + limit
   }
 }

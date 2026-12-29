@@ -1015,12 +1015,6 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     void changeWorkerTab({ type: 'open', taskId })
   }, [changeWorkerTab, closeSubagent])
   const onReplyError = useCallback((error: unknown) => setError(errText(error)), [])
-  const suggestInComposer = useCallback((message: string) => {
-    if (transitionLocked) return
-    recalledPrompt.current = null
-    setInput(current => current.includes(message) ? current : current.trim() ? `${current}\n${message}` : message)
-    inputRef.current?.focus()
-  }, [transitionLocked])
   const proposeAddon = useCallback((message: Message) => {
     setMaking(message.id)
     setInput(old => old || t('chat:addonRequest'))
@@ -1334,7 +1328,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         actionDisabled={transitionLocked || (active ? !!snapshot?.switching : !(snapshot?.account || draft) || !!draft?.sending || attaching || changingPermission || (!input.trim() && !attachments.length))}
         onStop={() => { if (conversationId) void api.invoke('chat.cancel', conversationId).catch(e => setError(errText(e))) }} />
     </form>
-    {mini && !mini.noTools && <MiniSchedule panel={mini.toolPanel} onPanel={mini.onToolPanel} onSuggest={suggestInComposer}
+    {mini && !mini.noTools && <MiniSchedule panel={mini.toolPanel} onPanel={mini.onToolPanel}
       onAddonInput={addonInComposer} provider={commandProvider} projectId={mini.projectId} accountId={snapshot?.account?.id} />}
     </ComposerLayout>
     {prompt === 'lead' && leadUsagePrompt && <LeadUsagePrompt notice={leadUsagePrompt.notice}

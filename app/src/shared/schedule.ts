@@ -128,20 +128,6 @@ export function noticeText(notice: ScheduleNotice): string {
   if (notice.kind === 'check') return t('schedule:checkDone', { date: formatScheduleDate(item.date), title: item.title })
   return t('schedule:startChat', { title: item.title })
 }
-export interface ScheduleView {
-  date: string
-  today: Occurrence[]
-  ongoing?: Occurrence[]
-  upcoming: Occurrence[]
-  next?: Occurrence
-  recent: Occurrence[]
-  older: Occurrence[]
-  more: boolean
-  notices: ScheduleNotice[]
-  pendingNotices: ScheduleNotice[]
-  settings: ScheduleSettings
-}
-
 export interface SchedulePanelView {
   todayItems: Occurrence[]
   total: number

@@ -170,10 +170,13 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
         onDragEnd={() => { moving.current = undefined; setDragOver(undefined); setDragging(undefined) }}>
         <button className="schedule-disclosure" aria-expanded={isOpen(key)} onClick={() => toggle(key)}>
           <span className="schedule-bookmark">
-            {key === 'selected' ? <strong title={fullDate}><span className="schedule-date-full">{fullDate}</span><span className="schedule-date-compact">{compactDate}</span>
-              {date === (data?.today ?? today) && t('schedule:todayMarker')}</strong> : <strong>{sectionNames[key]}</strong>}
+            {key === 'selected' ? <strong title={fullDate}><span className="schedule-full">{fullDate}{date === data.today && t('schedule:todayMarker')}</span>
+              <span className="schedule-compact">{date === data.today ? t('schedule:today') : compactDate}</span></strong> : key === 'tasks' ? <strong title={sectionNames.tasks}><span className="schedule-full">{sectionNames.tasks}</span><span className="schedule-compact">{t('schedule:tasks')}</span></strong>
+                : <strong>{sectionNames[key]}</strong>}
             {key === 'upcoming'
-              ? nextDate && <span className="schedule-next">{t('schedule:nextDate', { date: formatDate(new Date(nextDate + 'T12:00'), { month: 'long', day: 'numeric' }) })}</span>
+              ? nextDate && <span className="schedule-next">
+                <span className="schedule-full">{t('schedule:nextDate', { date: formatDate(new Date(nextDate + 'T12:00'), { month: 'long', day: 'numeric' }) })}</span>
+                <span className="schedule-compact">{formatDate(new Date(nextDate + 'T12:00'), { month: 'numeric', day: 'numeric' })}</span></span>
               : <span className="schedule-count">{t('schedule:count', { count: rows[key].length })}</span>}
           </span>
         </button>

@@ -23,7 +23,7 @@ const recent = (a: MessengerRoom, b: MessengerRoom) => b.lastActiveAt - a.lastAc
 export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNew, onSend, onDeleted, onError, tools }: {
   tab: MessengerTab; onTab: (tab: MessengerTab) => void; projectId: string | null; currentRoom: string | null
   onOpen: (room: MessengerRoom, conversation: Conversation | null) => void; onNew: () => void; onSend: (text: string) => void; onDeleted: (id: string) => void; onError: (m: string) => void
-  tools: { onSuggest: (m: string) => void; onAddonInput: (m: string, make?: boolean) => void; provider?: Provider; accountId?: string }
+  tools: { onAddonInput: (m: string, make?: boolean) => void; provider?: Provider; accountId?: string }
 }) {
   const rooms = useMessengerRooms(tab === 'chat' ? projectId : null, onError)
   const { items, complete, setItems } = useMessengerConversations(tab === 'chat' ? projectId : null, rooms, onError)

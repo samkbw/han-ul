@@ -2,7 +2,8 @@
 import type { PaneWidths } from './ipc-types'
 
 export const DEFAULT_PANES: PaneWidths = { sidebar: 260, chat: 380 }
-export const PANE_MIN = { sidebar: 180, chat: 300, editor: 320 }
+// 왼쪽 패널은 책갈피 제목과 Git 파일 이름·버튼이 한 줄에 읽히는 폭까지만 줄인다
+export const PANE_MIN = { sidebar: 212, chat: 300, editor: 320 }
 export const PANE_MAX = { sidebar: 600, chat: 4000 } // 대화창은 창 폭(편집기 최소 폭 남김)까지 넓힐 수 있다
 /** 키보드로 한 번에 움직이는 폭 */
 export const PANE_STEP = 16

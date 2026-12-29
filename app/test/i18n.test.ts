@@ -1,6 +1,3 @@
-import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
-const { ScheduleNoticeLine } = require('../src/renderer/src/schedule/ScheduleNoticeLine')
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
@@ -8,6 +5,7 @@ import { initI18n, t } from '../src/shared/i18n'
 import { compareText, formatDate, formatNumber } from '../src/shared/i18n/format'
 import { resolveLanguage } from '../src/shared/i18n/language'
 import { resources, type Messages } from '../src/shared/i18n/resources'
+import { noticeText } from '../src/shared/schedule'
 
 const plural = /_(zero|one|two|few|many|other)$/
 
@@ -83,15 +81,10 @@ test('system uses only the first language and explicit codes must be registered'
   assert.equal(resolveLanguage('fr', [], { fr: {} }), 'fr')
 })
 
-test('English schedule alerts render with localized actions and dates', async () => {
+test('English schedule alerts use localized dates', async () => {
   await initI18n('en')
   const item = { id: 'review', title: 'Review', date: '2026-12-13', time: null, reminders: [], repeat: 'once' as const, weekdays: [], completed: false }
-  const html = renderToStaticMarkup(createElement(ScheduleNoticeLine, {
-    notice: { kind: 'check', key: 'check', items: [item] }, count: 2, busy: false,
-    onMark: () => {}, onDismiss: () => {}, onPrepare: () => null, onNext: () => {}
-  }))
-  assert.match(html, /Did you finish “Review” on 12\/13\/2026\? · 1 more/)
-  assert.match(html, />Done<.*>Not yet<.*>Next alert</)
+  assert.match(noticeText({ kind: 'check', key: 'check', items: [item] }), /Did you finish “Review” on 12\/13\/2026\?/)
   assert.equal(t('main:addon'), 'Add-on')
   await initI18n('ko')
   assert.equal(t('main:addon'), '애드온')

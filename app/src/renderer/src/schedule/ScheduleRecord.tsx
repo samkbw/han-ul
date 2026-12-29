@@ -2,7 +2,7 @@ import { overdue } from './work'
 import { WorkActions } from './WorkActions'
 import { t } from '../../../shared/i18n'
 import { formatNumber, formatScheduleDate, formatScheduleTime } from '../../../shared/i18n/format'
-import { useId, useRef } from 'react'
+import { Fragment, useId, useRef } from 'react'
 import type { Occurrence } from '@shared/schedule'
 import { weekdays } from '@shared/schedule'
 
@@ -24,7 +24,8 @@ function recordStatus(item: Occurrence): string {
   return item.completed ? t('common:done') : ''
 }
 const timeLabel = (item: Occurrence) => item.endTime ? `${formatScheduleTime(item.time ?? '')}–${formatScheduleTime(item.endTime)}` : formatScheduleTime(item.time ?? '')
-const dateLabel = (item: Occurrence) => item.endDate && item.endDate !== item.date ? `${formatScheduleDate(item.date)} ~ ${formatScheduleDate(item.endDate)}` : formatScheduleDate(item.date)
+const dates = (item: Occurrence) => (item.endDate && item.endDate !== item.date ? [item.date, item.endDate] : [item.date]).map(formatScheduleDate)
+const dateLabel = (item: Occurrence) => dates(item).join(' ~ ')
 
 /** 버튼 오른쪽 끝에 맞춘다. 'field'면 버튼이 든 입력칸의 왼쪽 끝에 맞춘다(달력이 칸 밖으로 튀어나오지 않게) */
 export function positionSchedulePopover(menu: HTMLElement, button: HTMLButtonElement | null, align: 'button' | 'field' = 'button') {
@@ -64,7 +65,8 @@ export function ScheduleRecord({ run, item, disabled, onSeparate, onMark, onChan
           : <span title={t('schedule:alertsOn')} role="img" aria-label={t('schedule:alertsOn')}>🔔</span>)}
         {indicator && (inactive || !onMark) && <span className="schedule-count">{indicator}</span>}</div>
       {item.notes && <details className="schedule-record-notes"><summary>{t('schedule:content')}</summary><p>{item.notes}</p></details>}
-      <small className="muted">{[dateLabel(item) || t('schedule:noDate'), timeLabel(item), overdue(item), recurrence(item)].filter(Boolean).join(' · ')}</small>
+      <small className="muted">{item.date ? dates(item).map((date, index) => <Fragment key={index}>{index > 0 && ' ~ '}<span className="schedule-record-date">{date}</span></Fragment>) : t('schedule:noDate')}
+        {[timeLabel(item), overdue(item), recurrence(item)].filter(Boolean).map(text => ' · ' + text)}</small>
       {suggestCompletion && onMark && <div className="schedule-actions"><small>{t('schedule:doneQuestion')}</small><button className="small" disabled={disabled} onClick={() => onMark(item, 'later')}>{t('common:notYet')}</button></div>}
     </div>
     {!inactive && !item.completed && onMark && onChange && <WorkActions item={item} disabled={disabled} run={run}

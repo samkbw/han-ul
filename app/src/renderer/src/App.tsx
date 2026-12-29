@@ -38,7 +38,7 @@ import { useMessengerSettings } from './messenger/useMessenger'
 import { roomForCreated, useRoom } from './messenger/useRoom'
 import { openRoomWindow } from './messenger/roomActions'
 import type { MessengerAlert, MessengerRoom } from '@shared/messenger'
-import { ScheduleNoticeTarget, type MiniToolPanel } from './schedule/MiniSchedule'
+import type { MiniToolPanel } from './schedule/MiniSchedule'
 import { miniSendTarget } from './miniConversation'
 import './miniMode.css'
 import { useTheme } from './theme'
@@ -717,16 +717,14 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   useShortcut('newConversation', startConversation)
   useEditorChords()
   const savable = advanced && advancedTabs.ready ? visibleEditorTab(advancedTabs.workspace.state) : undefined
-  const [scheduleNoticeTarget, setScheduleNoticeTarget] = useState<{ key: string; mode: typeof win.mode }>()
   useEffect(() => {
     if (!win.ready || !requestedScheduleNotice) return
     setRequestedScheduleNotice(undefined)
-    setScheduleNoticeTarget({ key: requestedScheduleNotice.key, mode: win.mode })
     if (advanced) {
       selectSideView('schedule')
       if (!sidebar.open) sidebar.toggle()
     } else { setRoom('list'); setMessengerTab('schedule') }
-  }, [requestedScheduleNotice, win.ready, win.mode, advanced, sidebar.open, sidebar.toggle, selectSideView])
+  }, [requestedScheduleNotice, win.ready, advanced, sidebar.open, sidebar.toggle, selectSideView])
   const chatTarget = advanced ? JSON.stringify([draftProject, selectedChatTab.id, conversation?.id, conversation?.provider ?? currentLead?.provider, conversation?.leadAccountId]) : undefined
   function putInComposer(message: string, make = false) {
     const body = bodyRef.current
@@ -791,7 +789,6 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     })
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(submitFrame) }
   }, [advanced, miniPending, room, !!draft])
-  const activeScheduleTarget = scheduleNoticeTarget?.mode === win.mode ? scheduleNoticeTarget : undefined
   const startSchedule = async (id: string, date: string, alert?: MessengerAlert) => {
     const selectedLead = currentLead === undefined ? await miniLeadRequest.current : currentLead
     const target = alert
@@ -876,11 +873,11 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       <div className="app-body" ref={bodyRef} data-chat-target={chatTarget}
         style={advanced ? { gridTemplateColumns: `${sidebar.open ? panes.widths.sidebar : 0}px minmax(0, 1fr) ${chatOpen ? panes.widths.chat : 0}px` } : undefined}>
         <FollowGit.Provider value={followGit}>
-        {advanced && <ScheduleNoticeTarget.Provider value={activeScheduleTarget}><SidePanel
+        {advanced && <SidePanel
           onOpenDiff={advancedTabs.ready ? tab => advancedTabs.workspace.open(tab) : undefined}
           view={sideView} open={sidebar.open} onToggle={sidebar.toggle} onView={selectSideView}
           scheduleTools={{
-            onSuggest: putInComposer, onAddonInput: putInComposer,
+            onAddonInput: putInComposer,
             onOpenAddon: advancedTabs.ready ? addon => advancedTabs.workspace.open({ kind: 'addon', key: addon.id, title: addon.name }) : undefined,
             provider: conversation?.provider ?? lead?.provider, projectId: conversation?.projectId ?? draftProject, accountId: conversation?.leadAccountId ?? undefined
           }}
@@ -929,7 +926,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           <UiSlot name="side-panel" />
           <UiSlot name="status-bar" />
           <UiSlot name="command-list" />
-        </SidePanel></ScheduleNoticeTarget.Provider>}
+        </SidePanel>}
 
         {advanced && <CenterArea revealSidebar={!sidebar.open && <SidebarToggle open={false} onToggle={sidebar.toggle} />}
           editor={<Workspace t={advancedTabs} projectId={draftProject} gitMarks={git?.project === explorerProject ? git.marks : undefined}
@@ -967,13 +964,13 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               onComplete={completeConversation}
               onCliResume={(c, tabId, previousConversationId) => { void changeChatTabs({ type: 'open', conversation: c, origin: { tabId, conversationId: previousConversationId ?? null } }, c.projectId) }}>{chat}</ChatColumn>
           </ResultDiff.Provider></SavedAddonPage.Provider>
-            : <StartWork.Provider value={startSchedule}><ScheduleNoticeTarget.Provider value={activeScheduleTarget}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
+            : <StartWork.Provider value={startSchedule}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
               : room === 'list'
               ? <MessengerList tab={messengerTab} onTab={setMessengerTab} projectId={workspace?.projectId ?? null} currentRoom={messengerRoom?.id ?? null}
                   onOpen={openMessengerRoom} onNew={newMiniConversation} onSend={text => startWith(text, true)}
                   onDeleted={id => { mini.forget(id); if (messengerRoom?.conversationId === id) setMessengerRoom(null); if (id === conversation?.id) void pick(null) }} onError={onError}
-                  tools={{ onSuggest: startWith, onAddonInput: (text, make) => startWith(text, false, make), provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
-              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</ScheduleNoticeTarget.Provider></StartWork.Provider>}</OpenCodePreview.Provider>
+                  tools={{ onAddonInput: (text, make) => startWith(text, false, make), provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
+              : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</StartWork.Provider>}</OpenCodePreview.Provider>
         })()}
         {advanced && sidebar.open && <PaneHandle which="sidebar" {...panes} />}
         {advanced && chatOpen && <PaneHandle which="chat" {...panes} />}

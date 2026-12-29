@@ -157,7 +157,6 @@ test('예전 업무 준비·마무리 알림·설정·마무리 때 알림 값�
     db.prepare("INSERT INTO schedules(id,title,date,repeat,weekdays,created_at,advance_at_wrap_up) VALUES ('w','야간',?,'once','[]',0,1)").run(date)
     assert.deepEqual(repo.notices().map(notice => notice.key), ['advance'])
     assert.deepEqual(repo.notices(true).map(notice => notice.key), ['advance'])
-    assert.deepEqual(buildScheduleView(repo, 0, 0, at('16:00')).pendingNotices.map(notice => notice.key), ['advance'])
     // 예전 '창이 숨어 있을 때' 값은 읽지 않는다
     assert.deepEqual(repo.settings(), { advance: 15 })
     assert.deepEqual(repo.settings({ advance: 30 }), { advance: 30 })

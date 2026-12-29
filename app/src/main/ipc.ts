@@ -846,7 +846,6 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       messengerChanged()
       return next
     },
-    'schedule.view': (limit = 0) => buildScheduleView(schedules, 0, historyCount(limit)),
     'schedule.add': addSchedule,
     'schedule.detail': (id, date) => scheduleDetail(schedules, id, date, waitingForReply, working),
     'schedule.overlaps': (date, time, endTime, id, recurrence) => checkScheduleOverlaps(schedules, date, time, endTime, id, recurrence),
@@ -858,7 +857,6 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'schedule.panel': (date, month, older) => readSchedulePanel(schedules, date, month, older, Date.now(), waitingForReply, working),
     'schedule.search': (query, offset) => searchScheduleRecords(schedules, query, historyCount(offset ?? 0)),
     'schedule.mark': (id, date, state) => { markSchedule(id, date, state) },
-    'schedule.dismiss': key => { schedules.dismiss(key); scheduleChanged() },
     'schedule.settings': patch => {
       const settings = schedules.settings(patch)
       if (patch?.notifications !== undefined || patch?.summaryTimes !== undefined) scheduleScheduler.refresh()
