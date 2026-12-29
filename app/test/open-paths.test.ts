@@ -33,12 +33,20 @@ test('창마다 받은 요청은 한 번만 가져간다', () => {
 
 test('설치 파일: 연결 프로그램 목록·우클릭 메뉴를 넣고, 기본 프로그램은 건드리지 않으며 제거 때 지운다', async () => {
   const nsh = await readFile(new URL('../build/installer.nsh', import.meta.url), 'utf8')
-  for (const ext of ['md', 'txt', 'py', 'js', 'ts', 'json', 'yaml', 'html', 'css', 'sh']) {
-    assert.match(nsh, new RegExp(`hanulOpenWithAdd ${ext}\r?\n`), ext)
-    assert.match(nsh, new RegExp(`hanulOpenWithRemove ${ext}\r?\n`), ext)
-  }
-  assert.match(nsh, /\OpenWithProgids" "\$\{HANUL_PROGID\}" ""/)
-  assert.doesNotMatch(nsh, /Software\Classes\\.\$\{EXT\}" ""/, '확장자 기본값(기본 프로그램)을 쓰지 않는다')
+  const rows = [...nsh.matchAll(/!insertmacro \$\{ACTION\} (\w+) "([^"]+)"/g)]
+  const types = new Map(rows.map(([, ext, name]) => [ext, name]))
+  assert.equal(rows.length, 66)
+  assert.equal(types.size, 66)
+  assert.equal(types.get('json'), 'JSON')
+  assert.equal(types.get('md'), 'Markdown')
+  assert.equal(types.get('py'), 'Python')
+  assert.equal(types.get('txt'), '$(hanulTypeText)')
+  assert.ok(nsh.includes('hanulTypeSuffix ${LANG_ENGLISH} "File"'))
+  assert.ok(nsh.includes('hanulTypeSuffix ${LANG_KOREAN} "파일"'))
+  assert.ok(nsh.includes('!insertmacro hanulFileTypes hanulOpenWithAdd'))
+  assert.ok(nsh.includes('Han-ul.${EXT}" "" "${TYPE} $(hanulTypeSuffix)"'))
+  assert.ok(nsh.includes('!insertmacro hanulWriteOpenCommand "Han-ul.${EXT}"'))
+  assert.doesNotMatch(nsh, /WriteRegStr .*Software\\Classes\\\.[^\\"]*" ""|UserChoice/)
   for (const key of ['*', 'Directory', 'Directory\\Background']) assert.ok(nsh.includes(`DeleteRegKey SHCTX "Software\\Classes\\${key}\\shell\\Han-ul"`), key)
   assert.match(nsh, /"한울로 열기"/)
   assert.match(nsh, /!macro customUnInstall[\s\S]*\$\{IfNot\} \$\{isUpdated\}[\s\S]*hanulUnregisterOpenWith/)

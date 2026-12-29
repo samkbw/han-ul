@@ -40,6 +40,30 @@ test('installation validates its version and registers associations in the selec
   assert.doesNotMatch(preflight, /--updated/)
 })
 
+test('OpenWith migrates suggestions while keeping the previous default handler until uninstall', () => {
+  const add = installer.split('!macro hanulOpenWithAdd ')[1].split('!macroend')[0]
+  const remove = installer.split('!macro hanulOpenWithRemove ')[1].split('!macroend')[0]
+  const suggestions = 'SHCTX "Software\\Classes\\.${EXT}\\OpenWithProgids" '
+  assert.ok(add.includes('WriteRegStr ' + suggestions + '"Han-ul.${EXT}" ""'))
+  assert.ok(add.includes('DeleteRegValue ' + suggestions + '"${HANUL_PROGID}"'))
+  assert.ok(installer.includes('!define HANUL_PROGID "Han-ul.File"'))
+  assert.ok(installer.includes('!insertmacro hanulWriteOpenCommand "${HANUL_PROGID}"'))
+  const handler = installer.split('!macro hanulWriteOpenCommand ')[1].split('!macroend')[0]
+  assert.ok(handler.includes('${ID}\\DefaultIcon" "" "$INSTDIR\\${APP_EXECUTABLE_FILENAME},0"'))
+  assert.ok(handler.includes('${ID}\\shell\\open\\command" "" \'"$INSTDIR\\${APP_EXECUTABLE_FILENAME}" "%1"\''))
+  for (const id of ['Han-ul.${EXT}', '${HANUL_PROGID}']) {
+    assert.ok(remove.includes('DeleteRegValue ' + suggestions + '"' + id + '"'))
+  }
+  assert.ok(remove.includes('DeleteRegKey SHCTX "Software\\Classes\\Han-ul.${EXT}"'))
+  assert.match(installer, /!macro hanulUnregisterOpenWith\s+!insertmacro hanulFileTypes hanulOpenWithRemove\s+DeleteRegKey SHCTX "Software\\Classes\\\$\{HANUL_PROGID\}"/)
+})
+
+test('staged replacement checks both handler paths and refreshes user associations after successful launch', () => {
+  assert.ok(installer.includes('!insertmacro hanulReplaceCheckCommand "Han-ul.${EXT}\\shell\\open\\command"'))
+  assert.match(installer, /hanulFileTypes hanulCheckFileType\s+!insertmacro hanulReplaceCheckCommand "\$\{HANUL_PROGID\}\\shell\\open\\command"/)
+  assert.match(installer, /"launch complete"\s+\$\{EndIf\}\s+\$\{If\} \$hanulReplaceProbe != 1\s+SetShellVarContext current\s+StrCpy \$INSTDIR \$hanulReplaceLive\s+!insertmacro hanulRegisterOpenWith\s+\$\{EndIf\}/)
+})
+
 test('the existing Electron startup entry is refreshed in place', () => {
   assert.match(installer, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{APP_ID\}" '"\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}" --hanul-login'/)
   assert.match(login, /app\.setLoginItemSettings\(\{ openAtLogin: open, path: process\.execPath, args: \[LOGIN_FLAG\] \}\)/)

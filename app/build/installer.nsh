@@ -104,6 +104,28 @@
   LangString hanulInstallFailed ${LANG_KOREAN} "설치를 완료하지 못했습니다."
   LangString hanulOpenWith ${LANG_ENGLISH} "Open with Han-ul"
   LangString hanulOpenWith ${LANG_KOREAN} "한울로 열기"
+  LangString hanulTypeText ${LANG_ENGLISH} "Text"
+  LangString hanulTypeText ${LANG_KOREAN} "텍스트"
+  LangString hanulTypeLog ${LANG_ENGLISH} "Log"
+  LangString hanulTypeLog ${LANG_KOREAN} "로그"
+  LangString hanulTypeConfiguration ${LANG_ENGLISH} "Configuration"
+  LangString hanulTypeConfiguration ${LANG_KOREAN} "설정"
+  LangString hanulTypeCHeader ${LANG_ENGLISH} "C Header"
+  LangString hanulTypeCHeader ${LANG_KOREAN} "C 헤더"
+  LangString hanulTypeCPlusPlusHeader ${LANG_ENGLISH} "C++ Header"
+  LangString hanulTypeCPlusPlusHeader ${LANG_KOREAN} "C++ 헤더"
+  LangString hanulTypeShell ${LANG_ENGLISH} "Shell"
+  LangString hanulTypeShell ${LANG_KOREAN} "셸"
+  LangString hanulTypePowerShellModule ${LANG_ENGLISH} "PowerShell Module"
+  LangString hanulTypePowerShellModule ${LANG_KOREAN} "PowerShell 모듈"
+  LangString hanulTypeBatch ${LANG_ENGLISH} "Batch"
+  LangString hanulTypeBatch ${LANG_KOREAN} "배치"
+  LangString hanulTypeCommand ${LANG_ENGLISH} "Command"
+  LangString hanulTypeCommand ${LANG_KOREAN} "명령"
+  LangString hanulTypeEnvironment ${LANG_ENGLISH} "Environment"
+  LangString hanulTypeEnvironment ${LANG_KOREAN} "환경 변수"
+  LangString hanulTypeSuffix ${LANG_ENGLISH} "File"
+  LangString hanulTypeSuffix ${LANG_KOREAN} "파일"
   LangString hanulTextFile ${LANG_ENGLISH} "Han-ul text file"
   LangString hanulTextFile ${LANG_KOREAN} "한울 텍스트 파일"
 !macroend
@@ -445,10 +467,88 @@
 # 텍스트·코드 형식의 OpenWithProgids에 한울 ProgID만 더해 Windows '연결 프로그램' 목록에 보이게 한다.
 # 확장자의 기본값(기본 프로그램)은 건드리지 않는다. 파일·폴더 우클릭 '한울로 열기'도 넣는다. 제거할 때 모두 지운다.
 !define HANUL_PROGID "Han-ul.File"
-!macro hanulOpenWithAdd EXT
-  WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${HANUL_PROGID}" ""
+!macro hanulFileTypes ACTION
+  !insertmacro ${ACTION} txt "$(hanulTypeText)"
+  !insertmacro ${ACTION} md "Markdown"
+  !insertmacro ${ACTION} markdown "Markdown"
+  !insertmacro ${ACTION} log "$(hanulTypeLog)"
+  !insertmacro ${ACTION} ini "INI"
+  !insertmacro ${ACTION} cfg "$(hanulTypeConfiguration)"
+  !insertmacro ${ACTION} conf "$(hanulTypeConfiguration)"
+  !insertmacro ${ACTION} toml "TOML"
+  !insertmacro ${ACTION} yaml "YAML"
+  !insertmacro ${ACTION} yml "YAML"
+  !insertmacro ${ACTION} json "JSON"
+  !insertmacro ${ACTION} jsonc "JSONC"
+  !insertmacro ${ACTION} xml "XML"
+  !insertmacro ${ACTION} csv "CSV"
+  !insertmacro ${ACTION} tsv "TSV"
+  !insertmacro ${ACTION} html "HTML"
+  !insertmacro ${ACTION} htm "HTML"
+  !insertmacro ${ACTION} css "CSS"
+  !insertmacro ${ACTION} scss "SCSS"
+  !insertmacro ${ACTION} less "Less"
+  !insertmacro ${ACTION} js "JavaScript"
+  !insertmacro ${ACTION} mjs "JavaScript"
+  !insertmacro ${ACTION} cjs "JavaScript"
+  !insertmacro ${ACTION} jsx "JSX"
+  !insertmacro ${ACTION} ts "TypeScript"
+  !insertmacro ${ACTION} tsx "TSX"
+  !insertmacro ${ACTION} vue "Vue"
+  !insertmacro ${ACTION} svelte "Svelte"
+  !insertmacro ${ACTION} py "Python"
+  !insertmacro ${ACTION} pyi "Python"
+  !insertmacro ${ACTION} java "Java"
+  !insertmacro ${ACTION} kt "Kotlin"
+  !insertmacro ${ACTION} kts "Kotlin"
+  !insertmacro ${ACTION} c "C"
+  !insertmacro ${ACTION} h "$(hanulTypeCHeader)"
+  !insertmacro ${ACTION} cpp "C++"
+  !insertmacro ${ACTION} hpp "$(hanulTypeCPlusPlusHeader)"
+  !insertmacro ${ACTION} cc "C++"
+  !insertmacro ${ACTION} cs "C#"
+  !insertmacro ${ACTION} go "Go"
+  !insertmacro ${ACTION} rs "Rust"
+  !insertmacro ${ACTION} rb "Ruby"
+  !insertmacro ${ACTION} php "PHP"
+  !insertmacro ${ACTION} pl "Perl"
+  !insertmacro ${ACTION} lua "Lua"
+  !insertmacro ${ACTION} r "R"
+  !insertmacro ${ACTION} swift "Swift"
+  !insertmacro ${ACTION} dart "Dart"
+  !insertmacro ${ACTION} scala "Scala"
+  !insertmacro ${ACTION} sql "SQL"
+  !insertmacro ${ACTION} sh "$(hanulTypeShell)"
+  !insertmacro ${ACTION} bash "Bash"
+  !insertmacro ${ACTION} zsh "Zsh"
+  !insertmacro ${ACTION} ps1 "PowerShell"
+  !insertmacro ${ACTION} psm1 "$(hanulTypePowerShellModule)"
+  !insertmacro ${ACTION} bat "$(hanulTypeBatch)"
+  !insertmacro ${ACTION} cmd "$(hanulTypeCommand)"
+  !insertmacro ${ACTION} gradle "Gradle"
+  !insertmacro ${ACTION} properties "Properties"
+  !insertmacro ${ACTION} env "$(hanulTypeEnvironment)"
+  !insertmacro ${ACTION} gitignore "Git Ignore"
+  !insertmacro ${ACTION} gitattributes "Git Attributes"
+  !insertmacro ${ACTION} editorconfig "EditorConfig"
+  !insertmacro ${ACTION} dockerfile "Dockerfile"
+  !insertmacro ${ACTION} tex "TeX"
+  !insertmacro ${ACTION} rst "reStructuredText"
 !macroend
-!macro hanulOpenWithRemove EXT
+
+!macro hanulWriteOpenCommand ID
+  WriteRegStr SHCTX "Software\Classes\${ID}\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
+  WriteRegStr SHCTX "Software\Classes\${ID}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+!macroend
+!macro hanulOpenWithAdd EXT TYPE
+  WriteRegStr SHCTX "Software\Classes\Han-ul.${EXT}" "" "${TYPE} $(hanulTypeSuffix)"
+  !insertmacro hanulWriteOpenCommand "Han-ul.${EXT}"
+  WriteRegStr SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "Han-ul.${EXT}" ""
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${HANUL_PROGID}"
+!macroend
+!macro hanulOpenWithRemove EXT TYPE
+  DeleteRegKey SHCTX "Software\Classes\Han-ul.${EXT}"
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "Han-ul.${EXT}"
   DeleteRegValue SHCTX "Software\Classes\.${EXT}\OpenWithProgids" "${HANUL_PROGID}"
   DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}\OpenWithProgids"
   DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
@@ -461,75 +561,10 @@
 
 !macro hanulRegisterOpenWith
   !insertmacro hanulInstallLog a "open-with registration start"
+  # 이전 기본 프로그램 선택은 기존 ProgID로 계속 열린다.
   WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}" "" "$(hanulTextFile)"
-  WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
-  WriteRegStr SHCTX "Software\Classes\${HANUL_PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
-  !insertmacro hanulOpenWithAdd txt
-  !insertmacro hanulOpenWithAdd md
-  !insertmacro hanulOpenWithAdd markdown
-  !insertmacro hanulOpenWithAdd log
-  !insertmacro hanulOpenWithAdd ini
-  !insertmacro hanulOpenWithAdd cfg
-  !insertmacro hanulOpenWithAdd conf
-  !insertmacro hanulOpenWithAdd toml
-  !insertmacro hanulOpenWithAdd yaml
-  !insertmacro hanulOpenWithAdd yml
-  !insertmacro hanulOpenWithAdd json
-  !insertmacro hanulOpenWithAdd jsonc
-  !insertmacro hanulOpenWithAdd xml
-  !insertmacro hanulOpenWithAdd csv
-  !insertmacro hanulOpenWithAdd tsv
-  !insertmacro hanulOpenWithAdd html
-  !insertmacro hanulOpenWithAdd htm
-  !insertmacro hanulOpenWithAdd css
-  !insertmacro hanulOpenWithAdd scss
-  !insertmacro hanulOpenWithAdd less
-  !insertmacro hanulOpenWithAdd js
-  !insertmacro hanulOpenWithAdd mjs
-  !insertmacro hanulOpenWithAdd cjs
-  !insertmacro hanulOpenWithAdd jsx
-  !insertmacro hanulOpenWithAdd ts
-  !insertmacro hanulOpenWithAdd tsx
-  !insertmacro hanulOpenWithAdd vue
-  !insertmacro hanulOpenWithAdd svelte
-  !insertmacro hanulOpenWithAdd py
-  !insertmacro hanulOpenWithAdd pyi
-  !insertmacro hanulOpenWithAdd java
-  !insertmacro hanulOpenWithAdd kt
-  !insertmacro hanulOpenWithAdd kts
-  !insertmacro hanulOpenWithAdd c
-  !insertmacro hanulOpenWithAdd h
-  !insertmacro hanulOpenWithAdd cpp
-  !insertmacro hanulOpenWithAdd hpp
-  !insertmacro hanulOpenWithAdd cc
-  !insertmacro hanulOpenWithAdd cs
-  !insertmacro hanulOpenWithAdd go
-  !insertmacro hanulOpenWithAdd rs
-  !insertmacro hanulOpenWithAdd rb
-  !insertmacro hanulOpenWithAdd php
-  !insertmacro hanulOpenWithAdd pl
-  !insertmacro hanulOpenWithAdd lua
-  !insertmacro hanulOpenWithAdd r
-  !insertmacro hanulOpenWithAdd swift
-  !insertmacro hanulOpenWithAdd dart
-  !insertmacro hanulOpenWithAdd scala
-  !insertmacro hanulOpenWithAdd sql
-  !insertmacro hanulOpenWithAdd sh
-  !insertmacro hanulOpenWithAdd bash
-  !insertmacro hanulOpenWithAdd zsh
-  !insertmacro hanulOpenWithAdd ps1
-  !insertmacro hanulOpenWithAdd psm1
-  !insertmacro hanulOpenWithAdd bat
-  !insertmacro hanulOpenWithAdd cmd
-  !insertmacro hanulOpenWithAdd gradle
-  !insertmacro hanulOpenWithAdd properties
-  !insertmacro hanulOpenWithAdd env
-  !insertmacro hanulOpenWithAdd gitignore
-  !insertmacro hanulOpenWithAdd gitattributes
-  !insertmacro hanulOpenWithAdd editorconfig
-  !insertmacro hanulOpenWithAdd dockerfile
-  !insertmacro hanulOpenWithAdd tex
-  !insertmacro hanulOpenWithAdd rst
+  !insertmacro hanulWriteOpenCommand "${HANUL_PROGID}"
+  !insertmacro hanulFileTypes hanulOpenWithAdd
   !insertmacro hanulContextMenuAdd "*" "%1"
   !insertmacro hanulContextMenuAdd "Directory" "%V"
   !insertmacro hanulContextMenuAdd "Directory\Background" "%V"
@@ -538,72 +573,7 @@
 !macroend
 
 !macro hanulUnregisterOpenWith
-  !insertmacro hanulOpenWithRemove txt
-  !insertmacro hanulOpenWithRemove md
-  !insertmacro hanulOpenWithRemove markdown
-  !insertmacro hanulOpenWithRemove log
-  !insertmacro hanulOpenWithRemove ini
-  !insertmacro hanulOpenWithRemove cfg
-  !insertmacro hanulOpenWithRemove conf
-  !insertmacro hanulOpenWithRemove toml
-  !insertmacro hanulOpenWithRemove yaml
-  !insertmacro hanulOpenWithRemove yml
-  !insertmacro hanulOpenWithRemove json
-  !insertmacro hanulOpenWithRemove jsonc
-  !insertmacro hanulOpenWithRemove xml
-  !insertmacro hanulOpenWithRemove csv
-  !insertmacro hanulOpenWithRemove tsv
-  !insertmacro hanulOpenWithRemove html
-  !insertmacro hanulOpenWithRemove htm
-  !insertmacro hanulOpenWithRemove css
-  !insertmacro hanulOpenWithRemove scss
-  !insertmacro hanulOpenWithRemove less
-  !insertmacro hanulOpenWithRemove js
-  !insertmacro hanulOpenWithRemove mjs
-  !insertmacro hanulOpenWithRemove cjs
-  !insertmacro hanulOpenWithRemove jsx
-  !insertmacro hanulOpenWithRemove ts
-  !insertmacro hanulOpenWithRemove tsx
-  !insertmacro hanulOpenWithRemove vue
-  !insertmacro hanulOpenWithRemove svelte
-  !insertmacro hanulOpenWithRemove py
-  !insertmacro hanulOpenWithRemove pyi
-  !insertmacro hanulOpenWithRemove java
-  !insertmacro hanulOpenWithRemove kt
-  !insertmacro hanulOpenWithRemove kts
-  !insertmacro hanulOpenWithRemove c
-  !insertmacro hanulOpenWithRemove h
-  !insertmacro hanulOpenWithRemove cpp
-  !insertmacro hanulOpenWithRemove hpp
-  !insertmacro hanulOpenWithRemove cc
-  !insertmacro hanulOpenWithRemove cs
-  !insertmacro hanulOpenWithRemove go
-  !insertmacro hanulOpenWithRemove rs
-  !insertmacro hanulOpenWithRemove rb
-  !insertmacro hanulOpenWithRemove php
-  !insertmacro hanulOpenWithRemove pl
-  !insertmacro hanulOpenWithRemove lua
-  !insertmacro hanulOpenWithRemove r
-  !insertmacro hanulOpenWithRemove swift
-  !insertmacro hanulOpenWithRemove dart
-  !insertmacro hanulOpenWithRemove scala
-  !insertmacro hanulOpenWithRemove sql
-  !insertmacro hanulOpenWithRemove sh
-  !insertmacro hanulOpenWithRemove bash
-  !insertmacro hanulOpenWithRemove zsh
-  !insertmacro hanulOpenWithRemove ps1
-  !insertmacro hanulOpenWithRemove psm1
-  !insertmacro hanulOpenWithRemove bat
-  !insertmacro hanulOpenWithRemove cmd
-  !insertmacro hanulOpenWithRemove gradle
-  !insertmacro hanulOpenWithRemove properties
-  !insertmacro hanulOpenWithRemove env
-  !insertmacro hanulOpenWithRemove gitignore
-  !insertmacro hanulOpenWithRemove gitattributes
-  !insertmacro hanulOpenWithRemove editorconfig
-  !insertmacro hanulOpenWithRemove dockerfile
-  !insertmacro hanulOpenWithRemove tex
-  !insertmacro hanulOpenWithRemove rst
+  !insertmacro hanulFileTypes hanulOpenWithRemove
   DeleteRegKey SHCTX "Software\Classes\${HANUL_PROGID}"
   DeleteRegKey SHCTX "Software\Classes\*\shell\Han-ul"
   DeleteRegKey SHCTX "Software\Classes\Directory\shell\Han-ul"
@@ -1842,7 +1812,8 @@
         StrCpy $hanulReplaceReason "Startup registration points to another installation"
         Goto replaceFailedBeforeMove
       ${EndIf}
-      !insertmacro hanulReplaceCheckCommand "Han-ul.File\shell\open\command"
+      !insertmacro hanulFileTypes hanulCheckFileType
+      !insertmacro hanulReplaceCheckCommand "${HANUL_PROGID}\shell\open\command"
       !insertmacro hanulReplaceCheckCommand "*\shell\Han-ul\command"
       !insertmacro hanulReplaceCheckCommand "Directory\shell\Han-ul\command"
       !insertmacro hanulReplaceCheckCommand "Directory\Background\shell\Han-ul\command"
@@ -1946,6 +1917,11 @@
       SetOutPath $EXEDIR
       ${hanulReplaceLog} "launch complete"
     ${EndIf}
+    ${If} $hanulReplaceProbe != 1
+      SetShellVarContext current
+      StrCpy $INSTDIR $hanulReplaceLive
+      !insertmacro hanulRegisterOpenWith
+    ${EndIf}
     ClearErrors
     # 지우지 못해도 교체는 끝났다. 남은 .old는 다음 교체가, .new는 다음 미리 설치가 지운다.
     # 시작 표시(목록)부터 지운다. 표시가 남은 채 .old의 일부만 지워지면 다음 실행이 끝난 교체를 복구하려 한다.
@@ -2042,6 +2018,10 @@
     Push 1
     Call HanulReplaceQuit
   FunctionEnd
+!macroend
+
+!macro hanulCheckFileType EXT TYPE
+  !insertmacro hanulReplaceCheckCommand "Han-ul.${EXT}\shell\open\command"
 !macroend
 
 !macro hanulReplaceCheckCommand KEY
