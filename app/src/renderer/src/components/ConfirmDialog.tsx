@@ -42,26 +42,8 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
     return () => { dialog?.close(); if (previous?.isConnected) previous.focus() }
   }, [request])
 
-  const onKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onAnswer(false); return }
-    if (e.key === 'Enter') {
-      e.preventDefault(); e.stopPropagation()
-      // 위험 동작은 포커스가 취소에 있으면 Enter도 취소
-      if (alwaysRef.current && document.activeElement === alwaysRef.current) onAnswer(true, true)
-      else onAnswer(document.activeElement === cancelRef.current ? false : true)
-      return
-    }
-    if (e.key === 'Tab') {
-      const items = [...(box.current?.querySelectorAll<HTMLElement>('button, [tabindex="0"]') ?? [])]
-      if (!items.length) return
-      const first = items[0], last = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
-    }
-  }
-
   return <dialog ref={box} className="modal confirm-dialog" role="alertdialog" aria-modal="true"
-      aria-labelledby={`confirm-title-${request.id}`} onKeyDown={onKeyDown}
+      aria-labelledby={`confirm-title-${request.id}`} onKeyDown={e => confirmKeyDown(e, onAnswer, cancelRef.current, alwaysRef.current)}
       onCancel={event => { event.preventDefault(); onAnswer(false) }}>
       <h3 id={`confirm-title-${request.id}`}>{request.title}</h3>
       {request.message && <p className="confirm-message">{request.message}</p>}
@@ -76,4 +58,33 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
         </button>
       </div>
   </dialog>
+}
+
+export function confirmKeyDown(e: React.KeyboardEvent<HTMLDialogElement>, onAnswer: (ok: boolean, always?: boolean) => void,
+  cancel: HTMLButtonElement | null, always: HTMLButtonElement | null): void {
+  const active = e.currentTarget.ownerDocument.activeElement
+  const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : 0
+  if (step) {
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
+    const index = buttons.findIndex(button => button === active)
+    if (index < 0) return
+    e.preventDefault(); e.stopPropagation()
+    buttons[(index + step + buttons.length) % buttons.length].focus()
+    return
+  }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onAnswer(false); return }
+  if (e.key === 'Enter') {
+    e.preventDefault(); e.stopPropagation()
+    // 위험 동작은 포커스가 취소에 있으면 Enter도 취소
+    if (always && active === always) onAnswer(true, true)
+    else onAnswer(active !== cancel)
+    return
+  }
+  if (e.key === 'Tab') {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button, [tabindex="0"]')]
+    if (!items.length) return
+    const first = items[0], last = items[items.length - 1]
+    if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+  }
 }

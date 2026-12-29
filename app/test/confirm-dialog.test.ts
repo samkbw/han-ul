@@ -20,7 +20,7 @@ after(() => {
   else Reflect.deleteProperty(globalThis, 'React')
 })
 const { confirmDialog, answerConfirm, subscribeConfirm } = require('../src/renderer/src/confirm')
-const { ConfirmView } = require('../src/renderer/src/components/ConfirmDialog')
+const { ConfirmView, confirmKeyDown } = require('../src/renderer/src/components/ConfirmDialog')
 
 test('팝업이 없으면 바로 취소, 있으면 하나씩 차례로 묻고 답을 돌려준다', async () => {
   assert.equal(await confirmDialog({ title: '없음' }), false)
@@ -83,4 +83,31 @@ test('본체 확인: 창에 요청을 보내고 답을 받으며, 창 없음·�
   assert.equal(win.listenerCount('closed'), 0)
   win = null
   assert.equal(await c.ask({ title: '라' }), false)
+})
+
+test('방향키는 활성 버튼만 순환하고 Enter는 선택, Esc는 취소한다', () => {
+  const ownerDocument = { activeElement: {} }
+  const button = () => ({ disabled: false, focus() { ownerDocument.activeElement = this } })
+  const cancel = button(), always = button(), ok = button()
+  const answers: boolean[][] = []
+  const currentTarget = { ownerDocument, querySelectorAll(selector: string) {
+    assert.equal(selector, 'button:enabled')
+    return [cancel, always, ok].filter(b => !b.disabled)
+  } }
+  const press = (key: string) => {
+    let handled = false
+    confirmKeyDown({ key, currentTarget, preventDefault() { handled = true }, stopPropagation() {} },
+      (...values: boolean[]) => answers.push(values), cancel, always)
+    return handled
+  }
+  assert.equal(press('ArrowDown'), false)
+  cancel.focus()
+  press('Enter')
+  press('ArrowRight'); press('Enter')
+  press('ArrowDown'); press('Enter')
+  always.disabled = true
+  press('ArrowLeft'); assert.equal(ownerDocument.activeElement, cancel)
+  press('ArrowUp'); assert.equal(ownerDocument.activeElement, ok)
+  press('Escape')
+  assert.deepEqual(answers, [[false], [true, true], [true], [false]])
 })
