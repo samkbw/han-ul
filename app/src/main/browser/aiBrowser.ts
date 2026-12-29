@@ -44,7 +44,7 @@ export class AiBrowser {
     if (name === 'view_browser') {
       const { view } = args
       if (!isViewKind(view)) throw new Error('view must be one of screenshot, text, console.')
-      const tab = await this.tab(conversation, projectId, text(args.tabId))
+      const tab = await this.tab(conversation, projectId, text(args.tabId), view === 'screenshot')
       if ('pane' in tab) {
         this.running(conversation)
         const seen = await viewPane(tab.win.webContents, tab, view)
@@ -116,7 +116,7 @@ export class AiBrowser {
     if (!win || !projectId) throw new Error('Open this project in a Han-ul advanced mode window to use the browser.')
     return win
   }
-  /** use면 따라보기와 관계없이 탭을 앞으로 꺼낸다(숨은 탭은 입력을 받지 못한다) */
+  /** use면 따라보기와 관계없이 탭을 앞으로 꺼낸다(숨은 탭은 입력을 받지 못하고 화면도 그리지 않아 찍을 수 없다) */
   private async tab(conversation: string, projectId: string | undefined, tabId?: string, use = false) {
     const win = this.window(conversation, projectId)
     return { win, projectId: projectId as string, ...await this.ports.browsers.viewTab(win, projectId as string, tabId, use) }

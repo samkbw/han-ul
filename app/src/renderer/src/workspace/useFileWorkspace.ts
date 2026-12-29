@@ -1,5 +1,6 @@
 import { t as translate } from '../../../shared/i18n'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { api, errText } from '../api'
 import { useShortcut } from '../shortcuts'
 import { useTabShortcuts } from './useTabShortcuts'
@@ -117,7 +118,10 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     else if (e.type === 'viewTab') {
       const ws = current.current.store
       const tab = e.projectId === projectId && ready === projectId ? webTab(ws.state, e.tabId) : undefined
-      if (tab && tab.kind !== 'activity' && (e.use || !interaction?.current?.enabled)) { ws.activate(tab.id); current.current.revealResult?.() }
+      // 본체는 답을 받자마자 화면을 찍으므로, 탭이 실제로 앞에 나온 뒤에 답한다
+      if (tab && (tab.kind === 'activity' ? e.use : e.use || !interaction?.current?.enabled)) {
+        flushSync(() => { ws.activate(tab.id); current.current.revealResult?.() })
+      }
       void (tab ? tabPlace(tab) : Promise.resolve(null)).then(place => api.invoke('browser.tabReady', e.requestId, place))
         .catch(error => console.error('[브라우저] AI 보기 응답 오류', error))
     } else if (e.type === 'followBrowser' && e.projectId === projectId && ready === projectId && interaction?.current?.canFollow('browser')) {
