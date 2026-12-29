@@ -2,6 +2,9 @@ import { test } from 'node:test'
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import Database from 'better-sqlite3'
+import { pendingReleaseNotes, markReleaseShown } from '../src/main/update'
+import { saveSetting } from '../src/main/store/settings'
 import { progressMessage } from '../src/renderer/src/updateWindow/progressMessage'
 import { initI18n } from '../src/shared/i18n'
 import { updateErrorText } from '../src/main/updateError'
@@ -27,6 +30,35 @@ test('update settings default to automatic and quiet, and none disables the read
   assert.match(main, /settings.mode === 'none' \|\| \(!downloadedFile && !staged\)/)
   assert.match(main, /info.releaseNotes/)
   assert.match(main, /pending\?\.version === state.currentVersion/)
+})
+
+test('automatic release notes remember each shown version across upgrades and downgrades', t => {
+  const db = new Database(':memory:')
+  t.after(() => db.close())
+  db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+  const start = (version: string) => pendingReleaseNotes(db, version, true, false)
+  const download = (version: string) => saveSetting(db, 'update.releaseNotes', JSON.stringify({ version, notes: 'new' }))
+  download('0.2.0')
+  assert.equal(start('0.2.0')?.notes, 'new')
+  markReleaseShown(db, '0.2.0')
+  assert.equal(start('0.3.0')?.version, '0.3.0')
+  markReleaseShown(db, '0.3.0')
+  assert.equal(start('0.2.0'), undefined)
+  download('0.3.0')
+  assert.equal(start('0.3.0'), undefined)
+})
+
+test('waiting for a window or disabling notes does not mark the version shown', t => {
+  const db = new Database(':memory:')
+  t.after(() => db.close())
+  db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+  const start = (version: string, enabled = true) => pendingReleaseNotes(db, version, enabled, false)
+  assert.equal(start('0.2.0'), undefined)
+  assert.equal(start('0.3.0')?.version, '0.3.0')
+  assert.equal(start('0.3.0')?.version, '0.3.0')
+  assert.equal(start('0.3.0', false), undefined)
+  assert.equal(start('0.2.0', false), undefined)
+  assert.equal(start('0.3.0')?.version, '0.3.0')
 })
 
 test('prerelease opt-in defaults off and applies when the next update check starts', () => {

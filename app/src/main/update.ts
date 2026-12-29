@@ -66,6 +66,28 @@ export const failureNotice = (failed: StageState): string =>
   (failed.holders ? t('update:inUse', { process: failed.holders }) : failed.reason + ' ') +
   t('update:installerAvailable')
 
+export function pendingReleaseNotes(db: DB, version: string, enabled: boolean, updated: boolean): UpdateReleaseNotes | undefined {
+  const lastVersion = readSetting(db, 'update.lastVersion')
+  saveSetting(db, 'update.lastVersion', version)
+  const pending = JSON.parse(readSetting(db, 'update.releaseNotes') ?? 'null') as UpdateReleaseNotes | null
+  if (!enabled || readSetting(db, 'update.releaseShown.' + version)) {
+    if (pending?.version === version) saveSetting(db, 'update.releaseNotes', 'null')
+    return
+  }
+  if (pending?.version === version) return pending
+  if (lastVersion ? lastVersion !== version : updated) {
+    const notes = { version, notes: '' }
+    saveSetting(db, 'update.releaseNotes', JSON.stringify(notes))
+    return notes
+  }
+}
+
+export function markReleaseShown(db: DB, version: string): void {
+  saveSetting(db, 'update.releaseShown.' + version, '1')
+  const pending = JSON.parse(readSetting(db, 'update.releaseNotes') ?? 'null') as UpdateReleaseNotes | null
+  if (pending?.version === version) saveSetting(db, 'update.releaseNotes', 'null')
+}
+
 export function startUpdates(icon: string, isAppWindow: (id: number) => boolean, db: DB, previousStage?: StageState): void {
   let settings = readUpdateSettings(db)
   let state: UpdateState = { currentVersion: app.getVersion(), status: 'idle', settings }
@@ -74,16 +96,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   let releaseLoading = false
   if (app.isPackaged) {
     try {
-      const lastVersion = readSetting(db, 'update.lastVersion')
-      saveSetting(db, 'update.lastVersion', state.currentVersion)
-      const pending = JSON.parse(readSetting(db, 'update.releaseNotes') ?? 'null') as UpdateReleaseNotes | null
-      if (pending?.version === state.currentVersion) {
-        if (settings.showReleaseNotes) releaseNotes = pending
-        else saveSetting(db, 'update.releaseNotes', 'null')
-      } else if (settings.showReleaseNotes && (lastVersion ? lastVersion !== state.currentVersion : process.argv.includes('--updated'))) {
-        releaseNotes = { version: state.currentVersion, notes: '' }
-        saveSetting(db, 'update.releaseNotes', JSON.stringify(releaseNotes))
-      }
+      releaseNotes = pendingReleaseNotes(db, state.currentVersion, settings.showReleaseNotes, process.argv.includes('--updated'))
     } catch (error) { log.warn('update', `변경 내용 읽기 오류: ${errMsg(error)}`) }
   }
   let downloadedFile: string | undefined
@@ -135,11 +148,9 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     if (!owner) return
     if (releaseNotes && !releaseLoading && settings.showReleaseNotes && popupOwner === undefined) {
       releaseOwner = owner.webContents.id
-      try {
-        const pending = JSON.parse(readSetting(db, 'update.releaseNotes') ?? 'null') as UpdateReleaseNotes | null
-        if (pending?.version === releaseNotes.version) saveSetting(db, 'update.releaseNotes', 'null')
-      } catch (error) { log.warn('update', `변경 내용 확인 기록 오류: ${errMsg(error)}`) }
       publish({})
+      try { markReleaseShown(db, releaseNotes.version) }
+      catch (error) { log.warn('update', `변경 내용 확인 기록 오류: ${errMsg(error)}`) }
       log.info('update', `변경 내용 표시 ${releaseNotes.version}`)
       return
     }
@@ -159,7 +170,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     openReady()
   }
   const releasePopup = (id: number) => {
-    if (releaseOwner === id) releaseOwner = undefined
+    if (releaseOwner === id) { releaseOwner = undefined; releaseNotes = undefined }
     else if (popupOwner === id) popupOwner = undefined
     else return
     publish({})
