@@ -453,6 +453,8 @@ export interface IpcChannels {
   'chat.setModel': (conversationId: string, model: string) => void
   /** Starts the switch and returns; progress and the result arrive as chat events */
   'chat.switchLead': (conversationId: string, provider: Provider, model: string, accountId?: string, waitForSwitch?: boolean) => string | void
+  'settings.alwaysAllowAddons': () => boolean
+  'settings.setAlwaysAllowAddons': (enabled: boolean) => void
   'settings.notifications': () => boolean
   'settings.setNotifications': (enabled: boolean) => void
   'settings.follow': (enabled?: boolean) => boolean
@@ -507,7 +509,7 @@ export type OpenPathRequest = { kind: 'file'; path: string } | { kind: 'folder';
 export type SubagentTranscriptEvent = { subscription: string } & ({ messages: Message[] } | { error: string })
 /** 진행 알림(AiEvent notice)의 진행 줄 글: 한울의 짧은 이름 + AI가 준 값 그대로 */
 export const noticeLine = (e: { label: string; text: string }): string => e.text ? `${e.label}: ${e.text}` : e.label
-export type ConfirmPopup = { id: string; title: string; message?: string; details?: string[]; confirmLabel?: string; cancelLabel?: string; alwaysLabel?: string; danger?: boolean }
+export type ConfirmPopup = { id: string; title: string; message?: string; details?: string[]; confirmLabel?: string; cancelLabel?: string; alwaysLabel?: string; defaultFocus?: 'cancel' | 'confirm'; danger?: boolean }
 export interface OpenConversationEvent { projectId: string; conversationId: string; conversation?: Conversation; project?: Project }
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; outsidePath?: string }

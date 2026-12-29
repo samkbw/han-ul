@@ -271,10 +271,10 @@ test('도구가 대화를 제한하고 초안 시험마다 허용을 받는다',
   const repo = new AddonRepository(home(t))
   const shown: string[][] = []
   const addons = new Addons({
-    repository: repo, resolveConversation: id => id, changed: () => {},
-    messages: id => id === 'c' ? [{ role:'user', text:'request' }, { role:'lead', id:'result', text:'done' }] as Message[] : [],
-    confirm: async options => { shown.push(options.details!); return true }
-  } as AddonDeps)
+    repository: repo, resolveConversation: (id: string) => id, changed: () => {},
+    messages: (id: string) => id === 'c' ? [{ role:'user', text:'request' }, { role:'lead', id:'result', text:'done' }] as Message[] : [],
+    confirmRun: async (options: { details?: string[] }) => { shown.push(options.details!); return true }
+  } as unknown as AddonDeps)
   const input = { name:'echo', description:'echo input', usage:'echo', request:'request', kind:'script', entry:'echo.js',
     files: [{ path:'echo.js', content:'process.stdin.pipe(process.stdout)' }] }
   await assert.rejects(() => addons.tools.create_addon('other',input))
@@ -324,7 +324,7 @@ test('대화 기록 페이지 사이에 메시지가 끼어도 같은 순서를 
 
 test('초안 시험 실행 중 표시와 직접 중지·저장·취소', async t => {
   const repository = new AddonRepository(home(t))
-  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {}, confirm: async () => true } as unknown as AddonDeps)
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {}, confirmRun: async () => true } as unknown as AddonDeps)
   for (const save of [undefined, true, false]) {
     const id = repository.propose('c', { ...page, uses: { scripts: ['lib/a.js'] }, files: [page.files[0],
       {path:'lib/a.js',content:'setTimeout(()=>{},10000)'}] })
@@ -371,7 +371,7 @@ test('AI 실행과 시험은 허용 후 시작·종료만 알리고 직접 실�
   const events: Parameters<AddonDeps['onRun']>[0][] = []
   let allow = false
   const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
-    confirm: async () => allow, onRun: (event: typeof events[number]) => {
+    confirmRun: async () => allow, onRun: (event: typeof events[number]) => {
       events.push(event)
       if (!event.result && event.name === 'stop') void addons.stop(event.id)
     } } as unknown as AddonDeps)
@@ -397,4 +397,51 @@ test('AI 실행과 시험은 허용 후 시작·종료만 알리고 직접 실�
       }
     }
   }
+})
+
+for (const enabled of [false, true]) test('항상 허용 ' + (enabled ? '켬' : '끔') + ' 내 애드온과 가져온 애드온 실행·수정·시험', async t => {
+  let on = enabled, asks = 0
+  const offered: boolean[] = []
+  const dir = home(t), repository = new AddonRepository(dir, () => on)
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
+    confirmRun: async (_options: unknown, always: boolean) => { asks++; offered.push(always); return true }
+  } as unknown as AddonDeps)
+  const script = { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] }
+  const local = saved(repository, script)
+  const file = path.join(dir, 'test.hanul-addon')
+  repository.exportTo(local, file)
+  const imported = repository.importFrom(file)
+  for (const id of [local, imported]) {
+    asks = 0
+    const expected = on && id === local ? 0 : 1
+    await addons.run(id)
+    assert.equal(asks, expected)
+    await addons.tools.run_addon('c', { id })
+    assert.equal(asks, expected)
+    writeFileSync(path.join(repository.dir(id), 'a.js'), '2')
+    await addons.tools.run_addon('c', { id })
+    assert.equal(asks, expected * 2)
+    const draft = repository.propose('c', { ...script, id })
+    await addons.tools.test_addon('c', { id: draft })
+    assert.equal(asks, expected * 3)
+    // 가져온 애드온은 항상 허용에서 빠지므로 버튼도 주지 않는다
+    assert.deepEqual(offered.splice(0), Array(expected * 3).fill(id === local))
+  }
+  asks = 0
+  await addons.tools.test_addon('c', { id: repository.propose('c', script) })
+  assert.equal(asks, on ? 0 : 1)
+  on = false
+  asks = 0
+  await addons.allow(local)
+  assert.equal(asks, enabled ? 1 : 0)
+})
+
+test('항상 허용 중에도 열기 직전 내용이 바뀌면 중단한다', async t => {
+  const repository = new AddonRepository(home(t), () => true)
+  const addons = new Addons({ repository, pages: { open: () => 'url', partition: () => 'partition' } } as unknown as AddonDeps)
+  const id = saved(repository, { ...page, uses: { scripts: ['lib/a.js'] } })
+  assert.ok(await addons.openPage(id))
+  const pending = addons.openPage(id)
+  writeFileSync(path.join(repository.dir(id), 'index.html'), 'changed')
+  await assert.rejects(pending)
 })

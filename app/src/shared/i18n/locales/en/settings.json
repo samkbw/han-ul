@@ -102,6 +102,8 @@
   "backgroundUpdates": "Install updates in advance",
   "showReleaseNotes": "Show what’s new after updating",
   "excludeTeammate": "Exclude from teammates",
+  "alwaysAllowAddons": "Always allow add-ons",
+  "alwaysAllowAddonsHint": "Run add-ons without asking. You’ll still be asked about imported add-ons.",
   "windowsNotifications": "Get Windows notifications",
   "askNeeded": "Default · Ask when needed",
   "acceptEdits": "Allow file edits",

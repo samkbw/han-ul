@@ -8,7 +8,7 @@ export interface ConfirmOptions {
   /** 있으면 '항상' 버튼을 더한다(confirmChoice) */
   alwaysLabel?: string
   danger?: boolean
-  defaultFocus?: 'cancel'
+  defaultFocus?: 'cancel' | 'confirm'
 }
 export interface ConfirmRequest extends ConfirmOptions { id: number; resolve: (ok: boolean, always?: boolean) => void }
 

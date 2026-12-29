@@ -169,6 +169,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [followUp, setFollowUp] = useState<FollowUpSettings | null>(null)
+  const [alwaysAllowAddons, setAlwaysAllowAddons] = useState(false)
   const [notify, setNotify] = useState(true)
   const [workspace, setWorkspace] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
@@ -237,6 +238,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
     if (!firstRun) {
       void refresh().catch(e => { setRows([]); setError(errText(e)) })
       void api.invoke('settings.codexFollowUp').then(setFollowUp).catch(e => setError(errText(e)))
+      void api.invoke('settings.alwaysAllowAddons').then(setAlwaysAllowAddons).catch(e => setError(errText(e)))
       void api.invoke('settings.notifications').then(setNotify).catch(e => setError(errText(e)))
       void api.invoke('basic.workspace').then(w => setWorkspace(w.path)).catch(e => setError(errText(e)))
       void api.invoke('storage.preview').then(setItems).catch(e => { setItems([]); setError(errText(e)) })
@@ -340,6 +342,14 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
           <h3>{t('settings:permissions')}</h3>
           {rows === null && <div className="skeleton-card" />}
           {rows?.map(row => <div key={row.account.id} className="settings-card"><strong>{row.account.name}</strong><AccountPermissions id={row.account.id} provider={row.account.provider} /></div>)}
+          <div className="settings-card">
+            <label className="switch"><input type="checkbox" role="switch" checked={alwaysAllowAddons} onChange={e => {
+              const v = e.target.checked
+              setAlwaysAllowAddons(v)
+              void api.invoke('settings.setAlwaysAllowAddons', v).catch(err => { setAlwaysAllowAddons(!v); setError(errText(err)) })
+            }} /><span className="switch-track" />{t('settings:alwaysAllowAddons')}</label>
+            <p className="muted">{t('settings:alwaysAllowAddonsHint')}</p>
+          </div>
           {page === 'rules' && <BrowserSites onError={setError} />}
         </section>
         <section hidden={page !== 'general'} id="set-notifications" className="settings-section">

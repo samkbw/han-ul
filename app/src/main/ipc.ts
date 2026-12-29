@@ -332,10 +332,21 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     }), adapters, accounts, openWeb)
   const schedules = new ScheduleRepository(db)
   const holidays = new ScheduleHolidays(db, (url, options) => net.fetch(url, options))
-  const addonRepository = new AddonRepository(app.getPath('userData'))
+  const alwaysAllowAddons = () => readSetting(db, 'addons.alwaysAllow') === 'on'
+  const setAlwaysAllowAddons = (enabled: boolean) => {
+    const value = enabled ? 'on' : 'off'
+    saveSetting(db, 'addons.alwaysAllow', value)
+    log.info('addons', `항상 허용 ${value}`)
+  }
+  const addonRepository = new AddonRepository(app.getPath('userData'), alwaysAllowAddons)
   addonRepository.moveFavorites(readOldFavorites(db))
   const addons = new Addons({
     messages: async id => (await conversations.refreshForView(id, false)).messages, repository: addonRepository, pages: addonPages, confirm: confirm.ask, window: getWindow, openLink: openWeb,
+    confirmRun: async (options, always) => {
+      const answer = await confirm.choose(getWindow(), always ? { ...options, alwaysLabel: t('main:allowAlways'), defaultFocus: 'confirm' } : options)
+      if (answer === 'always') setAlwaysAllowAddons(true)
+      return answer !== 'deny'
+    },
     mcp: new AddonMcp(adapters.codex, async () => (await accounts.list()).find(row => row.account.provider === 'codex' && row.login === 'ok')?.account, () => mcpCwd()),
     createWindow: (title, webPreferences) => new BrowserWindow({ title, width: 900, height: 680, autoHideMenuBar: true, webPreferences }),
     resolveConversation: id => conversations.currentId(id),
@@ -1333,6 +1344,8 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'chat.rewind': (id, messageId, mode) => conversations.rewind(id, messageId, mode),
     'chat.setModel': (id, model) => conversations.setModel(id, model),
     'chat.switchLead': (id, provider, model, accountId, waitForSwitch) => conversations.switchLead(id, provider, model, accountId, waitForSwitch === true),
+    'settings.alwaysAllowAddons': alwaysAllowAddons,
+    'settings.setAlwaysAllowAddons': enabled => setAlwaysAllowAddons(enabled === true),
     'settings.notifications': () => getNotificationsEnabled(db),
     'settings.setNotifications': enabled => setNotificationsEnabled(db, enabled === true),
     'follow.activeLead': projectId => {

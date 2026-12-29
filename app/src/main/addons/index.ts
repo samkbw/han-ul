@@ -22,6 +22,8 @@ export interface AddonDeps {
   pages: AddonPages
   mcp: Pick<AddonMcp, 'call'>
   confirm: ConfirmAsk
+  /** 허용을 묻는다. always면 '항상 허용' 버튼도 보여 주고, 누르면 설정을 켠다 */
+  confirmRun: (options: Parameters<ConfirmAsk>[0], always: boolean) => Promise<boolean>
   /** 부른 창(없으면 마지막에 쓴 창) */
   window: () => BrowserWindow | null
   createWindow: (title: string, webPreferences: WebPreferences) => BrowserWindow
@@ -41,7 +43,7 @@ export class Addons {
   private pages = new Map<string, Message[]>()
   private readonly scripts = new AddonScripts()
   private readonly windows = new Map<string, BrowserWindow>()
-  private readonly asking = new Map<string, Promise<boolean>>()
+  private readonly asking = new Map<string, Promise<string | null>>()
   constructor(private deps: AddonDeps) {}
 
   private mine = (conversationId: string) => {
@@ -109,35 +111,39 @@ export class Addons {
   }
 
   /** 허용이 필요하면 무엇을 쓰는지 보여 주고 묻는다. 같은 애드온을 동시에 열어도 한 번만 묻는다 */
-  allow(id: string): Promise<boolean> {
+  async allow(id: string): Promise<boolean> {
+    return (await this.allowedRevision(id)) !== null
+  }
+  private allowedRevision(id: string): Promise<string | null> {
     const asking = this.asking.get(id)
     if (asking) return asking
     const work = this.ask(id).finally(() => this.asking.delete(id))
     this.asking.set(id, work)
     return work
   }
-  private async ask(id: string): Promise<boolean> {
+  private async ask(id: string): Promise<string | null> {
     const { repository } = this.deps
     const addon = repository.get(id)
-    if (!addon.needsApproval) return true
+    if (!addon.needsApproval) return addon.revision
     const lines = addonUseLines(addon)
-    const ok = await this.deps.confirm({
+    const ok = await this.deps.confirmRun({
       title: t('main:addonAllowTitle', { name: addon.name }),
       message: addonRunsScripts(addon) ? t('main:addonAllowScript') : t('main:addonAllowMessage'),
       details: lines.length ? lines : [t('main:addonUsesNothing')],
       confirmLabel: t('main:addonAllow')
-    })
-    if (!ok) return false
+    }, !addon.imported)
+    if (!ok) return null
     if (repository.get(id).revision !== addon.revision) throw new Error(t('main:addonChanged'))
     repository.approve(id, addon.revision)
     this.deps.changed()
-    return true
+    return addon.revision
   }
 
   private async approved(id: string, kind: AddonKind): Promise<OpenedAddon | null> {
-    if (!await this.allow(id)) return null
+    const revision = await this.allowedRevision(id)
+    if (revision === null) return null
     const opened = this.deps.repository.approved(id)
-    if (opened.addon.kind !== kind) throw new Error(t('main:addonChanged'))
+    if (opened.addon.revision !== revision || opened.addon.kind !== kind) throw new Error(t('main:addonChanged'))
     return opened
   }
   async openPage(id: string): Promise<{ url: string; partition: string } | null> {
@@ -202,8 +208,8 @@ export class Addons {
     },
     test_addon: (cid: string, args: { id: string; input?: unknown; file?: string }) => logOp('addons', '초안 시험', async () => {
       const trial = this.deps.repository.trial(args.id, this.mine(cid), args.file)
-      if (!await this.deps.confirm({ title: t('main:addonAllowTitle', { name: trial.manifest.name }),
-        message: t('main:addonAllowScript'), details: [trial.script, ...addonUseLines(trial.manifest)], confirmLabel: t('main:addonAllow') }))
+      if (trial.needsApproval && !await this.deps.confirmRun({ title: t('main:addonAllowTitle', { name: trial.manifest.name }),
+        message: t('main:addonAllowScript'), details: [trial.script, ...addonUseLines(trial.manifest)], confirmLabel: t('main:addonAllow') }, !trial.imported))
         throw new Error('Trial declined')
       if (this.trials.has(args.id)) throw new Error(t('workspace:addon_testing'))
       const temp = trial.prepare()

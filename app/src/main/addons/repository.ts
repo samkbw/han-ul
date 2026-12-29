@@ -29,7 +29,7 @@ export class AddonRepository {
   private readonly data: string
   private state: State
 
-  constructor(userData: string) {
+  constructor(userData: string, private readonly alwaysAllow = () => false) {
     this.root = path.join(userData, 'addons')
     this.data = path.join(userData, 'addon-data')
     mkdirSync(this.root, { recursive: true })
@@ -60,7 +60,7 @@ export class AddonRepository {
     const manifest = this.manifest(id)
     const { request, updatedAt, createdAt, position, imported, approved } = this.entry(id)
     const { revision } = readAddon(this.dir(id), manifest)
-    return { ...manifest, id, request, updatedAt, createdAt, position, revision, needsApproval: (imported === true || addonAsks(manifest)) && approved !== revision }
+    return { ...manifest, id, request, updatedAt, createdAt, position, revision, imported: imported === true, needsApproval: (imported === true || (addonAsks(manifest) && !this.alwaysAllow())) && approved !== revision }
   }
 
   /** 허용된 지금 내용을 통째로 읽는다. 허용 뒤 바뀌었으면 거절한다 */
@@ -142,7 +142,8 @@ export class AddonRepository {
       if (!now || this.digest(now) !== digest) throw new Error(t('main:addonChanged'))
       return now
     }
-    return { script, manifest: m, prepare: () => {
+    const imported = !!d.addonId && this.entry(d.addonId).imported === true
+    return { script, manifest: m, imported, needsApproval: imported || !this.alwaysAllow(), prepare: () => {
       current()
       const dir = path.join(this.data, 'trials', randomUUID())
       mkdirSync(dir, { recursive: true })

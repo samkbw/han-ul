@@ -38,7 +38,7 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
     const previous = document.activeElement as HTMLElement | null
     dialog?.showModal()
     // 다른 일을 하다 누른 Enter로 허용되지 않게 한다
-    ;(request.defaultFocus === 'cancel' || request.danger || request.alwaysLabel ? cancelRef : okRef).current?.focus()
+    ;((request.defaultFocus ?? (request.danger || request.alwaysLabel ? 'cancel' : 'confirm')) === 'cancel' ? cancelRef : okRef).current?.focus()
     return () => { dialog?.close(); if (previous?.isConnected) previous.focus() }
   }, [request])
 

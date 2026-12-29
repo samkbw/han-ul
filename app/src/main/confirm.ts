@@ -35,7 +35,7 @@ export function createMainConfirm(getWindow: () => ConfirmWindow | null | undefi
 
   const ask: ConfirmAsk = async options => await request(getWindow(), options) !== 'deny'
   /** 정한 창에 이번만·항상·거부로 묻는다 */
-  const choose = (win: ConfirmWindow, options: Omit<ConfirmPopup, 'id'>) => request(win, options)
+  const choose = (win: ConfirmWindow | null | undefined, options: Omit<ConfirmPopup, 'id'>) => request(win, options)
 
   const answer = (id: string, ok: boolean, always = false): void => {
     const done = pending.get(id)

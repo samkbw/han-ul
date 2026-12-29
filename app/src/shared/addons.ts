@@ -47,6 +47,8 @@ export interface Addon extends AddonManifest {
   revision: string
   /** 실행 전에 사용자 허용이 필요한지(내용이 바뀌면 다시 필요해진다) */
   needsApproval: boolean
+  /** 남에게 받아 가져온 애드온인지(항상 허용에서 빠진다) */
+  imported: boolean
 }
 /** 폴더는 있는데 읽을 수 없는 애드온 */
 export interface BrokenAddon { id: string; error: string }
