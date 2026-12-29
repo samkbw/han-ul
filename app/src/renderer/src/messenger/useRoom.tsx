@@ -17,7 +17,7 @@ export function useRoom({ settings, lead, onProceed, room, setRoom, conversation
   onContinue: (carry: string) => void
   settings: MessengerSettings | null
   lead: SuggestionLead
-  onProceed: (text: string) => void
+  onProceed: (text: string) => Promise<boolean>
   onStartSchedule: (roomId: string, alertId: string, openOnly?: boolean) => Promise<void>
   onOpenRoom: (roomId: string) => void
   onError: (m: string) => void

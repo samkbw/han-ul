@@ -323,3 +323,28 @@ test('새 Codex 대화는 새 대화 화면에서 고른 모델이 저장된 뒤
     await waitFor(() => !service.snapshot(conversation.id).active)
   } finally { await f.cleanup() }
 })
+
+test('미사용 준비 중단과 열기 실패는 연결을 정리하고 채택 직후 닫기는 유지한다', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const count = () => (f.db.prepare('SELECT COUNT(*) AS n FROM mcp_endpoints').get() as { n: number }).n
+    const start = () => service.prestart(f.project.id, 'claude').draftId
+    const unused = start()
+    await waitFor(() => service.prestartInfo()?.ready === true)
+    assert.equal(count(), 1)
+    await service.stopPrestart(unused)
+    assert.equal(count(), 0)
+    const open = f.adapters.claude.open
+    f.adapters.claude.open = async () => { throw new Error('open failed') }
+    start()
+    await waitFor(() => !service.prestartInfo())
+    assert.equal(count(), 0)
+    f.adapters.claude.open = open
+    const adopted = start()
+    service.create(f.project.id, '채택', 'claude', 'default', adopted)
+    await service.stopPrestart(adopted)
+    await waitFor(() => f.adapters.claude.sessions.length === 2)
+    assert.equal(count(), 1)
+  } finally { await f.cleanup() }
+})

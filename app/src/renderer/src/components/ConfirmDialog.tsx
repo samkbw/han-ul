@@ -43,7 +43,7 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
   }, [request])
 
   return <dialog ref={box} className="modal confirm-dialog" role="alertdialog" aria-modal="true"
-      aria-labelledby={`confirm-title-${request.id}`} onKeyDown={e => confirmKeyDown(e, onAnswer, cancelRef.current, alwaysRef.current)}
+      aria-labelledby={`confirm-title-${request.id}`} onKeyDown={e => confirmKeyDown(e, onAnswer, cancelRef.current, alwaysRef.current, okRef.current)}
       onCancel={event => { event.preventDefault(); onAnswer(false) }}>
       <h3 id={`confirm-title-${request.id}`}>{request.title}</h3>
       {request.message && <p className="confirm-message">{request.message}</p>}
@@ -61,7 +61,7 @@ export function ConfirmView({ request, onAnswer }: { request: ConfirmRequest; on
 }
 
 export function confirmKeyDown(e: React.KeyboardEvent<HTMLDialogElement>, onAnswer: (ok: boolean, always?: boolean) => void,
-  cancel: HTMLButtonElement | null, always: HTMLButtonElement | null): void {
+  cancel: HTMLButtonElement | null, always: HTMLButtonElement | null, ok: HTMLButtonElement | null): void {
   const active = e.currentTarget.ownerDocument.activeElement
   const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : 0
   if (step) {
@@ -74,10 +74,10 @@ export function confirmKeyDown(e: React.KeyboardEvent<HTMLDialogElement>, onAnsw
   }
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onAnswer(false); return }
   if (e.key === 'Enter') {
+    if (!active || (active !== cancel && active !== always && active !== ok)) return
     e.preventDefault(); e.stopPropagation()
-    // 위험 동작은 포커스가 취소에 있으면 Enter도 취소
     if (always && active === always) onAnswer(true, true)
-    else onAnswer(active !== cancel)
+    else onAnswer(active === ok)
     return
   }
   if (e.key === 'Tab') {

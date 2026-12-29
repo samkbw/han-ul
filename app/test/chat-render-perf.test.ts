@@ -144,7 +144,7 @@ function mockComposerSend(provider: 'claude' | 'codex' = 'claude') {
     input: '추가 질문', attachments: [] as Attachment[], sending: false,
     pending: null as string | null, error: '',
     leadUsagePrompt: null as UsagePrompt | null,
-    sendInFlight: { current: false }, switchingSend: { current: false },
+    sendInFlight: { current: false }, switchingSend: { current: false }, externalSend: { current: null },
     mounted: { current: true }, appliedPrefill: { current: {} },
     conversationId: 'conversation', sessionId: 'session', leadProvider: provider, commandProvider: provider, provider,
     snapshot: { switching: false }, draft: null, mini: undefined, commands: [],

@@ -481,7 +481,10 @@ export class Conversations {
       return session
     }).catch(e => {
       log.warn('conversation', `prestart ${draftId}: ${errMsg(e)}`)
-      if (this.drafts.get(scope) === draft) this.drafts.delete(scope)
+      if (this.drafts.get(scope) === draft) {
+        this.drafts.delete(scope)
+        this.orchestra.closeLeadServer(draftId)
+      }
       if (!draft.stopped) this.notify(draftId, { t: 'ready', ok: false, message: errMsg(e) }, 0)
       return undefined
     })
@@ -494,7 +497,9 @@ export class Conversations {
     await Promise.all(targets.map(async ([scope, draft]) => {
       this.drafts.delete(scope)
       draft.stopped = true
-      await logOp('conversation', `prestart stop ${draft.draftId}`, async () => { const session = await draft.opening; await session?.close() })
+      try {
+        await logOp('conversation', `prestart stop ${draft.draftId}`, async () => { const session = await draft.opening; await session?.close() })
+      } finally { this.orchestra.closeLeadServer(draft.draftId) }
     }))
   }
   async stopPrestartScope(scope: string): Promise<void> {

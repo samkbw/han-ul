@@ -178,7 +178,7 @@ interface MiniChat {
 
 export function ChatPanel({ conversation, conversationViewKey, onFile, draft = null, composerBuffer, empty, onNew, onOpen, getIdeContext, onRunningWorkerConversation, mini, headerActions, sendText }: {
   /** 애드온이 보내는 글: 이 대화에 바로 보낸다. 쓰던 글·첨부가 있으면 섞지 않고 거절한다 */
-  sendText?: React.RefObject<((text: string) => void) | null>
+  sendText?: React.RefObject<((text: string) => Promise<boolean>) | null>
   conversation: Conversation | null; conversationViewKey: string | null; onFile: (file: string) => void; draft?: ChatDraft | null; empty?: React.ReactNode
   onNew?: () => void; onOpen?: (c: Conversation) => void; getIdeContext?: (projectId: string) => CodexIdeContext | undefined
   composerBuffer?: ChatComposerBuffer
@@ -385,7 +385,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         if (!composerBuffer || appliedPrefill.current.text) setInput(appliedPrefill.current.text)
         setSending(false)
       }
-      if (!composerBuffer) setLeadUsagePrompt(null)
+      if (!switchingSend.current && externalSend.current?.waiting) closeLeadUsage()
+      else if (!composerBuffer) setLeadUsagePrompt(null)
       setPendingSend(null)
     }
     if (!conversationId) return () => { mounted.current = false }
@@ -765,10 +766,29 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     setInput(current => restoreInputText(items ? splitScheduleReply(text).text : text, current))
     if (items?.length) setAttachments(current => restoreInputAttachments(items, current))
   }
+  type ExternalSend = { text: string; resolve: (sent: boolean) => void; waiting: boolean }
+  const externalSend = useRef<ExternalSend | null>(null)
+  const finishExternal = (pending: ExternalSend, sent: boolean) => {
+    if (externalSend.current !== pending) return
+    externalSend.current = null
+    pending.resolve(sent)
+  }
+  const closeLeadUsage = () => {
+    const pending = externalSend.current
+    if (pending?.waiting) finishExternal(pending, false)
+    else if (leadUsagePrompt?.submitted) restoreSubmittedInput(leadUsagePrompt.submitted.text)
+    setLeadUsagePrompt(null)
+  }
+  useLayoutEffect(() => () => {
+    const pending = externalSend.current
+    // 보내는 중이면 실제 전송 결과로 끝낸다
+    if (!pending?.waiting) return
+    if (composerBuffer) setLeadUsagePrompt(null)
+    finishExternal(pending, false)
+  }, [composerBuffer])
   useLayoutEffect(() => {
     if (prompt === 'lead') return
-    if (leadUsagePrompt?.submitted) restoreSubmittedInput(leadUsagePrompt.submitted.text)
-    if (leadUsagePrompt) setLeadUsagePrompt(null)
+    if (leadUsagePrompt) closeLeadUsage()
     if (leadUsageBanner) setLeadUsageBanner(null)
   }, [prompt, leadUsagePrompt, leadUsageBanner])
   const [sendingId, setSendingId] = useState<string>()
@@ -802,33 +822,34 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       if (mounted.current && inputSession.current.conversationId === conversationId && inputSession.current.sessionId === sessionId) setError(errText(error))
     }
   }
-  const send = async (invertFollowup = false, choice?: LeadUsageChoice, input = draftInput) => {
-    if (transitionLocked || sendInFlight.current || (!conversationId && draft?.sending) || (leadUsagePrompt && !choice)) return
+  const send = async (invertFollowup = false, choice?: LeadUsageChoice, input = draftInput, pending?: ExternalSend) => {
+    if (transitionLocked || sendInFlight.current || (!conversationId && draft?.sending) || (leadUsagePrompt && !choice)) return false
     const submitted = choice ? leadUsagePrompt?.submitted : undefined
     const attachments = submitted?.attachments ?? draftAttachments
     if (ideContextAvailable && input.trim().toLowerCase() === '/ide') {
       setIdeContext(!ideContextOn)
       setInput(''); inputRef.current?.focus()
-      return
+      return false
     }
-    if (!attachments.length && opensPluginsSettings(input, commandProvider)) { setInput(''); setPluginsOpen(true); return }
-    if (rcCommands.some(c => input.trim() === `/${c.name}`)) { toggleRemote(); return }
-    if ((!input.trim() && !attachments.length) || snapshot?.switching || attaching || changingPermission) return
-    if (!conversationId && !draft) return
-    if (!attachments.length && opensMcpSettings(input, commandProvider)) { setInput(''); setMcpOpen(true); return }
-    if (commandProvider === 'claude' && input.trim() === '/output-style' && claudeOptions.outputStyles?.length) { openStyles(); return }
+    if (!attachments.length && opensPluginsSettings(input, commandProvider)) { setInput(''); setPluginsOpen(true); return false }
+    if (rcCommands.some(c => input.trim() === `/${c.name}`)) { toggleRemote(); return false }
+    if ((!input.trim() && !attachments.length) || snapshot?.switching || attaching || changingPermission) return false
+    if (!conversationId && !draft) return false
+    if (!attachments.length && opensMcpSettings(input, commandProvider)) { setInput(''); setMcpOpen(true); return false }
+    if (commandProvider === 'claude' && input.trim() === '/output-style' && claudeOptions.outputStyles?.length) { openStyles(); return false }
     let available = commands
     if (!attachments.length && input.trim() === '/resume' && !available && commandProvider && commandProject) {
       available = withHanulActions(await api.invoke('commands.list', commandProvider, commandProject).catch(() => []))
       setCommands(available)
     }
     const action = attachments.length ? null : hanulAction(input, available)
-    if (action) { runAction(action); return }
-    if (sendInFlight.current) return
+    if (action) { runAction(action); return false }
+    if (sendInFlight.current) return false
+    if (pending) pending.waiting = false
     sendInFlight.current = true
     // Claude can show a queued send while chat.send is still waiting for a turn boundary.
     const clearOnSubmit = !choice && commandProvider === 'claude'
-    const inputTaken = clearOnSubmit || !!submitted
+    const inputTaken = clearOnSubmit || !!submitted || !!pending
     const sendingView = appliedPrefill.current
     const isSendingView = () => mounted.current && (switchingSend.current || appliedPrefill.current === sendingView)
     const miniDraft = !conversationId ? mini : undefined
@@ -862,7 +883,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       if (miniDraft) console.info(`[미니] 새 대화 ${result.sent ? '보내기 완료' : '선택 대기'} ${Math.round(performance.now() - miniStarted)}ms`)
       const newConversation = created && { ...created, id: result.id, ...(result.account && { provider: result.account.provider, leadAccountId: result.account.id }) }
       if (!isSendingView()) {
-        if (composerBuffer) {
+        if (composerBuffer && !pending) {
           if (result.sent) {
             if (!inputTaken) setInput(current => current === draftInput ? '' : current)
             setAttachments(current => current.filter(item => !attachments.includes(item)))
@@ -874,15 +895,16 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
           if (draft.provider === 'codex') saveIdeContextPreference(ideContextPreference(result.id), ideContextOn)
           draft.onCreated(newConversation)
         }
-        return
+        return accepted
       }
       if (!result.sent) {
         setPendingSend(null)
         if (!inputTaken) setInput(current => current === draftInput ? input : current)
         if (result.notice) {
+          if (pending) pending.waiting = true
           setLeadUsagePrompt({ notice: result.notice, submitted: inputTaken ? { text: input, attachments } : undefined })
         } else if (inputTaken) restoreSubmittedInput(input)
-        return
+        return accepted
       }
       if (result.notice) setLeadUsageBanner({ id: result.id, notice: result.notice })
       if (!created) mini?.room?.onSent?.(result.id)
@@ -896,7 +918,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         setAttachments(current => current.filter(item => !attachments.includes(item)))
         setDraftSubmission(pendingText)
         draft.onCreated(newConversation)
-        return
+        return accepted
       }
       if (mounted.current) {
         followsLatest.current = true
@@ -919,7 +941,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       if (isSendingView()) {
         if (!accepted && inputTaken) restoreSubmittedInput(input)
         setPendingSend(null); setError(errText(e)); inputRef.current?.focus()
-      } else if (composerBuffer && !accepted && inputTaken) restoreSubmittedInput(input)
+      } else if (composerBuffer && !pending && !accepted && inputTaken) restoreSubmittedInput(input)
     } finally {
       miniDraft?.onDraftSending(false)
       onDraftSending?.(false)
@@ -927,6 +949,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       switchingSend.current = false
       sendInFlight.current = false
     }
+    return accepted
   }
   const completed = workerView && !!conversation?.archived
   const canType = !!(snapshot?.account || draft) && !transitionLocked && !snapshot?.switching && !completed
@@ -1010,11 +1033,33 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     field?.addEventListener('addon-create', make)
     return () => field?.removeEventListener('addon-create', make)
   }, [makeAddon, conversationId, draft])
+  const runExternal = async (pending: ExternalSend, choice?: LeadUsageChoice) => {
+    try {
+      const sent = await send(false, choice, pending.text, pending)
+      if (!pending.waiting) finishExternal(pending, sent)
+    } catch (error) {
+      if (pending === externalSend.current && pending.waiting) setLeadUsagePrompt(null)
+      finishExternal(pending, false)
+      setError(errText(error))
+    }
+  }
+  const chooseLeadUsage = (action: LeadUsageChoice['action']) => {
+    if (!leadUsagePrompt) return
+    const choice = { action, notice: leadUsagePrompt.notice }
+    const pending = externalSend.current
+    if (pending?.waiting) void runExternal(pending, choice)
+    else if (!pending) void send(false, choice, leadUsagePrompt.submitted?.text)
+  }
   useImperativeHandle(sendText, () => (text: string) => {
     if (!chatRoot.current?.getClientRects().length) throw new Error(t('workspace:chatRequired'))
     if (making !== null || input.trim() || attachments.length || attaching) throw new Error(t('chat:clearDraft'))
     if (transitionLocked || sendInFlight.current || leadUsagePrompt || snapshot?.switching || changingPermission || (!conversationId && (!draft || draft.sending))) throw new Error(t('workspace:cannotSend'))
-    void send(false, undefined, text)
+    if (externalSend.current) return Promise.resolve(false)
+    return new Promise<boolean>(resolve => {
+      const pending = { text, resolve, waiting: false }
+      externalSend.current = pending
+      void runExternal(pending)
+    })
   })
   function addonInComposer(message: string, make = false) {
     if (make) return makeAddon(message)
@@ -1287,10 +1332,9 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       onAddonInput={addonInComposer} provider={commandProvider} projectId={mini.projectId} accountId={snapshot?.account?.id} />}
     </ComposerLayout>
     {prompt === 'lead' && leadUsagePrompt && <LeadUsagePrompt notice={leadUsagePrompt.notice}
-      onChoice={action => void send(false, { action, notice: leadUsagePrompt.notice }, leadUsagePrompt.submitted?.text)}
+      onChoice={chooseLeadUsage}
       onClose={() => {
-        if (leadUsagePrompt.submitted) restoreSubmittedInput(leadUsagePrompt.submitted.text)
-        setLeadUsagePrompt(null); requestAnimationFrame(() => inputRef.current?.focus())
+        closeLeadUsage(); requestAnimationFrame(() => inputRef.current?.focus())
       }} />}
     {switchTo && snapshot && !transitionLocked && <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="switch-lead-title">
       <h3 id="switch-lead-title">{t('ai:changeLead')}</h3>

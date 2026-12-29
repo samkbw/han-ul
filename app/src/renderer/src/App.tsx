@@ -743,7 +743,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     input.focus()
     console.info('[일정·애드온] 대화 입력칸에 넣기 완료')
   }
-  const sendText = useRef<((text: string) => void) | null>(null)
+  const sendText = useRef<((text: string) => Promise<boolean>) | null>(null)
   // 애드온 화면의 insertText·sendToAI: 보고 있는 대화로, 미니에서 대화를 보고 있지 않으면 새 대화로
   useEffect(() => {
     const refresh = () => {
@@ -809,7 +809,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     settings: miniSettings, lead: conversation?.provider ? { provider: conversation.provider, accountId: conversation.leadAccountId ?? undefined } : currentLead,
     onProceed: text => {
       if (!sendText.current) throw new Error(translate('workspace:cannotSend'))
-      sendText.current(text)
+      return sendText.current(text)
     },
     onStartSchedule: startSchedule, onOpenRoom: roomId => openRoomRef.current(roomId),
     preserveRoomOnComplete: !!roomOnly, onLeave: () => setRoom('list'), onContinue: carry => startWith(carry) })

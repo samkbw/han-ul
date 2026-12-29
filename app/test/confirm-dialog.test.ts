@@ -97,10 +97,12 @@ test('방향키는 활성 버튼만 순환하고 Enter는 선택, Esc는 취소�
   const press = (key: string) => {
     let handled = false
     confirmKeyDown({ key, currentTarget, preventDefault() { handled = true }, stopPropagation() {} },
-      (...values: boolean[]) => answers.push(values), cancel, always)
+      (...values: boolean[]) => answers.push(values), cancel, always, ok)
     return handled
   }
   assert.equal(press('ArrowDown'), false)
+  press('Enter')
+  assert.deepEqual(answers, [])
   cancel.focus()
   press('Enter')
   press('ArrowRight'); press('Enter')

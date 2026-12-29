@@ -135,7 +135,7 @@ test('the chat keeps the same view on a conversation switch yet compares update 
   let listener: (message: unknown) => void = () => undefined
   const values: Record<string, unknown> = {
     conversationViewKey: 'lead', awaitingDraftSnapshot: false, previousView: { current: null }, mounted: { current: false },
-    refreshRef: { current: null }, appliedPrefill: { current: null }, recalledPrompt: { current: null }, switchingSend: { current: false }, takePrefill: () => '', sendInFlight: { current: false }, console: { info() {}, warn() {} }, window: { addEventListener() {}, removeEventListener() {} },
+    refreshRef: { current: null }, appliedPrefill: { current: null }, recalledPrompt: { current: null }, switchingSend: { current: false }, externalSend: { current: null }, takePrefill: () => '', sendInFlight: { current: false }, console: { info() {}, warn() {} }, window: { addEventListener() {}, removeEventListener() {} },
     Promise, Math, JSON, t,
     setSnapshot: (next: Snap | null | ((s: Snap | null) => Snap | null)) => { view.snapshot = typeof next === 'function' ? next(view.snapshot) : next },
     setEffort: (effort: string) => { view.effort = effort },

@@ -11,7 +11,7 @@ export type SuggestionLead = { provider: LastLead['provider']; accountId?: strin
 export function SuggestionCard({ showAlerts, roomId, alertId, enabled, lead, onComplete, onProceed, onError }: {
   showAlerts: (view?: AlertView) => React.ReactNode
   roomId: string; alertId: string; enabled: boolean; lead: SuggestionLead
-  onComplete: () => void; onProceed: (text: string) => void; onError: (text: string) => void
+  onComplete: () => void; onProceed: (text: string) => Promise<boolean>; onError: (text: string) => void
 }) {
   const [state, setState] = useState<Suggestion | null>(null)
   const [busy, setBusy] = useState<SuggestionAction | null>(null)
@@ -32,7 +32,7 @@ export function SuggestionCard({ showAlerts, roomId, alertId, enabled, lead, onC
     if (!lead && action !== 'later') { onError(t('main:chooseChatAccount')); return }
     setBusy(action)
     try {
-      if (action === 'started' && state?.kind === 'task') onProceed(t('messenger:request', { task: state.task }))
+      if (action === 'started' && (state?.kind !== 'task' || !await onProceed(t('messenger:request', { task: state.task })))) return
       setState(await request(action))
     } catch (e) { onError(errText(e)) } finally { setBusy(null) }
   }

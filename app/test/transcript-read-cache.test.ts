@@ -107,3 +107,20 @@ test('진행 중인 대화 기록을 읽을 때 변경 신호가 겹치면 후�
     assert.equal(reads, 2)
   } finally { await f.cleanup() }
 })
+
+test('인계 뒤 압축된 Codex 기록은 단건 조회 없이 파일 변경을 확인한다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hanul-zst-'))
+  try {
+    const file = path.join(dir, 'rollout.jsonl')
+    const db = fakeDb(), counts = { list: 0, read: 0 }
+    setSessionService(db, { ...service(counts, 0), async findSession() { counts.list++; return null } })
+    const read = () => readSession(db, account, 'old', dir, false, file)
+    writeFileSync(file + '.zst', 'a')
+    await read()
+    await read()
+    assert.deepEqual(counts, { list: 0, read: 1 })
+    writeFileSync(file, 'plain')
+    await read()
+    assert.equal(counts.read, 2)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

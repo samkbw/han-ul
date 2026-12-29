@@ -57,10 +57,17 @@ function inflight<T>(store: WeakMap<DB, Map<string, Promise<T>>>, db: DB, key: s
   return started
 }
 /** 공식 경로(Codex thread/list path)가 있으면 그 파일의 수정 시각·크기. 없거나 못 읽으면 '' */
-async function fileStamp(file: string | undefined): Promise<string> {
+async function fileStamp(file: string | undefined, provider: Provider): Promise<string> {
   if (!file) return ''
   try { const info = await stat(file); return `file:${info.mtimeMs}:${info.size}` }
-  catch (error) { log.warn('transcript', `stat ${file} failed: ${String(error)}`); return '' }
+  catch (error) {
+    // 인계 기록의 경로는 고정이지만 Codex는 이후 원본을 압축할 수 있다 (rollout/src/compression.rs).
+    if (provider === 'codex' && (error as NodeJS.ErrnoException).code === 'ENOENT' && file.endsWith('.jsonl')) {
+      return fileStamp(file + '.zst', provider)
+    }
+    log.warn('transcript', `stat ${file} failed: ${String(error)}`)
+    return ''
+  }
 }
 
 /**
@@ -72,9 +79,9 @@ export function readSession(db: DB, account: Account, sessionId: string, cwd: st
   const key = cacheKey(account, sessionId)
   return inflight(readingSessions, db, `${key}:${force ? 'force' : ''}`, async () => {
     const known = cache(db).get(key)
-    let stamp = force ? '' : await fileStamp(file)
+    let stamp = force ? '' : await fileStamp(file, account.provider)
     // Codex force: 읽기 전에 그 세션의 공식 메타를 받아 둔다. 읽은 뒤 바뀌면 다음 목록 값과 달라 다시 읽고, 같으면 재사용한다
-    if (force && account.provider === 'codex' && file) stamp = await fileStamp(file)
+    if (force && account.provider === 'codex' && file) stamp = await fileStamp(file, account.provider)
     if ((!force || account.provider === 'codex') && !stamp) stamp = info === undefined
       ? await sessionStamp(db, account, sessionId, cwd)
       : info ? `${info.lastModified}:${info.fileSize ?? ''}` : ''
@@ -82,7 +89,7 @@ export function readSession(db: DB, account: Account, sessionId: string, cwd: st
     const messages = await sessionService(db).readMessages(account, sessionId, cwd)
     if (!messages) return known?.messages ?? null
     // force로 읽은 것은 다음 비교를 위해 파일 값을 붙여 둔다
-    cache(db).set(key, { stamp: stamp || await fileStamp(file), messages })
+    cache(db).set(key, { stamp: stamp || await fileStamp(file, account.provider), messages })
     return messages
   })
 }

@@ -65,7 +65,7 @@ test('rekey after the first draft snapshot keeps the transcript while reading th
     snapshot: null as typeof first | null,
     draftSubmission: 'first prompt' as string | null,
     previousView: { current: null }, mounted: { current: false }, recalledPrompt: { current: null },
-    appliedPrefill: { current: null }, switchingSend: { current: false }, sendInFlight: { current: false },
+    appliedPrefill: { current: null }, switchingSend: { current: false }, externalSend: { current: null }, sendInFlight: { current: false },
     api: { invoke: (channel: string, id: string) => channel === 'chat.snapshot' ? new Promise(resolve => requests.push({ id, resolve })) : Promise.resolve({}) },
     setSnapshot: (update: typeof first | null | ((current: typeof first | null) => typeof first | null)) => {
       context.snapshot = typeof update === 'function' ? update(context.snapshot) : update
