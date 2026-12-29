@@ -312,8 +312,8 @@ label.inline { display: inline-flex; align-items: center; gap: var(--space-2); }
 .segmented.wide > button.on { background: var(--bg); box-shadow: var(--shadow-sm); }
 
 /* ===== 전체 배치 ===== */
-.app { display: flex; flex-direction: column; height: 100%; }
-.app-header { display: flex; align-items: center; gap: var(--space-3); height: 44px; padding: 0 var(--space-3); border-bottom: 1px solid var(--border); background: var(--bg); flex: none; -webkit-app-region: drag; }
+.app { display: flex; flex-direction: column; height: 100%; background: var(--hanji); }
+.app-header { display: flex; align-items: center; gap: var(--space-3); height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); background: var(--hanji); flex: none; -webkit-app-region: drag; }
 .app-header button, .app-header .segmented { -webkit-app-region: no-drag; }
 /* 메뉴·고르기 창이 열려 있으면 머리줄도 클릭을 받아 닫히게 한다(끌기 영역의 클릭은 화면에 오지 않는다) */
 /* 바깥을 누르면 닫히는 팝업이 열려 있으면 제목줄을 눌러도 닫히게 끌기를 끈다(menuDismiss.ts holdTitleBar) */
@@ -326,26 +326,22 @@ body:is(.popup-open, :has(.quick-open-backdrop)) .app-header { -webkit-app-regio
 /* 일반 모드: 시안대로 "미니 | 일반"을 오른쪽(설정 왼쪽)에 둔다. 미니 모드 위치는 그대로 */
 .app-header .segmented.at-end { margin-left: auto; }
 .app-header .segmented.at-end + .header-actions { margin-left: var(--space-2); }
-/* 창 버튼(제목줄 없는 창): 머리줄 오른쪽 끝, 높이 꽉 채움 */
-.app-header { padding-right: 0; }
 .mode-switch { -webkit-app-region: no-drag; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; margin-right: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg, inherit); font-size: 12px; }
 .mode-switch:hover { background: var(--bg-hover); }
 .mode-switch { position: relative; }
 .mode-switch-unread { position: absolute; top: -3px; right: -4px; min-width: 11px; padding: 0 2px; border-radius: 999px; background: var(--danger); color: var(--on-strong); font-size: 8px; font-weight: 400; line-height: 11px; text-align: center; }
 /* 모드 전환 버튼과 창 버튼 사이 세로선 */
 .window-controls { border-left: 1px solid var(--border); }
-.window-controls { display: inline-flex; align-self: stretch; -webkit-app-region: no-drag; }
-.win-btn { width: 46px; height: 100%; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 0; background: transparent; color: var(--fg); padding: 0; }
+/* 창 버튼(제목줄 없는 창): 머리줄 오른쪽 끝 */
+.window-controls { display: inline-flex; align-self: center; gap: 2px; -webkit-app-region: no-drag; }
+.win-btn { width: 34px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg); padding: 0; }
 .win-btn:hover { background: var(--bg-hover); }
 .win-btn.close:hover { background: var(--danger); color: var(--on-strong); }
 .app-header input, .app-header select, .app-header textarea, .app-header a, .app-header [role="menu"] { -webkit-app-region: no-drag; }
 .app-body { flex: 1; min-height: 0; display: grid; position: relative; }
-.app.advanced { --pane-inset: 4px; background: var(--hanji); }
+.app.advanced { --pane-inset: 4px; }
 .app.advanced .app-body { grid-template-columns: 260px minmax(0, 1fr) 380px; padding-block: 6px 8px; animation: mode-a var(--normal) var(--ease); }
-.app.advanced .app-header { height: 38px; padding-inline: 14px 10px; background: var(--hanji); }
-.app.advanced .window-controls { align-self: center; gap: 2px; }
-.app.advanced .win-btn { width: 34px; height: 26px; border-radius: var(--radius-sm); }
-.app.basic .app-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); animation: mode-b var(--normal) var(--ease); }
+.app.basic .app-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: 6px 8px 8px; animation: mode-b var(--normal) var(--ease); }
 
 /* 왼쪽 탐색기(일반) */
 .sidebar { background: var(--bg-side); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -1027,6 +1023,7 @@ details.progress-diff { cursor: default; }
 .diff-add { color: var(--ok); background: var(--ok-soft); }
 .diff-del { color: var(--danger-fg); background: var(--danger-soft); }
 
+.app.basic :is(.messenger, .messenger-room-view),
 .app.advanced :is(.advanced-side-panel, .center-area, .chat-column) {
   border: 1px solid var(--border);
   border-radius: var(--radius);
