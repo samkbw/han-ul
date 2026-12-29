@@ -37,6 +37,7 @@ export type TaskInput = { title: string; prompt: string; files: string[]; readOn
 type ConfirmedTeamUsage = { accountId: string; usage: Usage | null; keepVersion?: number }
 type AnnouncedMode = { onAdopt?: (id: string) => void; solo: boolean; keep: boolean; phase?: TeamLimitPhase; teammateId?: string; unknown?: boolean }
 type Worker = { requestId?: string; task: Task; account?: Account; session?: Session; endpoint?: McpServerConfig; rowId: string; providerId?: string; model?: string; effort?: string; busy: boolean; cancelled: boolean; execTurn?: ReturnType<typeof codexExecControl>; stopping?: Promise<void>; stopError?: string; prompt?: string; question?: string; timer?: ReturnType<typeof setTimeout>; work?: Promise<void>; closing?: Promise<void> }
+const unfinished = (status: Task['status']) => status === 'running' || status === 'question'
 export type TaskMessage = { task: Task; accountId: string | null; kind: 'task_result' | 'task_question'; text: string; files?: ResultFile[]; undeclaredFiles?: string[] }
 
 export const normalizePrompt = (prompt: string): string => prompt.normalize('NFC').trim().replace(/\s+/g, ' ')
@@ -208,7 +209,7 @@ export class Orchestra {
     const keepVersion = confirmed?.keepVersion ?? this.keepReadVersion(id)
     const fresh = !!this.selection(id)
     const accounts = await this.teamAccounts(lead, { fresh, confirmed })
-    return this.updateTeamMode(id, leadId ?? this.lookup(this.resolve(id))?.leadId ?? lead, accounts, { keepVersion, fresh, forAI, useCached: true })
+    return this.updateTeamMode(id, leadId ?? this.lookup(this.resolve(id))?.leadId ?? lead, accounts, { preview: id.startsWith('draft:'), keepVersion, fresh, forAI, useCached: true })
   }
   /** 팀 화면의 늦은 사용량 조회도 완료한 원본 값을 재사용해 메인에서 모드를 갱신한다. */
   async usageForTeam(id: string, accountId: string): Promise<Usage | null> {
@@ -217,10 +218,10 @@ export class Orchestra {
     void this.teamMode(id, undefined, { accountId, usage, keepVersion }).catch(e => log.warn('orchestra', `usage team mode ${id}: ${String(e)}`))
     return usage
   }
-  private updateTeamMode(id: string, lead: string, accounts: TeamAccount[], { separate = false, keepVersion, fresh = false, forAI = false, useCached = false, choice }: {
-    separate?: boolean; keepVersion?: number; fresh?: boolean; forAI?: boolean; useCached?: boolean; choice?: TeamSelection
+  private updateTeamMode(id: string, lead: string, accounts: TeamAccount[], { preview = false, keepVersion, fresh = false, forAI = false, useCached = false, choice }: {
+    preview?: boolean; keepVersion?: number; fresh?: boolean; forAI?: boolean; useCached?: boolean; choice?: TeamSelection
   } = {}): TeamMode {
-    if (!separate) id = this.resolve(id)
+    if (!preview) id = this.resolve(id)
     const { teammateStopPercent: threshold } = readWorkerRules(this.userData)
     const previous = this.selection(id)
     const before = this.modes.get(id)
@@ -235,11 +236,11 @@ export class Orchestra {
       accounts = accounts.map(row => row.usage || row.login !== 'ok' || row.account.teamExcluded
         ? row : { ...row, usage: this.accounts.knownUsage(row.account.id) })
     }
-    const { selection, phase, returned } = decideTeam(accounts, lead, choice ?? previous, threshold, fresh && !stale && !separate)
+    const { selection, phase, returned } = decideTeam(accounts, lead, choice ?? previous, threshold, fresh && !stale && !preview)
     const keep = selection?.kind === 'continue'
     const mode = teamMode(accounts, lead, keep, threshold, 'screen', phase)
     if (selection?.kind === 'teammateOnly') mode.teammateId = selection.accountId
-    if (separate || stale) return mode
+    if (preview || stale) return mode
 
     if (JSON.stringify(previous) !== JSON.stringify(selection)) {
       this.saveSelection(id, selection)
@@ -252,27 +253,25 @@ export class Orchestra {
     if (changed || returned.length) {
       log.info('orchestra', `team mode ${id} lead=${lead} phase=${phase ?? (mode.solo ? 'solo' : 'team')} keep=${keep} stopped=${selection?.stopped.join(',') ?? ''} returned=${returned.map(row => row.account.id).join(',')} threshold=${threshold}%`)
     }
-    if (!id.startsWith('draft:')) {
-      if (phase === 'waiting' && last?.phase !== 'waiting' && (!previous?.stopped.length || last)) {
-        this.notice(id, t('ai:teamLimitWarning', { percent: threshold }))
-        this.onUsageSolo(id, threshold)
-      } else if (choice?.kind === 'leadOnly') {
-        this.notice(id, t('ai:teamLimitLeadOnly'))
-      } else if (choice?.kind === 'teammateOnly') {
-        this.notice(id, t('ai:teamLimitTeammateOnly', { name: this.accounts.get(choice.accountId).name }))
-      } else if (phase === 'continue' && (choice?.kind === 'continue' || !previous?.stopped.length || last?.phase === 'partial')) {
-        this.notice(id, t('ai:teamLimitContinued'))
-      } else if (returned.length && selection?.stopped.length) {
-        this.notice(id, t('ai:teamLimitPartial', { names: returned.map(row => row.account.name).join(', ') }))
-      } else if (previous?.kind === 'teammateOnly' && !returned.length && !phase) {
-        this.notice(id, t('ai:teamLimitTeammateEnded'))
-      } else if (previous?.stopped.length && !selection && (previous.kind === 'leadOnly' || previous.kind === 'teammateOnly')) {
-        this.notice(id, t('ai:teamLimitSingleEnded'))
-      } else if (previous?.stopped.length && !selection && !mode.solo) {
-        this.notice(id, t('ai:teamLimitRestored'))
-      } else if (last && last.solo !== mode.solo && !phase) {
-        this.notice(id, mode.solo ? t('ai:soloSwitch', { reasons: mode.reasons.join(', '), tip: '' }) : t('ai:teamRestored'))
-      }
+    if (phase === 'waiting' && previous?.kind !== 'waiting') {
+      this.notice(id, t('ai:teamLimitWarning', { percent: threshold }))
+      this.onUsageSolo(id, threshold)
+    } else if (choice?.kind === 'leadOnly') {
+      this.notice(id, t('ai:teamLimitLeadOnly'))
+    } else if (choice?.kind === 'teammateOnly') {
+      this.notice(id, t('ai:teamLimitTeammateOnly', { name: this.accounts.get(choice.accountId).name }))
+    } else if (phase === 'continue' && (choice?.kind === 'continue' || !previous?.stopped.length || last?.phase === 'partial')) {
+      this.notice(id, t('ai:teamLimitContinued'))
+    } else if (returned.length && selection?.stopped.length) {
+      this.notice(id, t('ai:teamLimitPartial', { names: returned.map(row => row.account.name).join(', ') }))
+    } else if (previous?.kind === 'teammateOnly' && !returned.length && !phase) {
+      this.notice(id, t('ai:teamLimitTeammateEnded'))
+    } else if (previous?.stopped.length && !selection && (previous.kind === 'leadOnly' || previous.kind === 'teammateOnly')) {
+      this.notice(id, t('ai:teamLimitSingleEnded'))
+    } else if (previous?.stopped.length && !selection && !mode.solo) {
+      this.notice(id, t('ai:teamLimitRestored'))
+    } else if (last && last.solo !== mode.solo && !phase) {
+      this.notice(id, mode.solo ? t('ai:soloSwitch', { reasons: mode.reasons.join(', '), tip: '' }) : t('ai:teamRestored'))
     }
     this.onTeamModeChanged(id, mode)
     if (!forAI) return mode
@@ -284,7 +283,7 @@ export class Orchestra {
   async launchMode(id: string, leadId: string, separate = false, resume?: { provider: Provider; sessionId: string }): Promise<boolean> {
     return (await this.launchTeam(id, leadId, separate, resume)).solo
   }
-  async launchTeam(id: string, leadId: string, separate = false, resume?: { provider: Provider; sessionId: string }): Promise<TeamMode> {
+  async launchTeam(id: string, leadId: string, separate = false, resume?: { provider: Provider; sessionId: string }, prestart = false): Promise<TeamMode> {
     // 계정 목록을 못 읽으면 사용량을 못 읽은 것과 같이 '모름'으로 보고 단독으로 시작한다.
     const keepVersion = this.keepReadVersion(id)
     const fresh = !separate && !!this.selection(id)
@@ -294,7 +293,7 @@ export class Orchestra {
     })
     if (!separate) id = this.resolve(id)
     const previous = resume && this.savedMode(leadId, resume.sessionId)
-    const mode = this.updateTeamMode(id, leadId, accounts, { separate, keepVersion, fresh })
+    const mode = this.updateTeamMode(id, leadId, accounts, { preview: separate || prestart, keepVersion, fresh })
     const current = { solo: mode.solo, keep: mode.keep, phase: mode.phase, teammateId: mode.teammateId }
     if (resume?.provider === 'claude') {
       // 팀원이 없는 기존 단독 대화는 별도 안내가 필요 없다.
@@ -302,8 +301,8 @@ export class Orchestra {
       this.announced.set(id, previous ?? (hasTeammate ? { ...current, unknown: true } : current))
       if (!previous && !hasTeammate) this.saveMode(leadId, resume.sessionId, current)
     } else {
-      // 인계가 성공한 뒤에만 새 리드의 시작 지시와 같은 조회 결과를 대화에 반영한다.
-      this.announced.set(id, separate ? {
+      // 인계 또는 준비 대화 채택 후에만 새 리드의 시작 지시와 같은 조회 결과를 대화에 반영한다.
+      this.announced.set(id, separate || prestart ? {
         ...current, onAdopt: next => this.updateTeamMode(next, leadId, accounts, { keepVersion })
       } : current)
     }
@@ -446,6 +445,10 @@ export class Orchestra {
       this.endpoints.delete(from)
       this.endpoints.set(to, endpoint)
     }
+    return this.takeLaunchMode(to)
+  }
+  takeLaunchMode(to: string): (() => void) | undefined {
+    const announced = this.announced.get(to)
     const apply = announced?.onAdopt
     if (announced && apply) {
       delete announced.onAdopt
@@ -498,7 +501,7 @@ export class Orchestra {
     if (name === 'continue_task') return this.continue(id, args.taskId, args.prompt)
     if (name === 'task_status') {
       const taskId = args?.taskId
-      const tasks = this.status(id, taskId).map(task => {
+      const tasks = this.status(id, taskId).filter(task => taskId || unfinished(task.status)).map(task => {
         const worker = this.workers.get(task.id)
         if (task.status !== 'running' || !(worker?.stopping || worker?.stopError)) return task
         return { ...task, stopping: !worker.stopError, stopError: worker.stopError }
@@ -753,7 +756,7 @@ export class Orchestra {
     return { taskId }
   }
   private setStatus(worker: Worker, status: Task['status']): void {
-    worker.task.status = status; worker.task.ended_at = status === 'running' || status === 'question' ? null : Date.now()
+    worker.task.status = status; worker.task.ended_at = unfinished(status) ? null : Date.now()
     this.db.prepare('UPDATE tasks SET status=?, ended_at=? WHERE id=?').run(status, worker.task.ended_at, worker.task.id)
   }
   private progress(worker: Worker, event: ChatEvent['event']): void {
@@ -976,7 +979,7 @@ export class Orchestra {
     const task = this.status(id, taskId)[0]
     if (!task) throw new Error('Task not found.')
     const worker = this.workers.get(taskId)
-    if (!['running', 'question'].includes(task.status)) return
+    if (!unfinished(task.status)) return
     if (worker) {
       const exec = codexExecControl(worker.session)
       if (worker.busy && worker.execTurn?.terminal()) { await worker.work; return }

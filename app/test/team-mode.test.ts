@@ -371,13 +371,26 @@ test('lead tool list stays fixed in solo for Claude and Codex; Han-ul refuses di
   accounts.list = (async () => ['cl', 'cx'].map(id => ({ account: accounts.get(id), isDefault: true, installed: true, login: 'ok' as const }))) as any
   accounts.usage = (async (id: string) => usage(id === leadId ? leadUsage : teammateUsage)) as any
   const notices: string[] = []
-  const orchestra = new Orchestra(db, dir, {} as any, accounts, {} as any, () => undefined, (_id, text) => notices.push(text), async () => {})
+  let orchestra = new Orchestra(db, dir, {} as any, accounts, {} as any, () => undefined, (_id, text) => notices.push(text), async () => {})
   const desktop: { id: string; percent: number }[] = []
   orchestra.onUsageSolo = (id, percent) => desktop.push({ id, percent })
   orchestra.lookup = () => ({ cwd: dir, leadId, projectId: 'p' })
   try {
+    teammateUsage = 10
     await orchestra.launchMode('conv', leadId)
+    orchestra.saveLaunchMode('conv', leadId, 'session')
+    teammateUsage = 99
+    await orchestra.teamMode('conv')
     assert.equal(orchestra.phase('conv'), 'waiting')
+    const reopened = new Orchestra(db, dir, {} as any, accounts, {} as any, () => undefined, (_id, text) => notices.push(text), async () => {})
+    reopened.lookup = () => ({ cwd: dir, leadId, projectId: 'p', sessionId: 'session' })
+    reopened.onUsageSolo = orchestra.onUsageSolo
+    const restored = await reopened.launchTeam('conv', leadId, false, { provider: 'claude', sessionId: 'session' })
+    assert.ok(restored.limit)
+    assert.equal(notices.length, 1)
+    assert.deepEqual(desktop, [{ id: 'conv', percent: 90 }])
+    assert.ok(await reopened.leadNote('conv'))
+    orchestra = reopened
     await assert.rejects(orchestra.call('conv', 'dispatch_tasks', { tasks: [] }), /Waiting for the user/)
     teammateUsage = 10
     await orchestra.teamMode('conv')
@@ -722,4 +735,45 @@ test('지정 팀원의 제외·로그아웃·막힘·리드 변경은 선택을 
   assert.equal(decideTeam([lead, a, b], 'a', selected, 90, true).selection, undefined)
   assert.equal(decideTeam([lead, a, acc('b', 'B')], 'lead', selected, 90, true).selection, undefined)
   assert.equal(decideTeam([lead, a, acc('b', 'B', { usage: null })], 'lead', selected, 90, true).phase, 'teammateOnly')
+})
+
+test('prestart publishes the waiting card and alert only on adoption', async () => {
+  const f = fixture()
+  try {
+    f.adapters.claude.readUsage = f.adapters.codex.readUsage = async () => usage(95)
+    const service = f.createService()
+    const { orchestra } = service
+    const alerts: string[] = [], cards: string[] = []
+    orchestra.onUsageSolo = id => alerts.push(id)
+    orchestra.onTeamModeChanged = (id, mode) => { if (mode.limit) cards.push(id) }
+    const { draftId } = service.prestart(f.project.id, 'claude')
+    await waitFor(() => !!service.prestartInfo()?.ready)
+    assert.equal(orchestra.phase(draftId), undefined)
+    assert.deepEqual(alerts, [])
+    assert.deepEqual(cards, [])
+    service.create(f.project.id, 'chat', 'claude', 'default', draftId)
+    await waitFor(() => cards.length > 0)
+    assert.deepEqual(cards, [draftId])
+    assert.deepEqual(alerts, [draftId])
+  } finally { await f.cleanup() }
+})
+
+test('task_status lists unfinished tasks only and keeps history available', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const { id } = service.create(f.project.id, 'chat', 'claude')
+    const { orchestra } = service
+    const insert = f.db.prepare("INSERT INTO tasks(id,conversation_id,title,files,status,started_at) VALUES(?,?,'task','[]',?,1)")
+    for (const status of ['done','cancelled','error','stopped']) insert.run(status, id, status)
+    assert.deepEqual(await orchestra.call(id, 'task_status', {}), [])
+    for (const status of ['question','running']) insert.run(status, id, status)
+    const list = await orchestra.call(id, 'task_status', {}) as { id: string }[]
+    assert.deepEqual(list.map(task => task.id).sort(), ['question', 'running'])
+    assert.equal(orchestra.status(id).length, 6)
+    const detail = await orchestra.call(id, 'task_status', { taskId: 'done' }) as { id: string; result: string }[]
+    assert.equal(detail.length, 1)
+    assert.equal(detail[0].id, 'done')
+    assert.ok(Object.hasOwn(detail[0], 'result'))
+  } finally { await f.cleanup() }
 })

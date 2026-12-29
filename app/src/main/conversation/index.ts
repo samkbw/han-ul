@@ -436,6 +436,7 @@ export class Conversations {
         // 새 대화 화면에서 고른 모델이 저장된 뒤에 첫 턴이 설정을 읽게 한다(고른 직후 보내도 고른 모델로 시작)
         await draft.settingsWrite
         if (this.stopping || this.deleting.has(conversation.id)) { void session.close(); return }
+        this.orchestra.takeLaunchMode(conversation.id)?.()
         state.session = session
         this.watchLeadTurns(conversation.id, session)
         await session.ready
@@ -468,7 +469,7 @@ export class Conversations {
     const draftId = randomUUID()
     const draft: Prestart = { draftId, projectId, account, model, ready: false, stopped: false, startedAt: Date.now(), opening: Promise.resolve(undefined), settingsWrite: Promise.resolve() }
     draft.opening = logOp('conversation', `prestart ${draftId} ${provider}:${account.id} (${model})`, async () => {
-      const session = await this.openLead({ account, cwd: project.path, model, effort: 'default' }, draftId, undefined, draftId)
+      const session = await this.openLead({ account, cwd: project.path, model, effort: 'default' }, draftId, undefined, draftId, false, undefined, true)
       if (draft.stopped || this.stopping) { await session.close(); return undefined }
       session.onPermission(async request => this.permissions.deny(request, 'lead prestart', draftId))
       try { await session.ready } catch (e) { await session.close(); throw e }
@@ -1646,11 +1647,11 @@ export class Conversations {
     }
   }
   /** 총괄 세션을 연다(있으면 이어 하기). 역할 안내는 새 대화와 똑같이 넣는다. */
-  private async openLead(lead: { account: Account; cwd: string; model: string; effort?: string; title?: string }, rowId: string, resumeId?: string, conversationId?: string, separate = false, handoff?: string): Promise<Session> {
+  private async openLead(lead: { account: Account; cwd: string; model: string; effort?: string; title?: string }, rowId: string, resumeId?: string, conversationId?: string, separate = false, handoff?: string, prestart = false): Promise<Session> {
     const global = launchRules(this.db, lead.account)
     // 단독이면 팀 안내·일 맡기기 안내 없이 연다(대화 없는 미리 띄우기는 예전처럼)
     const resume = resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined
-    const mode = conversationId ? await this.orchestra.launchTeam(conversationId, lead.account.id, separate, resume) : undefined
+    const mode = conversationId ? await this.orchestra.launchTeam(conversationId, lead.account.id, separate, resume, prestart) : undefined
     const workerImageInstruction = mode?.solo ? '' : 'When delegating work that needs a user-attached image to a Codex teammate, include its full path from [HANUL:attachments] in the task prompt.'
     const instructions = [leadInstructions(this.userData, mode?.solo, mode?.keep, mode?.phase, mode?.teammateId), workerImageInstruction, global, handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
     const instructionsFile = writeInstructions(this.userData, rowId, instructions)

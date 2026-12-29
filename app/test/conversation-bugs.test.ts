@@ -352,7 +352,7 @@ test('D: a result fetched by wait_task in a finished turn is not delivered again
   } finally { await f.cleanup() }
 })
 
-test('E: listing every task with task_status does not mark finished results as delivered', async () => {
+test('E: calling task_status without an ID does not mark finished results as delivered', async () => {
   const f = fixture()
   const service = f.createService()
   const { id } = service.create(f.project.id, '목록', 'claude')
@@ -360,8 +360,7 @@ test('E: listing every task with task_status does not mark finished results as d
     service.send(id, '질문')
     await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
     await finishWorker(f, service, id)
-    const list = await service.orchestra.call(id, 'task_status', {}) as { result?: string }[]
-    assert.equal(Object.hasOwn(list[0], 'result'), false)
+    assert.deepEqual(await service.orchestra.call(id, 'task_status', {}), [])
     f.adapters.claude.sessions[0].emit({ t: 'done', text: '답변' })
     await waitFor(() => f.adapters.claude.sessions.some(session => session.sent.some(text => text.startsWith('[HANUL:task_result]'))))
   } finally { await f.cleanup() }

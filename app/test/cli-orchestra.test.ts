@@ -137,7 +137,7 @@ test('writing to a closed terminal is ignored', () => {
 })
 
 
-test('task_status lists all stored tasks without reading or spawning; single-task tools restore the result after restart', async t => {
+test('task_status without an ID leaves out finished tasks without reading or spawning; single-task tools restore the result after restart', async t => {
   const f = setup()
   try {
     ;(f.service as any).state(f.id).cli = true
@@ -169,10 +169,9 @@ test('task_status lists all stored tasks without reading or spawning; single-tas
     const read = t.mock.method(sessions, 'readMessages')
     setSessionService(f.db, sessions)
 
-    const list = await restarted.orchestra.call(f.id, 'task_status', {}) as { id: string; status: string }[]
-    assert.deepEqual(new Set(list.map(task => task.id)), new Set(taskIds))
-    assert.equal(list.length, taskIds.length)
-    assert.ok(list.every(task => task.status === 'done' && !Object.hasOwn(task, 'result')))
+    const list = await restarted.orchestra.call(f.id, 'task_status', {})
+    assert.deepEqual(list, [])
+    assert.equal(restarted.orchestra.status(f.id).length, taskIds.length)
     assert.equal(read.mock.callCount(), 0)
     assert.equal(appServerStarts, 0)
 
