@@ -64,7 +64,7 @@ export function AddonsPanel({ onClose, ...context }: AddonContext & { onClose?: 
   const items = data?.items ?? []
 
   return <section className="schedule-panel addons-panel" aria-label={t('common:addons')}>
-    <header><strong className="addon-name"><SidebarIcon name="addons" />{t('common:addons')}</strong>
+    <header className="advanced-side-head"><h2>{t('common:addons')}</h2>
       <div className="advanced-explorer-tools">
         {([
           ['add', t('workspace:addon_add'), () => make('')],

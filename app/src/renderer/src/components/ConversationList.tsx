@@ -25,8 +25,8 @@ export function ConversationList({ projectId, selectedId, selectedAccountId, wai
 
   return (
     <div className="section">
-      <div className="section-head">
-        <span>{t('chat:conversations')}</span>
+      <div className="advanced-side-head">
+        <h2>{t('chat:conversations')}</h2>
         <button className="ghost small" onClick={() => setChoosing(true)} title={t('ai:newChat')}>{t('chat:addConversation')}</button>
       </div>
       {items === null && <div className="skeleton-lines"><span /><span /><span /></div>}

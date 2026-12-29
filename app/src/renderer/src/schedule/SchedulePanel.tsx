@@ -130,7 +130,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
   const fullDate = formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'long' })
   const compactDate = formatDate(selectedDate, { month: 'numeric', day: 'numeric', weekday: 'short' })
   return <section className="schedule-panel schedule-calendar-panel" aria-label={t('schedule:eventList')}>
-    <header className="schedule-panel-header"><strong>{t('common:schedule')}</strong><div className="schedule-header-actions">
+    <header className="advanced-side-head"><h2>{t('common:schedule')}</h2><div className="schedule-header-actions">
       <button className="small schedule-wide-action" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
       <button className="small schedule-wide-action" onClick={openSearch}>{t('schedule:search')}</button>
       <button ref={overflow} className="icon-btn schedule-overflow" aria-label={t('schedule:menu')} popoverTarget={actions}>⋯</button>

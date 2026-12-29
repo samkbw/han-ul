@@ -83,7 +83,7 @@ function FileSearch({ projectId, onOpen }: { projectId: string; onOpen: (rel: st
   }, [projectId, needle])
 
   const current = result?.query === needle ? result : undefined
-  return <div className="advanced-side-search">
+  return <><div className="advanced-side-head"><h2>{t('main:search')}</h2></div><div className="advanced-side-search">
     <input type="search" aria-label={t('workspace:searchFileNames')} placeholder={t('workspace:searchFileNames')} value={query} onChange={event => {
       const value = event.target.value
       if (value.trim() !== needle) setResult(undefined)
@@ -94,5 +94,5 @@ function FileSearch({ projectId, onOpen }: { projectId: string; onOpen: (rel: st
         : current.files.length ? current.files.map(file => <button type="button" key={file.path} title={file.path}
           onClick={() => onOpen(file.path, false)}><span>{file.name}</span><span>{file.path}</span></button>)
           : <p className="advanced-side-note" role="status">{t('workspace:noMatchingFiles')}</p>)}
-  </div>
+  </div></>
 }

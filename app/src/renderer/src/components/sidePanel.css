@@ -47,11 +47,13 @@
 .sidebar-view, .advanced-side-explorer { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .sidebar-view { background: var(--bg); }
 
+/* 왼쪽 패널 글자: 탭 제목 11/600, 묶음 제목 12/600, 항목 이름 13, 날짜·안내·버튼 12, 숫자·상태 표시 11 */
 .advanced-side-head {
   display: flex;
   flex: 0 0 var(--head-h);
   align-items: center;
   gap: var(--space-1);
+  min-height: var(--head-h);
   padding: 0 8px 0 14px;
   color: var(--muted);
 }
@@ -74,13 +76,13 @@
 
 .sidebar-view .section { max-height: none; border-bottom: 0; }
 
-.advanced-side-note { margin: 0; padding: var(--space-2) var(--space-3); color: var(--muted); }
+.advanced-side-note { margin: 0; padding: var(--space-2) var(--space-3); color: var(--muted); font-size: 12px; }
 .advanced-side-note.error { color: var(--error); }
 
 .advanced-side-search {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-2);
+  padding: 0 var(--space-2) var(--space-2);
 }
 
 .advanced-side-search input { width: 100%; min-width: 0; }
@@ -100,7 +102,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.advanced-side-search button span + span { color: var(--muted); font-size: 11px; }
+.advanced-side-search button span + span { color: var(--muted); font-size: 12px; }
 .center-sidebar-toggle { position: absolute; z-index: 2; top: 3px; left: 4px; }
 .app.advanced .sidebar-closed.term-tab .center-tabs,
 .app.advanced .sidebar-closed:not(.term-tab) .workspace-kinds.start { padding-inline-start: 28px; }

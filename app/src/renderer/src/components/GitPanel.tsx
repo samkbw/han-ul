@@ -121,7 +121,7 @@ export function GitPanel({ projectId, onClone, onCount, visible = true, activePa
   const rescan = () => { void readRepositories(true) }
 
   return <ActiveFile.Provider value={{ path: activePath, repo: repo ?? '.' }}><div className="git-panel">
-    <div className="git-head">
+    <div className="advanced-side-head">
       <h2>{t('workspace:sourceControl')}</h2>
       <div className="git-switch" role="group" aria-label={t('workspace:view')}>
         <button type="button" aria-pressed={view === 'list'} onClick={() => choose('list')}>{t('workspace:list')}</button>
