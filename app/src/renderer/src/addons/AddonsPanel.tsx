@@ -144,7 +144,18 @@ export function AddonsPanel({ onClose, ...context }: AddonContext & { onClose?: 
     {editing?.action === 'remove' && <div className="addon-card addon-edit">
       <span>{t('workspace:confirmRemoveAddon', { name: editing.addon.name })}</span>
       <div className="addon-actions"><button className="small" disabled={busy} onClick={() => setEditing(undefined)}>{t('common:cancel')}</button>
-        <button className="small" disabled={busy} onClick={() => change('삭제', async () => { for (const id of editing.ids ?? [editing.addon.id]) await api.invoke('addons.remove', id); select(undefined) })}>{t('common:delete')}</button></div>
+        <button className="small" disabled={busy} onClick={() => change('삭제', async () => {
+          const targets = editing.ids ?? [editing.addon.id]
+          for (const [index, id] of targets.entries()) {
+            await api.invoke('addons.remove', id)
+            if (editing.ids && index + 1 < targets.length) {
+              const ids = targets.slice(index + 1)
+              select({ action: 'delete', ids })
+              setEditing({ ...editing, ids, addon: { id: '', name: items.filter(a => ids.includes(a.id)).map(a => a.name).join(', ') } })
+            }
+          }
+          select(undefined)
+        })}>{t('common:delete')}</button></div>
     </div>}
     {runs.map(run => <AddonResult key={run.addon.id} addon={run.addon} result={run.result} onInput={input} onClose={() => setRuns(now => now.filter(item => item !== run))} onStop={() => {
       void addonRequest('중지', () => api.invoke('addons.stop', run.addon.id)).catch(e => setError(errText(e)))

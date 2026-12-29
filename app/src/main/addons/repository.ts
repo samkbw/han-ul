@@ -10,9 +10,9 @@ import { t } from '../../shared/i18n'
 import { errMsg, log, logOpSync } from '../log'
 import { addonFile, addonFiles, readAddon, readAddonText, writeAddonFile } from './files'
 
-type Entry = { request?: string; updatedAt?: number; createdAt: number; position: number; imported?: boolean; approved?: string }
+type Entry = { files?: string[]; request?: string; updatedAt?: number; createdAt: number; position: number; imported?: boolean; approved?: string }
 type State = { requests?: Record<string, string>; entries: Record<string, Entry>; favoritesMoved?: string[] }
-type Draft = AddonDraft & { tested?: string; tests?: Record<string, boolean>; id: string; addonId?: string; conversationId: string }
+type Draft = AddonDraft & { baseRevision?: string; tested?: string; tests?: Record<string, boolean>; id: string; addonId?: string; conversationId: string }
 export type OldFavorite = { id: string; title: string; form: string; content: string; skill: boolean }
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -56,17 +56,20 @@ export class AddonRepository {
     return checkAddonManifest(JSON.parse(readFileSync(path.join(this.dir(id), ADDON_MANIFEST), 'utf8')))
   }
 
-  get(id: string): Addon {
+  private snapshot(id: string) {
     const manifest = this.manifest(id)
-    const { request, updatedAt, createdAt, position, imported, approved } = this.entry(id)
-    const { revision } = readAddon(this.dir(id), manifest)
-    return { ...manifest, id, request, updatedAt, createdAt, position, revision, imported: imported === true, needsApproval: (imported === true || (addonAsks(manifest) && !this.alwaysAllow())) && approved !== revision }
+    const { request, updatedAt, createdAt, position, imported, approved, files: tracked } = this.entry(id)
+    const { revision, files } = readAddon(this.dir(id), manifest, tracked)
+    const addon: Addon = { ...manifest, id, request, updatedAt, createdAt, position, revision, imported: imported === true, needsApproval: (imported === true || (addonAsks(manifest) && !this.alwaysAllow())) && approved !== revision }
+    return { addon, files, manifest }
   }
+
+  get(id: string): Addon { return this.snapshot(id).addon }
 
   /** 허용된 지금 내용을 통째로 읽는다. 허용 뒤 바뀌었으면 거절한다 */
   approved(id: string): { addon: Addon; files: Map<string, Buffer> } {
-    const addon = this.get(id), { revision, files } = readAddon(this.dir(id), addon)
-    if (addon.needsApproval || addon.revision !== revision) throw new Error(t('main:addonChanged'))
+    const { addon, files } = this.snapshot(id)
+    if (addon.needsApproval) throw new Error(t('main:addonChanged'))
     return { addon, files }
   }
 
@@ -83,8 +86,8 @@ export class AddonRepository {
   }
 
   read(id: string): AddonManifest & { id: string; files: { path: string; content: string }[] } {
-    const dir = this.dir(id)
-    return { id, ...this.manifest(id), files: addonFiles(dir).map(file => ({ path: file, content: readAddonText(dir, file) })) }
+    const { manifest, files } = this.snapshot(id)
+    return { id, ...manifest, files: Array.from(files, ([path, bytes]) => ({ path, content: readAddonText(bytes) })) }
   }
 
   /** 초안은 저장 전까지 목록에 나오지 않는다. 고치기는 준 파일만 바꾸고 나머지는 원래 것을 쓴다 */
@@ -94,10 +97,25 @@ export class AddonRepository {
       const addonId = value?.id === undefined ? undefined : String(value.id)
       const given = Array.isArray(value?.files) ? value.files as { path: unknown; content: unknown }[] : []
       const changed = new Set(given.map(file => addonPath(file?.path).toLowerCase()))
-      const kept = addonId ? this.read(addonId).files.filter(file => !changed.has(file.path.toLowerCase())) : []
-      const old = addonId ? this.manifest(addonId) : undefined
+      const original = addonId ? this.snapshot(addonId) : undefined
+      const kept = []
+      if (original) for (const [path, bytes] of original.files)
+        if (!changed.has(path.toLowerCase())) kept.push({ path, content: readAddonText(bytes) })
+      const old = original?.manifest
       const caution = old && typeof value.caution === 'string' && !value.caution.trim() ? undefined : value.caution === undefined ? old?.caution : value.caution
-      const draft: Draft = { ...checkAddonDraft({ card: old?.card, ...value, caution, files: [...kept, ...given] }), id: randomUUID(), addonId, conversationId }
+      const inputManifest = { card: old?.card, ...value, caution }
+      // 새로 지정한 실행 파일도 초안에 담아 시험과 저장에 같은 내용을 쓴다.
+      if (addonId && original) {
+        const next = checkAddonManifest(inputManifest)
+        for (const name of [next.entry, ...next.uses.scripts]) {
+          if (!name || original.files.has(name) || changed.has(name.toLowerCase())) continue
+          const dir = this.dir(addonId)
+          if (!existsSync(path.join(dir, name))) throw new Error(t('main:addonFileMissing', { file: name }))
+          kept.push({ path: name, content: readAddonText(readFileSync(addonFile(dir, name))) })
+          changed.add(name.toLowerCase())
+        }
+      }
+      const draft: Draft = { ...checkAddonDraft({ ...inputManifest, files: [...kept, ...given] }), id: randomUUID(), addonId, baseRevision: original?.addon.revision, conversationId }
       // 바꾸지 않은 파일은 저장할 때 원래 폴더에서 그대로 옮긴다(글이 아닌 파일이 깨지지 않게)
       draft.files = draft.files.filter(file => changed.has(file.path.toLowerCase()))
       writeJson(this.draftFile(draft.id), draft)
@@ -149,7 +167,7 @@ export class AddonRepository {
       mkdirSync(dir, { recursive: true })
       const clean = () => rmSync(dir, { recursive: true, force: true })
       try {
-        if (d.addonId) for (const [name, bytes] of readAddon(this.dir(d.addonId), m).files)
+        if (d.addonId) for (const [name, bytes] of this.snapshot(d.addonId).files)
           if (!d.files.some(f => f.path.toLowerCase() === name.toLowerCase())) writeAddonFile(dir, name, bytes)
         for (const f of d.files) writeAddonFile(dir, f.path, f.content)
         writeJson(path.join(dir, ADDON_MANIFEST), m)
@@ -197,6 +215,8 @@ export class AddonRepository {
       const file = this.draftFile(draftId)
       const draft = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Draft : undefined
       if (!draft || !mine(draft.conversationId)) throw new Error(t('main:addonDraftMissing'))
+      if (save && draft.addonId && draft.baseRevision !== undefined && draft.baseRevision !== this.get(draft.addonId).revision)
+        throw new Error(t('main:addonChanged'))
       const id = save ? this.write(patch ? this.revise(draft.manifest, patch) : draft.manifest, draft.files, draft.addonId) : undefined
       if (id && !draft.addonId && this.state.requests?.[draftId]) this.entry(id).request = this.state.requests[draftId]
       if (this.state.requests) delete this.state.requests[draftId]
@@ -215,18 +235,30 @@ export class AddonRepository {
     mkdirSync(staging, { recursive: true })
     try {
       const changed = new Set(files.map(file => file.path.toLowerCase()))
-      if (old) for (const file of addonFiles(old)) if (!changed.has(file.toLowerCase())) writeAddonFile(staging, file, readFileSync(addonFile(old, file)))
+      const previous = old ? addonFiles(old) : []
+      const present = new Set(previous)
+      const tracked = new Set((this.state.entries[id]?.files ?? previous).filter(name => present.has(name) && !changed.has(name.toLowerCase())))
+      for (const file of files) tracked.add(file.path)
+      if (old) for (const file of previous) if (!changed.has(file.toLowerCase())) writeAddonFile(staging, file, readFileSync(addonFile(old, file)))
       for (const file of files) writeAddonFile(staging, file.path, file.content)
       writeFileSync(path.join(staging, ADDON_MANIFEST), JSON.stringify(manifest, null, 2))
       const names = new Set(addonFiles(staging))
-      for (const file of [manifest.entry, ...manifest.uses.scripts]) if (file && !names.has(file)) throw new Error(t('main:addonFileMissing', { file }))
+      for (const file of [manifest.entry, ...manifest.uses.scripts]) if (file) {
+        if (!names.has(file)) throw new Error(t('main:addonFileMissing', { file }))
+        tracked.add(file)
+      }
       // 출처 기록을 먼저 남긴다. 폴더만 생기고 기록이 빠져 처음 확인을 건너뛰는 일이 없게 한다
-      this.entry(id, imported).updatedAt = Date.now()
-      this.saveState()
+      const entry = this.entry(id, imported)
+      entry.updatedAt = Date.now()
+      if (!old) {
+        entry.files = [...tracked]
+        this.saveState()
+      }
       const replaced = `${staging}-old`
       if (old) renameSync(old, replaced)
       try { renameSync(staging, target) }
       catch (e) { if (old) renameSync(replaced, old); throw e }
+      if (old) entry.files = [...tracked] // 수정은 decide에서 초안 요청과 함께 저장한다.
       rmSync(replaced, { recursive: true, force: true })
     } finally { rmSync(staging, { recursive: true, force: true }) }
     return id
@@ -245,6 +277,10 @@ export class AddonRepository {
     logOpSync('addons', '삭제', () => {
       rmSync(this.dir(id), { recursive: true })
       rmSync(this.storageFile(id), { force: true })
+      for (const draft of this.drafts()) if (draft.addonId === id) {
+        rmSync(this.draftFile(draft.id))
+        if (this.state.requests) delete this.state.requests[draft.id]
+      }
       delete this.state.entries[id]
       this.saveState()
     })
@@ -252,7 +288,11 @@ export class AddonRepository {
 
   /** 사용자가 본 내용(revision)이 그대로일 때만 허용으로 적는다 */
   approve(id: string, revision: string): void {
-    this.entry(id).approved = revision
+    const { addon, files } = this.snapshot(id)
+    if (addon.revision !== revision) throw new Error(t('main:addonChanged'))
+    const entry = this.entry(id)
+    entry.files = [...files.keys()]
+    entry.approved = revision
     this.saveState()
   }
 
@@ -268,9 +308,9 @@ export class AddonRepository {
 
   exportTo(id: string, file: string, exclusive = false): void {
     logOpSync('addons', '내보내기', () => {
-      const dir = this.dir(id)
-      const files = addonFiles(dir).map(name => ({ path: name, data: readFileSync(addonFile(dir, name)).toString('base64') }))
-      writeFileSync(file, JSON.stringify({ hanulAddon: ADDON_FORMAT, manifest: this.manifest(id), files }), { flag: exclusive ? 'wx' : 'w' })
+      const { manifest, files: contents } = this.snapshot(id)
+      const files = Array.from(contents, ([path, bytes]) => ({ path, data: bytes.toString('base64') }))
+      writeFileSync(file, JSON.stringify({ hanulAddon: ADDON_FORMAT, manifest, files }), { flag: exclusive ? 'wx' : 'w' })
     })
   }
 

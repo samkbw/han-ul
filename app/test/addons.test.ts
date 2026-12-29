@@ -315,11 +315,15 @@ test('꽃잎은 질문 없이 답변 ID를 전달하고 표시와 본문을 나�
 
 test('대화 기록 페이지 사이에 메시지가 끼어도 같은 순서를 유지한다', async () => {
   const messages = Array.from({ length: 24 }, (_,i) => ({ id: String(i), text: String(i), role: 'lead' })) as Message[]
-  const { tools } = new Addons({ messages: () => messages, resolveConversation: (id: string) => id } as unknown as AddonDeps)
+  const addons = new Addons({ messages: () => messages, resolveConversation: (id: string) => id } as unknown as AddonDeps)
+  const { tools } = addons
   const first = await tools.read_addon_history('c',{answerId:'22'})
   messages.unshift({id:'new',role:'user'} as Message)
   const second = await tools.read_addon_history('c',{answerId:'22',offset:first.next!})
   assert.deepEqual(second.items.map(x=>x.text),['20','21','22'])
+  await tools.read_addon_history('c',{answerId:'22'})
+  addons.turnFinished('c')
+  await assert.rejects(() => tools.read_addon_history('c',{answerId:'22',offset:first.next!}))
 })
 
 test('초안 시험 실행 중 표시와 직접 중지·저장·취소', async t => {
@@ -444,4 +448,146 @@ test('항상 허용 중에도 열기 직전 내용이 바뀌면 중단한다', a
   const pending = addons.openPage(id)
   writeFileSync(path.join(repository.dir(id), 'index.html'), 'changed')
   await assert.rejects(pending)
+})
+
+const runnable = { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] }
+
+test('실행 결과는 재시작·수정 뒤에도 허용과 내보내기에 섞이지 않는다', t => {
+  const root = home(t), repo = new AddonRepository(root), id = saved(repo, runnable)
+  repo.approve(id, repo.get(id).revision)
+  const output = path.join(repo.dir(id), 'out.txt')
+  for (let i = 0; i < 4; i++) {
+    writeFileSync(output, String(i))
+    new AddonRepository(root).approved(id)
+  }
+  saved(repo, { ...runnable, id, files: [{ path: 'helper.js', content: '2' }] })
+  assert.equal(readFileSync(output, 'utf8'), '3')
+  const file = path.join(root, 'export')
+  repo.exportTo(id, file)
+  const copy = repo.importFrom(file)
+  assert.deepEqual(repo.read(copy).files.map(f => f.path).sort(), ['a.js', 'helper.js'])
+  repo.approve(copy, repo.get(copy).revision)
+  writeFileSync(path.join(repo.dir(copy), 'out.txt'), '4')
+  repo.approved(copy)
+})
+
+test('목록 밖 entry와 scripts도 변경을 감지하고 허용 때 목록에 추가한다', t => {
+  const repo = new AddonRepository(home(t)), id = saved(repo, runnable)
+  const put = (name: string, data: string) => writeFileSync(path.join(repo.dir(id), name), data)
+  repo.approve(id, repo.get(id).revision)
+  put('b.js', '2')
+  put('out.txt', '1')
+  put('addon.json', JSON.stringify({ ...repo.manifest(id), entry: 'b.js' }))
+  assert.equal(repo.get(id).needsApproval, true)
+  const before = repo.get(id).revision
+  put('b.js', '3')
+  assert.throws(() => repo.approve(id, before))
+  repo.approve(id, repo.get(id).revision)
+  put('out.txt', '2')
+  repo.approved(id)
+  put('b.js', '4')
+  assert.throws(() => repo.approved(id))
+  put('addon.json', JSON.stringify({ ...repo.manifest(id), entry: 'a.js' }))
+  assert.ok(repo.read(id).files.some(f => f.path === 'b.js'))
+  const p = saved(repo, page)
+  writeFileSync(path.join(repo.dir(p), 'run.js'), '1')
+  writeFileSync(path.join(repo.dir(p), 'addon.json'), JSON.stringify({ ...repo.manifest(p), uses: { scripts: ['run.js'] } }))
+  repo.approve(p, repo.get(p).revision)
+  writeFileSync(path.join(repo.dir(p), 'run.js'), '2')
+  assert.throws(() => repo.approved(p))
+  put('c.js', '5')
+  saved(repo, { ...runnable, id, entry: 'c.js', files: [] })
+  repo.approve(id, repo.get(id).revision)
+  put('c.js', '6')
+  assert.throws(() => repo.approved(id))
+})
+
+test('자료가 없어지면 한 번만 다시 묻고 허용 뒤에는 추적하지 않는다', t => {
+  const root = home(t), repo = new AddonRepository(root)
+  const id = saved(repo, { ...runnable, files: [...runnable.files, { path: 'data.txt', content: 'old' }] })
+  const data = path.join(repo.dir(id), 'data.txt')
+  repo.approve(id, repo.get(id).revision)
+  rmSync(data)
+  assert.equal(repo.list().items[0].needsApproval, true)
+  assert.throws(() => repo.approved(id))
+  repo.approve(id, repo.get(id).revision)
+  new AddonRepository(root).approved(id)
+  writeFileSync(data, 'new')
+  assert.equal(new AddonRepository(root).approved(id).files.has('data.txt'), false)
+})
+
+test('사라진 자료는 내보내기·초안 시험·수정 저장에서 제외한다', t => {
+  const root = home(t), repo = new AddonRepository(root)
+  const id = saved(repo, { ...runnable, files: [...runnable.files, { path: 'data.txt', content: 'old' }] })
+  const data = path.join(repo.dir(id), 'data.txt')
+  rmSync(data)
+  const file = path.join(root, 'export')
+  repo.exportTo(id, file)
+  assert.deepEqual(repo.read(repo.importFrom(file)).files, runnable.files)
+  const edit = repo.propose('c', { ...runnable, id, files: [] })
+  const trial = repo.trial(edit, mine).prepare()
+  try {
+    assert.equal(existsSync(path.join(trial.dir, 'data.txt')), false)
+    assert.equal(readFileSync(path.join(trial.dir, 'a.js'), 'utf8'), '1')
+  } finally { trial.clean() }
+  repo.decide(edit, mine, true)
+  writeFileSync(data, 'new')
+  assert.deepEqual(repo.read(id).files, runnable.files)
+})
+
+test('실행 파일이 없어도 목록은 유지하고 해당 스크립트 실행 때 실패한다', async t => {
+  const repo = new AddonRepository(home(t))
+  for (const [id, script] of [[saved(repo, runnable), 'a.js'], [saved(repo, { ...page, uses: { scripts: ['lib/a.js'] } }), 'lib/a.js']]) {
+    repo.approve(id, repo.get(id).revision)
+    const file = path.join(repo.dir(id), script)
+    rmSync(file)
+    assert.deepEqual(repo.list().broken, [])
+    assert.equal(repo.get(id).needsApproval, true)
+    repo.approve(id, repo.get(id).revision)
+    assert.equal(repo.approved(id).files.has(script), false)
+    await assert.rejects(new AddonScripts().run(id, repo.dir(id), script, null), { code: 'ENOENT' })
+    writeFileSync(file, '2')
+    assert.equal(repo.get(id).needsApproval, true)
+  }
+})
+
+test('기록 없는 폴더는 첫 허용 때 파일 목록을 고정한다', t => {
+  const root = home(t), id = saved(new AddonRepository(root), runnable)
+  rmSync(path.join(root, 'addon-data', 'state.json'))
+  const repo = new AddonRepository(root)
+  repo.approve(id, repo.get(id).revision)
+  writeFileSync(path.join(repo.dir(id), 'out.txt'), '1')
+  new AddonRepository(root).approved(id)
+})
+
+test('원본 삭제는 시험한 수정 초안과 요청만 지운다', t => {
+  const root = home(t), repo = new AddonRepository(root), id = saved(repo, runnable)
+  const other = repo.propose('c', page, 'keep')
+  const edit = repo.propose('c', { ...runnable, id }, 'remove')
+  repo.trial(edit, mine).record(true)
+  repo.remove(id)
+  assert.deepEqual(repo.proposals(mine).map(d => d.id), [other])
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, 'addon-data/state.json'), 'utf8')).requests, { [other]: 'keep' })
+})
+
+test('다른 초안이 원본을 바꾸면 저장을 거절하고 초안을 남긴다', t => {
+  const repo = new AddonRepository(home(t)), id = saved(repo, runnable)
+  const edit = repo.propose('c', { ...runnable, id })
+  saved(repo, { ...runnable, id, files: [{ path: 'a.js', content: '2' }] })
+  assert.throws(() => repo.decide(edit, mine, true))
+  assert.equal(repo.proposals(mine)[0].id, edit)
+  assert.equal(repo.read(id).files[0].content, '2')
+})
+
+test('두 번째 삭제 실패 때 첫 항목은 확인 대상과 선택에서 빠진다', async () => {
+  const panel = readFileSync('src/renderer/src/addons/AddonsPanel.tsx', 'utf8')
+  const body = panel.split("change('삭제', async () => {")[1].split('})}>{')[0]
+  const remove = new Function('api', 'editing', 'items', 'select', 'setEditing', 'return (async () => {' + body + '})()')
+  const ids = ['a', 'b', 'c'], items = ids.map(id => ({ id, name: id }))
+  let selected = { ids }, editing = { ids, addon: { name: 'a, b, c' } }
+  await assert.rejects(remove({ invoke: async (_: string, id: string) => { if (id === 'b') throw Error('failed') } },
+    editing, items, (v: typeof selected) => { selected = v }, (v: typeof editing) => { editing = v }), /failed/)
+  assert.deepEqual(selected.ids, ['b', 'c'])
+  assert.deepEqual(editing.ids, selected.ids)
+  assert.equal(editing.addon.name, 'b, c')
 })

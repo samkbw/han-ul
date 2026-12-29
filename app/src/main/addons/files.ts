@@ -46,15 +46,25 @@ export function writeAddonFile(root: string, input: string, content: string | Bu
 }
 
 /** 파일과, 실행 결과를 바꾸는 값(종류·쓰는 것·파일 내용)의 해시. 이름·설명·그림은 넣지 않는다. 한 번에 읽어 허용한 내용과 여는 내용이 같다 */
-export function readAddon(root: string, manifest: AddonManifest): { revision: string; files: Map<string, Buffer> } {
-  const files = new Map(addonFiles(root).map(file => [file, readFileSync(addonFile(root, file))]))
+export function readAddon(root: string, manifest: AddonManifest, tracked?: string[]): { revision: string; files: Map<string, Buffer> } {
+  const names = new Set(tracked ?? addonFiles(root))
+  if (manifest.entry) names.add(manifest.entry)
+  for (const script of manifest.uses.scripts) names.add(script)
+  const files = new Map<string, Buffer>()
+  for (const file of names) {
+    try { files.set(file, readFileSync(addonFile(root, file))) }
+    catch (error) {
+      // 사라진 파일은 해시와 다음 허용 목록에서 빠진다. 실행 파일은 실제로 열 때도 확인한다.
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
   const { kind, entry, content, skill, uses } = manifest
   const hash = createHash('sha256').update(JSON.stringify([kind, entry, content, skill, uses]))
   for (const [file, data] of files) hash.update(JSON.stringify([file, data.length])).update(data)
   return { revision: hash.digest('hex'), files }
 }
 
-export function readAddonText(root: string, relative: string): string {
-  const text = readFileSync(addonFile(root, relative), 'utf8')
+export function readAddonText(bytes: Buffer): string {
+  const text = bytes.toString('utf8')
   return text.startsWith(BOM) ? text.slice(1) : text
 }

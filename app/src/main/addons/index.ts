@@ -40,7 +40,7 @@ const text = (value: unknown): string => {
 
 export class Addons {
   private trials = new Map<string, { file: string; done: Promise<unknown> }>()
-  private pages = new Map<string, Message[]>()
+  private pages = new Map<string, Map<string, Message[]>>()
   private readonly scripts = new AddonScripts()
   private readonly windows = new Map<string, BrowserWindow>()
   private readonly asking = new Map<string, Promise<string | null>>()
@@ -133,7 +133,6 @@ export class Addons {
       confirmLabel: t('main:addonAllow')
     }, !addon.imported)
     if (!ok) return null
-    if (repository.get(id).revision !== addon.revision) throw new Error(t('main:addonChanged'))
     repository.approve(id, addon.revision)
     this.deps.changed()
     return addon.revision
@@ -195,15 +194,19 @@ export class Addons {
     if (trial) await Promise.allSettled([trial.done])
   }
 
+  /** 턴이 끝나면 AI가 다 읽지 않은 대화 기록 페이지를 비운다 */
+  turnFinished(conversationId: string): void { this.pages.delete(conversationId) }
+
   // AI 도구
   readonly tools = {
     read_addon_history: async (cid: string, { answerId, offset = 0 }: { answerId: string; offset?: number }) => {
       const conversation = this.deps.resolveConversation(cid)
-      const key = JSON.stringify([conversation, answerId])
-      const messages = offset ? this.pages.get(key) ?? [] : await this.deps.messages(conversation)
+      const messages = offset ? this.pages.get(conversation)?.get(answerId) ?? [] : await this.deps.messages(conversation)
       const page = answerHistory(messages, answerId, offset)
-      if (page.next) this.pages.set(key, messages.slice(0, messages.findIndex(m => m.id === answerId) + 1))
-      else this.pages.delete(key)
+      if (page.next) {
+        const pages = this.pages.get(conversation) ?? new Map<string, Message[]>()
+        this.pages.set(conversation, pages.set(answerId, messages.slice(0, messages.findIndex(m => m.id === answerId) + 1)))
+      } else this.pages.get(conversation)?.delete(answerId)
       return page
     },
     test_addon: (cid: string, args: { id: string; input?: unknown; file?: string }) => logOp('addons', '초안 시험', async () => {
