@@ -1,3 +1,4 @@
+import { localDay } from '../shared/scheduleDate'
 import { t } from '../shared/i18n'
 import { BROWSER_EVENT, type BrowserEvent } from '../shared/ipc-types'
 import { hanulInfo, openLogs, openGithub } from './help'
@@ -429,13 +430,13 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     notices = notices.filter(notice => notice.kind !== 'check')
     if (!notices.length) return
     const rooms = recordScheduleAlerts(messenger, ensureWorkspace(db, app.getPath('home')).projectId, notices)
-    for (const roomId of rooms.values()) addUnread(roomId, '일정 알림')
+    for (const roomId of new Set(rooms.values())) addUnread(roomId, '일정 알림')
     if (rooms.size) messengerChanged()
     notifySchedule(notices, rooms, roomSeen)
   }, scheduleChanged, (notice, now) => {
     const projectId = ensureWorkspace(db, app.getPath('home')).projectId
-    const rows = summaryAlertRows(notice)
-    const signature = JSON.stringify(notice.items.map(item => [item.id, item.date, item.endDate, item.daysRemaining, item.title, item.time, item.endTime, item.notes, item.status]).sort())
+    const rows = summaryAlertRows(notice, localDay(now))
+    const signature = JSON.stringify(notice.items.map(item => [item.id, item.date, item.endDate, item.daysRemaining, item.title, item.time, item.endTime, item.notes, item.status, item.started, item.overdueCount]).sort())
     const room = messenger.addSummary(projectId, noticeTitle(notice), rows, signature, now)
     if (!room) return
     addUnread(room, '일정 안내')
@@ -446,6 +447,31 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     const room = messenger.room(roomId)
     const conversation = room.conversationId ? await conversations.findMessengerConversation(room.projectId, room.conversationId) : null
     return { room, conversation }
+  }
+  events.on('permission.requested', scheduleChanged)
+  events.on('permission.answered', scheduleChanged)
+  events.on('task.finished', ({ status }) => { if (status === 'question') scheduleChanged() })
+  const question = db.prepare("SELECT 1 FROM tasks WHERE conversation_id=? AND status='question' LIMIT 1")
+  const waitingForReply = (id: string) => permissions.waitingForReply(id) || !!question.get(id)
+  const startOccurrence = async (id: string, date: string, provider?: Provider, accountId?: string, openOnly?: boolean,
+    source?: ReturnType<MessengerRooms['room']>) => {
+    const result = db.transaction(() => {
+      const item = scheduleDetail(schedules, id, date)
+      if (item.status && item.status !== 'later' || schedules.schedules().find(row => row.id === id)?.droppedAt)
+        throw new Error(t('main:scheduleInactive'))
+      const projectId = source?.projectId ?? ensureWorkspace(db, app.getPath('home')).projectId
+      const target = messenger.start(projectId, { scheduleId: id, date, title: item.title, body: item.notes ?? '' }, source?.id)
+      const room = messenger.room(target)
+      if (room.conversationId) return target
+      if (openOnly) return { room, conversation: null }
+      if (provider !== 'claude' && provider !== 'codex') throw new Error(t('main:chooseChatAccount'))
+      const conversation = conversations.create(room.projectId, item.title, provider, 'default', undefined, accountId)
+      const attached = messenger.attach(room.id, conversation.id)
+      return { room: attached, conversation, prompt: [t('main:schedulePrompt', { title: item.title }), item.date, item.time, item.endTime, item.notes].filter(Boolean).join('\n') }
+    })()
+    messengerChanged()
+    scheduleChanged()
+    return typeof result === 'string' ? openRoomData(result) : result
   }
   // 자동 정리는 목록을 읽을 때와 한 시간마다
   const messengerTidy = setInterval(() => { try { if (messenger.autoTidy()) messengerChanged() } catch (e) { log.warn('messenger', `자동 정리 실패: ${errMsg(e)}`) } }, 60 * 60 * 1000)
@@ -464,6 +490,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const changeSchedule = (id: string, date: string, input: unknown) => {
     const item = schedules.change(id, date, input)
     scheduleScheduler.refresh()
+    messengerChanged()
     return item
   }
   const dropSchedule = (id: string, date?: string) => {
@@ -766,7 +793,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'messenger.room': openRoomData,
     'messenger.suggestion': (roomId, action, provider, accountId, progress) => {
       const room = messenger.room(roomId)
-      const alert = messenger.alerts(roomId).at(-1)
+      const alert = messenger.alerts(roomId).findLast(a => a.workRoomId === roomId)
       if (room.kind !== 'schedule' || room.completedAt || !alert?.actionable) return null
       const item = scheduleDetail(schedules, alert.scheduleId, alert.scheduleDate)
       const id = room.conversationId && conversations.currentId(room.conversationId)
@@ -777,27 +804,17 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
           const account = (id && conversations.leadAccount(id)) || (provider && conversations.accountForLead(provider, accountId))
           if (!account) throw new Error(t('main:chooseChatAccount'))
           return ruleReviewTurn(adapters[account.provider], account, app.getPath('temp'), instructions, prompt, true)
-        }, !!provider || !!(id && conversations.leadAccount(id)), messenger.endReminder(roomId))
+        }, !!provider || !!(id && conversations.leadAccount(id)), messenger.endReminder(roomId, alert.id))
     },
     'messenger.startSchedule': async (roomId, alertId, provider, accountId, openOnly) => {
       const source = messenger.room(roomId)
       const alert = messenger.alerts(roomId).find(item => item.id === alertId)
       if (!alert?.actionable || source.supersededBy) throw new Error(t('main:scheduleInactive'))
-      const item = scheduleDetail(schedules, alert.scheduleId, alert.scheduleDate)
-      const target = messenger.addScheduleAlert(source.projectId,
-        { scheduleId: item.id, date: item.date, title: item.title, body: item.notes ?? '', summaryGroup: 'notes' }, Date.now(), true)
-      const room = messenger.room(target)
-      if (room.conversationId) return openRoomData(target)
-      if (openOnly) { messengerChanged(); return { room, conversation: null } }
-      if (provider !== 'claude' && provider !== 'codex') throw new Error(t('main:chooseChatAccount'))
-      // 방 연결까지 동기적으로 마쳐 다른 창이 같은 일정의 대화를 중복 생성하지 않게 한다.
-      const conversation = conversations.create(room.projectId, item.title, provider, 'default', undefined, accountId)
-      const attached = messenger.attach(room.id, conversation.id)
-      messengerChanged()
-      return { room: attached, conversation, prompt: [t('main:schedulePrompt', { title: item.title }), item.date, item.time, item.endTime, item.notes].filter(Boolean).join('\n') }
+      return startOccurrence(alert.scheduleId, alert.scheduleDate, provider, accountId, openOnly, source)
     },
+    'schedule.start': (id, date, provider, accountId, openOnly) => startOccurrence(id, date, provider, accountId, openOnly),
     'messenger.createChat': (projectId, conversationId) => { const room = messenger.createChat(projectId, conversations.currentId(conversationId)); messengerChanged(); return room },
-    'messenger.attach': (roomId, conversationId) => { const room = messenger.attach(roomId, conversations.currentId(conversationId)); messengerChanged(); return room },
+    'messenger.attach': (roomId, conversationId) => { const room = messenger.attach(roomId, conversations.currentId(conversationId)); messengerChanged(); scheduleChanged(); return room },
     'messenger.touch': roomId => { const room = messenger.touch(roomId); messengerChanged(); return room },
     'messenger.complete': roomId => {
       const room = messenger.complete(roomId, (id, date) => schedules.mark(id, date, 'complete'))
@@ -816,14 +833,14 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     },
     'schedule.view': (limit = 0) => buildScheduleView(schedules, 0, historyCount(limit)),
     'schedule.add': addSchedule,
-    'schedule.detail': (id, date) => scheduleDetail(schedules, id, date),
+    'schedule.detail': (id, date) => scheduleDetail(schedules, id, date, waitingForReply),
     'schedule.overlaps': (date, time, endTime, id, recurrence) => checkScheduleOverlaps(schedules, date, time, endTime, id, recurrence),
     'schedule.openDetail': (id, date) => { scheduleDetail(schedules, id, date); opener.openScheduleDetail(id, date) },
     'schedule.change': changeSchedule,
     'schedule.setNotifications': setScheduleNotifications,
     'schedule.drop': dropSchedule,
     'schedule.holidays': year => holidays.read(app.getLocaleCountryCode().toUpperCase(), year),
-    'schedule.panel': (date, month, older) => readSchedulePanel(schedules, date, month, older),
+    'schedule.panel': (date, month, older) => readSchedulePanel(schedules, date, month, older, Date.now(), waitingForReply),
     'schedule.search': (query, offset) => searchScheduleRecords(schedules, query, historyCount(offset ?? 0)),
     'schedule.mark': (id, date, state) => { markSchedule(id, date, state) },
     'schedule.dismiss': key => { schedules.dismiss(key); scheduleChanged() },
@@ -1175,7 +1192,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       if (!ok) return false
       const current = conversations.currentId(id)
       const deleted = await conversations.delete(id)
-      if (deleted) { messenger.removeConversation(current); if (current !== id) messenger.removeConversation(id); messengerChanged() }
+      if (deleted) { messenger.removeConversation(current); if (current !== id) messenger.removeConversation(id); messengerChanged(); scheduleChanged() }
       return deleted
     },
     'conversations.last': async (projectId) => {

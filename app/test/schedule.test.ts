@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { MessengerRooms } from '../src/main/messenger/rooms'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -104,7 +105,7 @@ test('일정 안내는 기본 세 시각에 맞추고 날짜 없는 할 일과 �
   const items = [schedule({ id: 'task', date: '', time: null }), schedule({ id: 'long', endTime: '15:00' }),
     schedule({ id: 'past', date: '2026-12-07', repeat: 'daily' }), schedule({ id: 'mute', date: '', time: null, notifications: false })]
   assert.deepEqual(summaryItems(items, new Map(), at('14:30')).map(item => [item.id, item.date]),
-    [['task', ''], ['past', date]])
+    [['past', '2026-12-07'], ['long', date], ['past', date], ['task', '']])
 })
 
 test('일정 배지는 남아 있는 알림마다 한 건을 센다', () => {
@@ -396,7 +397,7 @@ test('v29는 v28 백업을 남기고 시간 값과 일정 기록을 보존하며
       VALUES ('meeting','회의',?,'14:00','15:00',0,'once','[]',0)`).run(date)
     db.prepare("INSERT INTO schedule_occurrence_states VALUES ('meeting',?,'complete')").run(date)
     db.prepare("INSERT INTO schedule_notices(key,schedule_id,date) VALUES ('notice','meeting',?)").run(date)
-    assert.equal(migrate(db), 30)
+    assert.equal(migrate(db), 31)
     assert.ok(!db.prepare('PRAGMA table_info(schedules)').all().some(row => (row as { name: string }).name === 'timed'))
     const repo = new ScheduleRepository(db)
     assert.equal(repo.schedules()[0].time, '14:00')
@@ -426,7 +427,7 @@ test('v30은 기존 시간 알림 값과 발송 기록을 옮기고 v29 백업�
     const key = `advance:meeting:${date}`
     db.prepare('INSERT INTO schedule_notices(key,schedule_id,date,payload,presented) VALUES (?,?,?,?,1)')
       .run(key, 'meeting', date, JSON.stringify({ key, kind: 'advance', items: [{ ...occurrence(schedule({ id: 'meeting' }), date), advance: 60, again: 10 }] }))
-    assert.equal(migrate(db), 30)
+    assert.equal(migrate(db), 31)
     const columns = db.prepare('PRAGMA table_info(schedules)').all() as { name: string }[]
     assert.ok(!columns.some(row => ['advance', 'again'].includes(row.name)))
     const repo = new ScheduleRepository(db)
@@ -632,5 +633,62 @@ test('예정 일정과 미완료 기록의 표시 기간을 따로 저장한다'
     assert.equal(panel.olderPending, 1)
     assert.equal(panel.settings.showUpcoming, false)
     assert.equal(panel.settings.notifications, false)
+  } finally { db.close() }
+})
+
+test('모음과 패널은 지난 반복 회차를 묶고 진행·오늘·할 일을 한 번씩 센다', () => {
+  const db = openDb(':memory:')
+  try {
+    const repo = new ScheduleRepository(db)
+    const rooms = new MessengerRooms(db)
+    const now = at('12:00')
+    const daily = repo.add({ title: '반복', date: '2026-11-28', repeat: 'daily' }, now)
+    const task = repo.add({ title: '할 일', date: '' }, now)
+    const future = repo.add({ title: '예정', date: '2026-12-10' }, now)
+    repo.add({ title: '기간', date: '2026-12-05', endDate: '2026-12-09' }, now)
+    const panel = () => readSchedulePanel(repo, '2026-12-10', '2026-12-01', false, now, id => id === 'waiting')
+    const summary = () => summaryItems(repo.schedules(), repo.states(), now, repo.settings(), repo.progress())
+    assert.equal(panel().total, 4)
+    assert.equal(panel().total, summary().length)
+    assert.equal(panel().red, true)
+    assert.deepEqual(panel().past.map(row => [row.date, row.overdueCount]), [['2026-12-07', 7]])
+    assert.equal(panel().todayItems[0].id, daily.id)
+    assert.equal(panel().unscheduled[0].id, task.id)
+    repo.settings({ showPast: false })
+    assert.equal(panel().red, false)
+    assert.equal(summary().length, 3)
+    const room = rooms.start('p', { scheduleId: future.id, date: future.date, title: future.title, body: '' })
+    rooms.attach(room, 'waiting')
+    assert.equal(panel().red, true)
+    assert.equal(panel().ongoing?.length, 2)
+    assert.equal(panel().total, summary().length)
+    assert.ok(!panel().upcoming.some(item => item.id === future.id))
+    repo.mark(future.id, future.date, 'cancelled')
+    assert.equal(panel().red, false)
+    for (const item of [daily, task]) rooms.start('p', { scheduleId: item.id, date: item.date, title: item.title, body: '' })
+    assert.equal(panel().unscheduled.length, 0)
+    repo.drop(daily.id, now)
+    repo.mark(task.id, '', 'deleted')
+    assert.equal(repo.progress().size, 0)
+  } finally { db.close() }
+})
+
+test('v31은 기존 대화가 있는 일정 방만 진행 중으로 연결하고 모든 알림을 유지한다', () => {
+  const db = new Database(':memory:')
+  try {
+    db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at INTEGER NOT NULL); INSERT INTO schema_version VALUES (30,0)')
+    for (const migration of migrations.filter(row => row.version >= 20 && row.version <= 30)) db.exec(migration.sql)
+    db.exec(`INSERT INTO schedules(id,title,date,repeat,weekdays,created_at) VALUES ('s','일정','2026-12-08','daily','[]',0);
+      INSERT INTO messenger_rooms(id,kind,project_id,conversation_id,schedule_id,created_at,last_active_at)
+        VALUES ('work','schedule','p','chat','s',0,0),('idle','schedule','p',NULL,'s',0,0);
+      INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at)
+        VALUES ('a','work','s','2026-12-08','원본','본문',0),('b','idle','s','2026-12-09','다음','본문',0);`)
+    assert.equal(migrate(db), 31)
+    const rooms = new MessengerRooms(db)
+    assert.equal(rooms.room('work').conversationId, 'chat')
+    assert.equal(rooms.alerts('work')[0].workRoomId, 'work')
+    assert.equal(rooms.alerts('work')[0].title, '원본')
+    assert.equal(rooms.alerts('idle')[0].started, false)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
   } finally { db.close() }
 })

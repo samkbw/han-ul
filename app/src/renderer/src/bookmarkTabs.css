@@ -1,6 +1,6 @@
 /* 고급 모드 책갈피 공통 모양(가운데·왼쪽·오른쪽).
    선택된 책갈피에만 그라데이션을 넣는다: 윗부분은 조금 밝고(--tab-lit) 아래는 화면색(--bg)으로 이어진다. 줄 배경은 한 가지 색이다. 아래 양쪽 끝은 바깥으로 휘는 곡선으로 화면에 붙는다. */
-.app.advanced {
+.app.advanced, .messenger, .schedule-calendar-panel {
   --tab-lit: color-mix(in srgb, var(--bg-hover) 92%, var(--fg));
   --tab-end: var(--bg);
   --tab-curve: 8px;
@@ -8,6 +8,8 @@
   --tab-inset: calc(var(--page-radius) + var(--tab-curve));
 }
 
+.messenger-tabs > button[aria-selected="true"],
+.schedule-disclosure > .schedule-bookmark,
 .app.app.advanced :is(
   .workspace-kind[data-active="true"],
   .activity-kind-tab,
@@ -33,6 +35,8 @@
 .app.app.advanced .workspace-pane-body .workspace-split .workspace-group.focused .workspace-tab.active { border-top-color: var(--accent); }
 .app.app.advanced .worker-tab > [role="tab"][aria-selected="true"] { background: transparent; border: 0; }
 
+.messenger-tabs > button[aria-selected="true"]::after,
+.schedule-bookmark::after,
 .app.advanced :is(
   .workspace-kind[data-active="true"],
   .activity-kind-tab,
@@ -55,6 +59,7 @@
 }
 
 /* 페이지 바깥 1px에 선을 그려 패널 테두리를 공유하고 탭 아래로 잇는다. */
+.messenger-page,
 .app.advanced :is(.workspace-pane-body, .workspace-content, .activity-page,
   .sidebar-view, .conversation-view, .worker-view-bar ~ .chat, .terminal-body,
   .term-tab > .center-editor, .term-tab > .terminal-panel) {

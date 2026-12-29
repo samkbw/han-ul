@@ -24,6 +24,7 @@ export interface MessengerRoom {
   kind: 'chat' | 'schedule' | 'summary'
   projectId: string
   conversationId: string | null
+  scheduleDate?: string | null
   scheduleId: string | null
   title: string | null
   createdAt: number
@@ -45,7 +46,9 @@ export interface MessengerAlert {
   title: string
   body: string
   /** 모음 방의 구역. notes는 일정 방에서 본문이 질문이 아니라 사용자의 일정 메모라는 뜻 */
-  summaryGroup?: 'ongoing' | 'past' | 'task' | 'notes' | null
+  overdueCount?: number | null
+  workRoomId?: string | null
+  summaryGroup?: 'today' | 'ongoing' | 'past' | 'task' | 'notes' | null
   createdAt: number
   /** 답장과 함께 AI에 전달했는지 */
   delivered: boolean

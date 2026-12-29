@@ -586,6 +586,9 @@ export interface IpcChannels {
   'messenger.alerts': (roomId: string) => { room: import('./messenger').MessengerRoom; items: import('./messenger').MessengerAlert[] }
   'messenger.room': (roomId: string) => { room: import('./messenger').MessengerRoom; conversation: Conversation | null }
   'messenger.suggestion': (roomId: string, action: import('./messenger').SuggestionAction, provider?: Provider, accountId?: string, progress?: string) => import('./messenger').Suggestion | null
+  'schedule.start': (scheduleId: string, date: string, provider?: Provider, accountId?: string, openOnly?: boolean) => {
+    room: import('./messenger').MessengerRoom; conversation: Conversation | null; prompt?: string
+  }
   'messenger.startSchedule': (roomId: string, alertId: string, provider?: Provider, accountId?: string, openOnly?: boolean) => {
     room: import('./messenger').MessengerRoom; conversation: Conversation | null; prompt?: string
   }

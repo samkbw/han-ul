@@ -10,7 +10,7 @@ import { type PermissionPopup } from '../../shared/ipc-types'
 export type { PermissionPopup } from '../../shared/ipc-types'
 // 고급 모드는 대화 ID, 메신저는 기존 창 번호를 대기열 키로 쓴다.
 type Target = string | number | undefined
-type Pending = { request: PermissionPopup; resolve: (answer: PermissionAnswer) => void; timer: ReturnType<typeof setTimeout>; started: number; target: Target }
+type Pending = { conversationId?: string; request: PermissionPopup; resolve: (answer: PermissionAnswer) => void; timer: ReturnType<typeof setTimeout>; started: number; target: Target }
 
 const cancellations = new Map<string, () => void>()
 export function cancelPermissionRequest(id: string): void { cancellations.get(id)?.() }
@@ -103,7 +103,7 @@ export class PermissionQueue {
     return new Promise(resolve => {
       let target: Target
       try { target = this.targetOf(request, conversationId) } catch (e) { log.warn('permission', `target ${request.id}: ${String(e)}`) }
-      const pending: Pending = { target, request: { ...request, warning: protection.warning, openFiles: this.openFiles(request), canAlwaysAllow: !irreversible(request) && !protection.warning && !!request.canAlwaysAllow }, resolve, started,
+      const pending: Pending = { target, conversationId, request: { ...request, warning: protection.warning, openFiles: this.openFiles(request), canAlwaysAllow: !irreversible(request) && !protection.warning && !!request.canAlwaysAllow }, resolve, started,
         timer: setTimeout(() => this.finish(pending, 'deny', 'timeout'), this.timeoutMs) }
       cancellations.set(request.id, () => this.finish(pending, 'deny', 'server resolved'))
       this.pending.push(pending)
@@ -125,10 +125,12 @@ export class PermissionQueue {
   /** 창 하나가 보일 첫 요청(그 창 것, 또는 창을 모르는 요청) */
   current(target?: number): PermissionPopup | null { return this.pending.find(p => p.target === target || p.target === undefined)?.request ?? null }
   currentConversation(id: string): PermissionPopup | null { return this.head(id)?.request ?? null }
+  waitingForReply(id: string): boolean { return this.pending.some(p => p.conversationId === id) }
   waitingConversations(): string[] {
     return [...new Set(this.pending.flatMap(p => typeof p.target === 'string' ? [p.target] : []))]
   }
   rekeyConversation(from: string, to: string): void {
+    for (const p of this.pending) if (p.conversationId === from) p.conversationId = to
     const moving = this.pending.filter(p => p.target === from)
     for (const p of moving) p.target = to
     if (moving.length) this.showConversation(to, this.currentConversation(to), false)

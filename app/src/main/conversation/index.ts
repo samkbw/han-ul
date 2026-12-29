@@ -1531,7 +1531,7 @@ export class Conversations {
       }
       const global = launchRules(this.db, lead.account)
       const mode = await this.orchestra.launchTeam(id, lead.account.id, false, resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined)
-      const instructionsFile = writeInstructions(this.userData, this.currentId(id), [leadInstructions(this.userData, mode.solo, mode.keep, mode.phase, mode.teammateId), mode.solo ? '' : CLI_INSTRUCTIONS, global, handoff].filter(Boolean).join('\n\n'))
+      const instructionsFile = writeInstructions(this.userData, this.currentId(id), [leadInstructions(this.userData, mode.solo, mode.keep, mode.phase, mode.teammateId), mode.solo ? '' : CLI_INSTRUCTIONS, global, this.scheduleGuide(id), handoff].filter(Boolean).join('\n\n'))
       return { account: lead.account, cwd: lead.cwd, route, resumeId, instructionsFile, handoff, server: await this.orchestra.leadServer(route, true) }
     } catch (e) { this.leaveCli(route); throw e }
   }
@@ -1652,13 +1652,20 @@ export class Conversations {
     }
   }
   /** 총괄 세션을 연다(있으면 이어 하기). 역할 안내는 새 대화와 똑같이 넣는다. */
+  private scheduleGuide(id?: string): string {
+    if (!id) return ''
+    const work = this.db.prepare(`SELECT p.schedule_id AS id,p.date FROM schedule_progress p
+      JOIN messenger_rooms r ON r.id=p.room_id WHERE r.conversation_id=?`).get(this.currentId(id)) as { id: string; date: string } | undefined
+    return work ? t('main:scheduleWorkGuide', work) : ''
+  }
+
   private async openLead(lead: { account: Account; cwd: string; model: string; effort?: string; title?: string }, rowId: string, resumeId?: string, conversationId?: string, separate = false, handoff?: string, prestart = false): Promise<Session> {
     const global = launchRules(this.db, lead.account)
     // 단독이면 팀 안내·일 맡기기 안내 없이 연다(대화 없는 미리 띄우기는 예전처럼)
     const resume = resumeId ? { provider: lead.account.provider, sessionId: resumeId } : undefined
     const mode = conversationId ? await this.orchestra.launchTeam(conversationId, lead.account.id, separate, resume, prestart) : undefined
     const workerImageInstruction = mode?.solo ? '' : 'When delegating work that needs a user-attached image to a Codex teammate, include its full path from [HANUL:attachments] in the task prompt.'
-    const instructions = [leadInstructions(this.userData, mode?.solo, mode?.keep, mode?.phase, mode?.teammateId), workerImageInstruction, global, handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
+    const instructions = [leadInstructions(this.userData, mode?.solo, mode?.keep, mode?.phase, mode?.teammateId), workerImageInstruction, global, this.scheduleGuide(conversationId), handoff ?? (resumeId ? readHandoffInstructions(this.userData, lead.account, resumeId) : '')].filter(Boolean).join('\n\n')
     const instructionsFile = writeInstructions(this.userData, rowId, instructions)
     const session = await this.adapters[lead.account.provider].open({ acc: lead.account, cwd: lead.cwd, role: 'lead',
       conversationId, resumeId, title: lead.title, instructions, instructionsFile, mcpServers: conversationId ? [await this.orchestra.leadServer(conversationId, separate)] : [] })

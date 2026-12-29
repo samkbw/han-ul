@@ -399,4 +399,25 @@ UPDATE schedule_notices SET payload=json_set(payload,'$.items',json((
 ALTER TABLE schedules DROP COLUMN advance;
 ALTER TABLE schedules DROP COLUMN again;
 ` },
+  { version: 31, name: '일정 회차 진행과 작업방', sql: `
+CREATE TABLE schedule_progress (
+ schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE, date TEXT NOT NULL,
+ room_id TEXT UNIQUE REFERENCES messenger_rooms(id) ON DELETE SET NULL,
+ PRIMARY KEY(schedule_id,date)
+);
+ALTER TABLE messenger_alerts ADD COLUMN overdue_count INTEGER;
+ALTER TABLE messenger_alerts ADD COLUMN end_reminder INTEGER;
+UPDATE messenger_rooms SET schedule_date=(
+ SELECT a.schedule_date FROM messenger_alerts a WHERE a.room_id=messenger_rooms.id AND a.schedule_id=messenger_rooms.schedule_id
+ GROUP BY a.room_id HAVING COUNT(DISTINCT a.schedule_date)=1
+) WHERE schedule_id IS NOT NULL AND schedule_date IS NULL;
+INSERT OR IGNORE INTO schedule_progress(schedule_id,date,room_id)
+ SELECT r.schedule_id,r.schedule_date,r.id FROM messenger_rooms r
+ JOIN schedules s ON s.id=r.schedule_id AND s.dropped_at IS NULL
+ LEFT JOIN schedule_occurrence_states st ON st.schedule_id=r.schedule_id AND st.date=r.schedule_date
+ WHERE r.schedule_date IS NOT NULL AND (r.completed_at IS NULL OR r.auto_done=1)
+ AND (r.conversation_id IS NOT NULL OR EXISTS(SELECT 1 FROM messenger_alerts a WHERE a.room_id=r.id AND a.summary_group='notes'))
+ AND (st.state IS NULL OR st.state='later') AND (s.repeat<>'once' OR s.date=r.schedule_date)
+ ORDER BY r.last_active_at DESC;
+` },
 ]

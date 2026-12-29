@@ -135,6 +135,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     </>
   }
   const rows = { selected: data?.selected ?? [], ongoing: data?.ongoing ?? [], upcoming: data?.upcoming ?? [], tasks: data?.unscheduled ?? [], past: data?.past ?? [] }
+  const nextDate = rows.upcoming[0]?.date
   const monthDate = new Date(month + 'T12:00')
   const selectedDate = new Date(date + 'T12:00')
   const fullDate = formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'long' })
@@ -153,14 +154,15 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     </div></header>
     {error && <p className="error-text" role="alert">{error}</p>}
     <section className="schedule-section">
-      <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>{t('schedule:calendar')}
-        {!isOpen('calendar') && <span className="schedule-count">{compactDate}</span>}</button>
-      {isOpen('calendar') && <><div className="schedule-calendar-header">
+      <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>
+        <span className="schedule-bookmark">{t('schedule:calendar')}</span>
+      </button>
+      {isOpen('calendar') && <div className="schedule-box"><div className="schedule-calendar-header">
         <button className="small" aria-label={t('schedule:previousMonth')} onClick={() => moveMonth(-1)}>‹</button>
         <strong>{formatMonth(monthDate)}</strong>
         <button className="small" aria-label={t('schedule:nextMonth')} onClick={() => moveMonth(1)}>›</button>
         <button className="small" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>{t('schedule:today')}</button>
-      </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={setDate} /></>}
+      </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={setDate} /></div>}
     </section>
     {order.filter(key => key === 'upcoming' ? data?.settings.showUpcoming !== false : key === 'past' ? data?.settings.showPast !== false : true).map(key => <section key={key} className={'schedule-section schedule-section-' + key + (dragOver?.section === key ? dragOver.after ? ' drop-after' : ' drop-before' : '')}
       onDragOver={event => {
@@ -175,15 +177,19 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
       }}>
       <div className="schedule-section-head" data-dragging={!orderDraft && dragging === key ? true : undefined} draggable onDragStart={event => { moving.current = key; setDragging(key); event.dataTransfer.setData('text/plain', key) }}
         onDragEnd={() => { moving.current = undefined; setDragOver(undefined); setDragging(undefined) }}>
-        <button className="schedule-disclosure schedule-disclosure-icon" aria-label={t(isOpen(key) ? 'schedule:collapse' : 'schedule:expand', { section: sectionNames[key] })}
-          aria-expanded={isOpen(key)} onClick={() => toggle(key)} />
-        {key === 'selected' ? <strong title={fullDate}><span className="schedule-date-full">{fullDate}</span><span className="schedule-date-compact">{compactDate}</span>
-          {date === (data?.today ?? today) && t('schedule:todayMarker')}</strong> : <strong>{sectionNames[key]}</strong>}
-        <span className="schedule-count">{t('schedule:count', { count: key === 'past' && !older ? rows[key].length + (data?.olderPending ?? 0) : rows[key].length })}</span>
-        {key === 'selected' && <button className="small schedule-add-day" aria-label={t('schedule:addDay')} title={t('schedule:addDay')} onClick={() => setEditor({ date })}>＋<span>{t('schedule:addDayText')}</span></button>}
+        <button className="schedule-disclosure" aria-expanded={isOpen(key)} onClick={() => toggle(key)}>
+          <span className="schedule-bookmark">
+            {key === 'selected' ? <strong title={fullDate}><span className="schedule-date-full">{fullDate}</span><span className="schedule-date-compact">{compactDate}</span>
+              {date === (data?.today ?? today) && t('schedule:todayMarker')}</strong> : <strong>{sectionNames[key]}</strong>}
+            {key === 'upcoming'
+              ? nextDate && <span className="schedule-next">{t('schedule:nextDate', { date: formatDate(new Date(nextDate + 'T12:00'), { month: 'long', day: 'numeric' }) })}</span>
+              : <span className="schedule-count">{t('schedule:count', { count: key === 'past' && !older ? rows[key].length + (data?.olderPending ?? 0) : rows[key].length })}</span>}
+          </span>
+        </button>
+        {key === 'selected' && isOpen(key) && <button className="small schedule-add-day" aria-label={t('schedule:addDay')} title={t('schedule:addDay')} onClick={() => setEditor({ date })}>＋<span>{t('schedule:addDayText')}</span></button>}
       </div>
-      {isOpen(key) && <>{key === 'selected' && holidays[date] && <p className="schedule-holiday-name">{holidays[date]}</p>}{renderRows(key, rows[key])}
-        {key === 'past' && !!data?.olderPending && <button className="small" onClick={() => setOlder(!older)}>{older ? t('schedule:recent', { count: data.settings.pastDays ?? SCHEDULE_PREVIEW_DAYS }) : t('schedule:showAll')}</button>}</>}
+      {isOpen(key) && <div className="schedule-box">{key === 'selected' && holidays[date] && <p className="schedule-holiday-name">{holidays[date]}</p>}{renderRows(key, rows[key])}
+        {key === 'past' && !!data?.olderPending && <button className="small" onClick={() => setOlder(!older)}>{older ? t('schedule:recent', { count: data.settings.pastDays ?? SCHEDULE_PREVIEW_DAYS }) : t('schedule:showAll')}</button>}</div>}
     </section>)}
     {editor && data && <ScheduleEditor {...editor} settings={data.settings} busy={busy} error={error}
       onSave={save} onClose={() => setEditor(undefined)} />}

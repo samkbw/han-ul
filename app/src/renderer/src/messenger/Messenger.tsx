@@ -99,28 +99,30 @@ export function MessengerList({ tab, onTab, projectId, currentRoom, onOpen, onNe
   return <div className="messenger">
     <div className="messenger-tabs" role="tablist">
       <button role="tab" aria-selected={tab === 'chat'} onClick={() => pick('chat')}>{t('common:chat')}</button>
-      <button role="tab" aria-selected={tab === 'addons'} onClick={() => pick('addons')}><SidebarIcon name="addons" />{t('common:addons')}</button>
       <button role="tab" aria-selected={tab === 'schedule'} onClick={() => pick('schedule')}><SidebarIcon name="schedule" />{t('common:schedule')}</button>
+      <button role="tab" aria-selected={tab === 'addons'} onClick={() => pick('addons')}><SidebarIcon name="addons" />{t('common:addons')}</button>
     </div>
-    <div className="messenger-body" role="tabpanel">
-      {tab === 'chat' && <>
-        <button className="messenger-new" disabled={!projectId} onClick={() => { openRequest.current++; onNew() }}>{t('messenger:newChat')}</button>
-        {open === null && <div className="skeleton-lines"><span /><span /><span /></div>}
-        {open?.length === 0 && <div className="tree-info">{t('messenger:noActive')}</div>}
-        {open?.map(row)}
-        {done.length > 0 && <>
-          <button className="section-head messenger-done" aria-expanded={doneOpen} onClick={() => { console.info(`[메신저] 완료 칸 ${doneOpen ? '접기' : '펼치기'}`); setDoneOpen(o => !o) }}><span>{doneOpen ? '▾' : '▸'} {t('messenger:completedCount', { count: done.length })}</span></button>
-          {doneOpen && done.map(row)}
+    <div className="messenger-page">
+      <div className="messenger-body" role="tabpanel">
+        {tab === 'chat' && <>
+          <button className="messenger-new" disabled={!projectId} onClick={() => { openRequest.current++; onNew() }}>{t('messenger:newChat')}</button>
+          {open === null && <div className="skeleton-lines"><span /><span /><span /></div>}
+          {open?.length === 0 && <div className="tree-info">{t('messenger:noActive')}</div>}
+          {open?.map(row)}
+          {done.length > 0 && <>
+            <button className="section-head messenger-done" aria-expanded={doneOpen} onClick={() => { console.info(`[메신저] 완료 칸 ${doneOpen ? '접기' : '펼치기'}`); setDoneOpen(o => !o) }}><span>{doneOpen ? '▾' : '▸'} {t('messenger:completedCount', { count: done.length })}</span></button>
+            {doneOpen && done.map(row)}
+          </>}
         </>}
-      </>}
-      {tab !== 'chat' && <ScheduleTools sidebar mini panel={tab === 'addons' ? 'addons' : 'schedule'} {...tools} projectId={projectId} />}
+        {tab !== 'chat' && <ScheduleTools sidebar mini panel={tab === 'addons' ? 'addons' : 'schedule'} {...tools} projectId={projectId} />}
+      </div>
+      {tab === 'chat' && <form className="messenger-input" onSubmit={e => { e.preventDefault(); send() }}>
+        <textarea rows={2} value={text} placeholder={t('messenger:compose')} disabled={!projectId}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
+        <button type="submit" className="primary" aria-label={t('messenger:send')} disabled={!projectId || !text.trim()}>↑</button>
+      </form>}
     </div>
-    {tab === 'chat' && <form className="messenger-input" onSubmit={e => { e.preventDefault(); send() }}>
-      <textarea rows={2} value={text} placeholder={t('messenger:compose')} disabled={!projectId}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }} />
-      <button type="submit" className="primary" aria-label={t('messenger:send')} disabled={!projectId || !text.trim()}>↑</button>
-    </form>}
   </div>
 }
 

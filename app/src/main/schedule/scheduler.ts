@@ -51,7 +51,7 @@ export class ScheduleScheduler {
     // 최신 회차에 답한 뒤 오래된 회차가 다시 알림 줄에 올라오지 않게 한다.
     const currentChecks = settings.notifications === false ? [] : checks.filter(({ items: [item] }) => item.date >= (latestChecks.get(item.id) ?? ''))
     if (this.notifySummary && settings.notifications !== false && (this.startup || summary.dueAt !== undefined)) {
-      const grouped = summaryItems(items, states, this.startup ? now : summary.dueAt ?? now)
+      const grouped = summaryItems(items, states, now, settings, this.repo.progress())
       if (grouped.length) this.notifySummary({ key: `summary:${now}`, kind: 'summary', items: grouped }, now)
     }
     this.repo.db.transaction(() => {

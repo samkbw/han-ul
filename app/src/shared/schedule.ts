@@ -41,6 +41,11 @@ export type Schedule = Required<Pick<ScheduleInput, 'title' | 'date' | 'time' | 
   notifications?: boolean
 }
 export type Occurrence = Pick<Schedule, 'id' | 'title' | 'time' | 'endTime' | 'reminders' | 'repeat' | 'weekdays' | 'notes' | 'notifications'> & RecurrenceOptions & {
+  started?: boolean
+  roomId?: string | null
+  conversationId?: string | null
+  waiting?: boolean
+  overdueCount?: number
   overlaps?: string[]
   status?: ScheduleRecordState
   endDate?: string
@@ -95,7 +100,7 @@ export function pendingScheduleNoticeCount(notices: readonly ScheduleNotice[]): 
   return notices.length
 }
 export function noticeTitle(notice: ScheduleNotice): string {
-  if (notice.kind === 'summary') return notice.items.some(item => item.daysRemaining !== undefined) ? t('schedule:fullSummary') : t('schedule:summary')
+  if (notice.kind === 'summary') return t('messenger:alertsRoom')
   const [item] = notice.items
   if (notice.kind === 'reminder') {
     const reminder = notice.reminder
@@ -114,10 +119,7 @@ export function noticeTitle(notice: ScheduleNotice): string {
 }
 export function noticeText(notice: ScheduleNotice): string {
   if (notice.kind === 'summary') {
-    const tasks = notice.items.filter(item => !item.date).length
-    const ongoing = notice.items.filter(item => item.daysRemaining !== undefined).length
-    const past = notice.items.length - tasks - ongoing
-    return [tasks && t('schedule:taskCount', { count: tasks }), ongoing && t('schedule:ongoingCount', { count: ongoing }), past && t('schedule:pastCount', { count: past })].filter(Boolean).join(' · ')
+    return t('messenger:chooseTask', { count: notice.items.length })
   }
   const [item] = notice.items
   if (notice.kind === 'start' || notice.reminder && 'kind' in notice.reminder && notice.reminder.kind === 'before' && notice.reminder.minutes === 0)
@@ -140,6 +142,9 @@ export interface ScheduleView {
 }
 
 export interface SchedulePanelView {
+  todayItems: Occurrence[]
+  total: number
+  red: boolean
   today: string
   selected: Occurrence[]
   upcoming: Occurrence[]

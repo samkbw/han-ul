@@ -1,4 +1,5 @@
 {
+  "scheduleWorkGuide": "Working on schedule {{id}}, occurrence \"{{date}}\". When it looks finished, ask whether to mark it complete. Use complete_schedule only after the user agrees. Ask before switching tasks and leave this one in progress.",
   "trayIconError": "Could not read the tray icon.",
   "exiting": "Han-ul is closing.",
   "closedEarly": "The window closed before it appeared.",

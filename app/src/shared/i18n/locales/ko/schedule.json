@@ -89,9 +89,10 @@
   "dismiss": "일정 알림 닫기",
   "nextAlert": "다음 알림",
   "selected": "선택한 날짜 일정",
+  "nextDate": "다음 {{date}}",
   "upcoming": "예정 일정",
   "unscheduledTasks": "할 일 (일정 미지정)",
-  "incomplete": "미완료 기록",
+  "incomplete": "지난 일정",
   "empty": "표시할 항목이 없습니다.",
   "eventList": "일정 목록",
   "reorder": "순서 변경",
@@ -137,7 +138,7 @@
   "showUpcoming": " 예정 일정 표시",
   "upcomingDays": "앞으로 표시할 기간",
   "days": "일",
-  "showPast": " 미완료 기록 표시",
+  "showPast": " 지난 일정 표시",
   "pastDays": "지난 일정 표시 기간",
   "receiveAlerts": " 일정 알림 받기",
   "defaultAlerts": " 새 일정 알림 기본값",
@@ -188,6 +189,6 @@
   "pastCount_other": "지난 일정 {{count}}건",
   "remaining_other": "나머지 {{count}}건 보기",
   "recent_other": "최근 {{count}}일",
-  "count_other": "{{count}}건",
+  "count_other": "{{count}}",
   "anyTime": "하루 중"
 }

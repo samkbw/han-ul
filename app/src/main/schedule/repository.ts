@@ -143,6 +143,8 @@ export class ScheduleRepository {
       }
       const status = this.states().get(occurrenceKey(id, date))
       const next = this.add(input, Date.now(), item)
+      this.db.prepare('UPDATE schedule_progress SET date=? WHERE schedule_id=?').run(next.date, id)
+      this.db.prepare('UPDATE messenger_rooms SET schedule_date=? WHERE id IN (SELECT room_id FROM schedule_progress WHERE schedule_id=?)').run(next.date, id)
       this.db.prepare('DELETE FROM schedule_occurrence_states WHERE schedule_id=?').run(id)
       this.db.prepare('DELETE FROM schedule_notices WHERE schedule_id=?').run(id)
       if (status === 'complete') this.mark(id, next.date, status)
@@ -156,9 +158,17 @@ export class ScheduleRepository {
       if (!item || item.droppedAt || date !== undefined && !occursOn(item, date)) throw new Error(t('schedule:missingDropEvent'))
       const today = localDay(now)
       const next = occurrenceDays(item, today, shiftDay(today, 62)).next().value
+      this.db.prepare('DELETE FROM schedule_progress WHERE schedule_id=?').run(id)
       this.db.prepare('UPDATE schedules SET dropped_at=?,dropped_occurrence=? WHERE id=?').run(today, date ?? next ?? item.date, id)
       this.db.prepare('UPDATE schedule_notices SET payload=NULL WHERE schedule_id=?').run(id)
     })())
+  }
+
+  progress(waiting: (id: string) => boolean = () => false) {
+    const rows = this.db.prepare(`SELECT p.schedule_id AS id,p.date,p.room_id AS roomId,r.conversation_id AS conversationId
+      FROM schedule_progress p LEFT JOIN messenger_rooms r ON r.id=p.room_id`).all() as
+      { id: string; date: string; roomId: string | null; conversationId: string | null }[]
+    return new Map(rows.map(row => [occurrenceKey(row.id, row.date), { ...row, started: true, waiting: !!row.conversationId && waiting(row.conversationId) }]))
   }
 
   states(): Map<string, OccurrenceState> {
@@ -179,6 +189,7 @@ export class ScheduleRepository {
         }
         const previous = this.db.prepare('SELECT state FROM schedule_occurrence_states WHERE schedule_id=? AND date=?').get(id, date) as { state: OccurrenceState } | undefined
         if (previous?.state === 'deleted' || (previous?.state === 'complete' && state === 'later')) return
+        if (state !== 'later' && state !== 'pending') this.db.prepare('DELETE FROM schedule_progress WHERE schedule_id=? AND date=?').run(id, date)
         if (state === 'pending') {
           this.db.prepare('DELETE FROM schedule_occurrence_states WHERE schedule_id=? AND date=?').run(id, date)
           return

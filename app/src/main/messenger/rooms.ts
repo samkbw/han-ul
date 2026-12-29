@@ -9,12 +9,12 @@ import { RECOMMENDED_MESSENGER_SETTINGS, type MessengerAlert, type MessengerRoom
 
 const DAY = 24 * 60 * 60 * 1000
 const ROOM_COLUMNS = `id, CASE WHEN summary_signature IS NULL THEN kind ELSE 'summary' END AS kind,
- project_id AS projectId, conversation_id AS conversationId, schedule_id AS scheduleId, title,
+ project_id AS projectId, conversation_id AS conversationId, schedule_id AS scheduleId, schedule_date AS scheduleDate, title,
  created_at AS createdAt, last_active_at AS lastActiveAt, completed_at AS completedAt, auto_done AS autoDone, reopened, unread, superseded_by AS supersededBy`
 type RoomRow = Omit<MessengerRoom, 'autoDone' | 'reopened'> & { autoDone: number; reopened: number }
 const toRoom = (row: RoomRow): MessengerRoom => ({ ...row, autoDone: !!row.autoDone, reopened: !!row.reopened })
 
-export interface ScheduleAlertInput { endReminder?: boolean; scheduleId: string; date: string; title: string; body: string; summaryGroup?: MessengerAlert['summaryGroup'] }
+export interface ScheduleAlertInput { overdueCount?: number; endReminder?: boolean; scheduleId: string; date: string; title: string; body: string; summaryGroup?: MessengerAlert['summaryGroup'] }
 
 export class MessengerRooms {
   constructor(private db: DB) {}
@@ -64,20 +64,24 @@ export class MessengerRooms {
   alerts(roomId: string): MessengerAlert[] {
     return (this.db.prepare(`SELECT a.id, a.room_id AS roomId, a.schedule_id AS scheduleId, a.schedule_date AS scheduleDate, a.title, a.body,
       a.created_at AS createdAt, a.delivered, a.summary_group AS summaryGroup,
-      EXISTS (SELECT 1 FROM messenger_rooms r WHERE r.project_id = (SELECT project_id FROM messenger_rooms WHERE id=a.room_id)
-        AND r.schedule_id=a.schedule_id AND r.schedule_date=a.schedule_date AND r.completed_at IS NULL AND r.conversation_id IS NOT NULL) AS started,
+      a.overdue_count AS overdueCount, p.room_id AS workRoomId, p.schedule_id IS NOT NULL AS started,
       CASE WHEN s.id IS NULL OR (s.repeat='once' AND s.date<>a.schedule_date) THEN 'deleted'
         WHEN s.dropped_at IS NOT NULL THEN 'dropped' ELSE st.state END AS status,
       s.id IS NOT NULL AND (s.repeat<>'once' OR s.date=a.schedule_date) AND s.dropped_at IS NULL
         AND (st.state IS NULL OR st.state='later') AS actionable
       FROM messenger_alerts a LEFT JOIN schedules s ON s.id=a.schedule_id
+      LEFT JOIN schedule_progress p ON p.schedule_id=a.schedule_id AND p.date=a.schedule_date
       LEFT JOIN schedule_occurrence_states st ON st.schedule_id=a.schedule_id AND st.date=a.schedule_date
       WHERE a.room_id=? ORDER BY a.created_at`).all(roomId) as
       (Omit<MessengerAlert, 'delivered' | 'started' | 'actionable'> & { delivered: number; started: number; actionable: number })[])
       .map(row => ({ ...row, delivered: !!row.delivered, started: !!row.started, actionable: !!row.actionable }))
   }
 
-  endReminder(roomId: string) {
+  endReminder(roomId: string, alertId?: string) {
+    if (alertId) {
+      const alert = this.db.prepare('SELECT end_reminder AS flag FROM messenger_alerts WHERE room_id=? AND id=?').get(roomId, alertId) as { flag: number | null } | undefined
+      if (alert?.flag != null) return !!alert.flag
+    }
     const value = readSetting(this.db, 'messenger.endReminder:' + roomId)
     return value === undefined ? undefined : value === '1'
   }
@@ -91,40 +95,70 @@ export class MessengerRooms {
     log.info('messenger', `대화 방 만듦 room=${id} conversation=${conversationId}`)
     return this.room(id)
   }
-  /** 일정 알림: 완료하지 않은 그 일정의 방이 있으면 메시지로 붙이고 맨 위로, 없으면 새 방 */
-  addScheduleAlert(projectId: string, input: ScheduleAlertInput, now = Date.now(), forWork = false): string {
-    return logOpSync('messenger', `일정 알림 방에 넣기 schedule=${input.scheduleId} date=${input.date}`, () => this.db.transaction(() => {
-      const open = this.db.prepare(`SELECT id FROM messenger_rooms r WHERE kind='schedule' AND project_id=? AND schedule_id=? AND completed_at IS NULL
-        AND (schedule_date=? OR schedule_date IS NULL AND EXISTS (
-          SELECT 1 FROM messenger_alerts a WHERE a.room_id=r.id AND a.schedule_date=?))
-        ORDER BY last_active_at DESC LIMIT 1`).get(projectId, input.scheduleId, input.date, input.date) as { id: string } | undefined
-      if (open && forWork) return open.id
-      let roomId = open?.id
-      if (roomId) this.db.prepare('UPDATE messenger_rooms SET last_active_at=?, title=?, schedule_date=? WHERE id=?').run(now, input.title, input.date, roomId)
-      else {
-        roomId = randomUUID()
-        this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,schedule_id,schedule_date,title,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?,?,?)`)
-          .run(roomId, projectId, input.scheduleId, input.date, input.title, now, now)
-      }
-      if (input.endReminder !== undefined) saveSetting(this.db, 'messenger.endReminder:' + roomId, input.endReminder ? '1' : '0')
-      this.db.prepare('INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,summary_group) VALUES(?,?,?,?,?,?,?,?)')
-        .run(randomUUID(), roomId, input.scheduleId, input.date, input.title, input.body, now, input.summaryGroup ?? null)
-      log.info('messenger', `일정 알림 ${open ? '기존 방에 붙임' : '새 방'} room=${roomId}`)
-      return roomId
+  private unused(projectId: string) {
+    return this.db.prepare(`SELECT id,summary_signature AS signature,created_at AS createdAt FROM messenger_rooms
+      WHERE project_id=? AND kind='schedule' AND conversation_id IS NULL AND schedule_id IS NULL
+      AND completed_at IS NULL AND superseded_by IS NULL ORDER BY last_active_at DESC LIMIT 1`)
+      .get(projectId) as { id: string; signature: string | null; createdAt: number } | undefined
+  }
+
+  private insertAlert(roomId: string, input: ScheduleAlertInput, now: number) {
+    this.db.prepare(`INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,summary_group,overdue_count,end_reminder)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(randomUUID(), roomId, input.scheduleId, input.date, input.title, input.body, now,
+        input.summaryGroup ?? null, input.overdueCount ?? null, input.endReminder === undefined ? null : Number(input.endReminder))
+  }
+
+  addScheduleAlert(projectId: string, input: ScheduleAlertInput, now = Date.now()): string {
+    return logOpSync('messenger', '시간 알림 기록', () => this.db.transaction(() => {
+      const open = this.unused(projectId)
+      const id = open?.id ?? randomUUID()
+      if (!open) this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,title,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?)`)
+        .run(id, projectId, t('messenger:alertsRoom'), now, now)
+      else this.db.prepare('UPDATE messenger_rooms SET last_active_at=? WHERE id=?').run(now, id)
+      this.insertAlert(id, input, now)
+      return id
     })())
   }
+
+  start(projectId: string, input: ScheduleAlertInput, sourceId?: string, now = Date.now()): string {
+    return logOpSync('messenger', '일정 회차 시작', () => this.db.transaction(() => {
+      const { scheduleId, date, title } = input
+      const existing = this.db.prepare('SELECT room_id AS id FROM schedule_progress WHERE schedule_id=? AND date=?')
+        .get(scheduleId, date) as { id: string | null } | undefined
+      if (existing?.id) {
+        if (this.room(existing.id).autoDone) this.touch(existing.id, now)
+        return existing.id
+      }
+      const source = sourceId ? this.room(sourceId) : undefined
+      const reuse = source && source.projectId === projectId && source.kind !== 'chat' && !source.conversationId &&
+        source.completedAt === null && !source.supersededBy && (!source.scheduleId || source.scheduleId === scheduleId && source.scheduleDate === date)
+      const id = reuse ? source.id : randomUUID()
+      if (reuse) this.db.prepare(`UPDATE messenger_rooms SET title=?,schedule_id=?,schedule_date=?,summary_signature=NULL,last_active_at=? WHERE id=?`)
+        .run(title, scheduleId, date, now, id)
+      else {
+        this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,schedule_id,schedule_date,title,created_at,last_active_at)
+          VALUES(?,'schedule',?,?,?,?,?,?)`).run(id, projectId, scheduleId, date, title, now, now)
+        this.insertAlert(id, { ...input, summaryGroup: 'notes' }, now)
+      }
+      this.db.prepare(`INSERT INTO schedule_progress(schedule_id,date,room_id) VALUES(?,?,?)
+        ON CONFLICT(schedule_id,date) DO UPDATE SET room_id=excluded.room_id`).run(scheduleId, date, id)
+      return id
+    })())
+  }
+
   addSummary(projectId: string, title: string, inputs: ScheduleAlertInput[], signature: string, now: number): string | undefined {
     return logOpSync('messenger', '일정 안내 방 기록', () => this.db.transaction(() => {
       const fingerprint = createHash('sha256').update(signature).digest('hex')
-      const last = this.db.prepare(`SELECT id,summary_signature AS signature,created_at AS createdAt FROM messenger_rooms
-        WHERE project_id=? AND summary_signature IS NOT NULL AND superseded_by IS NULL ORDER BY created_at DESC LIMIT 1`)
-        .get(projectId) as { id: string; signature: string; createdAt: number } | undefined
+      const last = this.unused(projectId)
       if (last?.signature === fingerprint && localDay(last.createdAt) === localDay(now)) return undefined
       const id = randomUUID()
       this.db.prepare(`INSERT INTO messenger_rooms(id,kind,project_id,title,summary_signature,created_at,last_active_at) VALUES(?,'schedule',?,?,?,?,?)`)
         .run(id, projectId, title, fingerprint, now, now)
-      const insert = this.db.prepare('INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,summary_group) VALUES(?,?,?,?,?,?,?,?)')
-      for (const input of inputs) insert.run(randomUUID(), id, input.scheduleId, input.date, input.title, input.body, now, input.summaryGroup ?? null)
+      // 시간 알림은 원래 기록을 보존하고 새 모음에도 전달한다.
+      if (last) this.db.prepare(`INSERT INTO messenger_alerts(id,room_id,schedule_id,schedule_date,title,body,created_at,end_reminder)
+        SELECT lower(hex(randomblob(16))),?,schedule_id,schedule_date,title,body,created_at,end_reminder
+        FROM messenger_alerts WHERE room_id=? AND summary_group IS NULL`).run(id, last.id)
+      for (const input of inputs) this.insertAlert(id, input, now)
       if (last) this.db.prepare('UPDATE messenger_rooms SET superseded_by=?,completed_at=COALESCE(completed_at,?),unread=0,auto_done=0 WHERE id=?').run(id, now, last.id)
       return id
     })())
@@ -165,23 +199,14 @@ export class MessengerRooms {
     if (room.completedAt !== null) log.info('messenger', `글을 써서 방 다시 열림 room=${roomId} auto=${room.autoDone}`)
     return this.room(roomId)
   }
-  /** [완료]: 일정 방은 모인 회차도 모두 완료로 표시한다 */
   complete(roomId: string, markComplete: (scheduleId: string, date: string) => void, now = Date.now()): MessengerRoom {
-    const room = this.room(roomId)
-    this.db.prepare('UPDATE messenger_rooms SET completed_at=?, auto_done=0 WHERE id=?').run(now, roomId)
-    if (room.kind === 'schedule') {
-      const done = new Set<string>()
-      for (const alert of this.alerts(roomId)) {
-        if (!alert.actionable) continue
-        const key = `${alert.scheduleId}\n${alert.scheduleDate}`
-        if (done.has(key)) continue
-        done.add(key)
-        try { markComplete(alert.scheduleId, alert.scheduleDate) }
-        catch (e) { log.warn('messenger', `일정 회차 완료 표시 실패 schedule=${alert.scheduleId} date=${alert.scheduleDate}: ${e instanceof Error ? e.message : String(e)}`) }
-      }
-    }
-    log.info('messenger', `방 완료 room=${roomId}`)
-    return this.room(roomId)
+    return logOpSync('messenger', '방 완료', () => this.db.transaction(() => {
+      const work = this.db.prepare('SELECT schedule_id AS id,date FROM schedule_progress WHERE room_id=?').get(roomId) as
+        { id: string; date: string } | undefined
+      if (work) markComplete(work.id, work.date)
+      this.db.prepare('UPDATE messenger_rooms SET completed_at=?, auto_done=0 WHERE id=?').run(now, roomId)
+      return this.room(roomId)
+    })())
   }
   reopen(roomId: string, now = Date.now()): MessengerRoom {
     if (this.room(roomId).supersededBy) throw new Error(t('messenger:newSummary'))
@@ -193,7 +218,7 @@ export class MessengerRooms {
   continueNew(roomId: string): { projectId: string; carry: string } {
     const room = this.room(roomId)
     const last = this.db.prepare('SELECT title FROM messenger_alerts WHERE room_id=? ORDER BY created_at DESC LIMIT 1').get(roomId) as { title: string } | undefined
-    const title = last?.title ?? room.title
+    const title = room.scheduleId ? room.title : last?.title ?? room.title
     return { projectId: room.projectId, carry: title ? t('messenger:previousTask', { title }) : '' }
   }
   /** 정한 날 수 동안 손대지 않은 방을 완료 칸으로(자동 정리 표시, 일정 회차는 완료로 기록하지 않음) */
