@@ -39,7 +39,7 @@
   "thinkingWords": "Polishing the wording…",
   "thinkingSteps": "Working through it step by step…",
   "thinkingWeaving": "Stitching it together…",
-  "restoreTabsFailed": "Could not restore conversation tabs: {{error}}",
+  "restoreTabsFailed": "Could not restore conversation tabs.",
   "backgroundEmpty": "No output yet",
   "backgroundTruncated": "Earlier output was truncated",
   "backgroundMissing": "Output before reconnection is unavailable",

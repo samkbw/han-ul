@@ -36,7 +36,7 @@
   "thinkingWords": "말을 다듬는 중…",
   "thinkingSteps": "차근차근 살피는 중…",
   "thinkingWeaving": "한 땀 한 땀 엮는 중…",
-  "restoreTabsFailed": "대화 탭을 복원하지 못했습니다: {{error}}",
+  "restoreTabsFailed": "대화 탭을 복원하지 못했습니다.",
   "backgroundEmpty": "아직 출력이 없습니다",
   "backgroundTruncated": "앞부분이 잘렸습니다",
   "backgroundMissing": "다시 연결하기 전의 출력은 볼 수 없습니다",

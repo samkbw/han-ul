@@ -101,7 +101,7 @@
   "showReleaseNotes": "업데이트 후 새로운 기능 보기",
   "excludeTeammate": "팀원에서 제외",
   "alwaysAllowAddons": "애드온 항상 허용",
-  "alwaysAllowAddonsHint": "묻지 않고 실행합니다. 가져온 애드온은 계속 묻습니다.",
+  "alwaysAllowAddonsHint": "묻지 않고 실행합니다. 가져온 애드온은 처음 실행할 때와 내용이 바뀌었을 때 묻습니다.",
   "windowsNotifications": "Windows 알림 받기",
   "askNeeded": "기본 · 필요한 작업 확인",
   "acceptEdits": "파일 수정 허용",

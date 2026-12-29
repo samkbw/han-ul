@@ -322,7 +322,7 @@ for (const action of ['delete', 'closeAccount'] as const) {
         assert.equal(kills, 1)
         assert.equal(runtime.taskAccountId(task), account)
         if (failed) {
-          await assert.rejects(closing, /taskkill failed/)
+          await assert.rejects(closing, completed ? /taskkill failed/ : /Codex 팀원을 중지하지 못했습니다/)
           if (!completed) assert.equal(runtime.taskWork(task).stopFailed, true)
           assert.equal(runtime.taskAccountId(task), account)
           assert.equal(runtime.status(f.id, task)[0].status, completed ? 'done' : 'running')
@@ -421,11 +421,11 @@ for (const first of ['done', 'cancelled', 'error', 'killFailed', 'retry', 'shutd
           return
         }
         if (first === 'killFailed' || first === 'retry') {
-          await Promise.all([assert.rejects(cancelling, /taskkill failed/), assert.rejects(duplicate, /taskkill failed/)])
+          await Promise.all([assert.rejects(cancelling, /Codex 팀원을 중지하지 못했습니다/), assert.rejects(duplicate, /Codex 팀원을 중지하지 못했습니다/)])
           assert.deepEqual(runtime.taskWork(id), { stopFailed: true })
           assert.equal(labels.at(-1), '중지 실패 · 종료 미확인')
           assert.equal(runtime.status(f.id, id)[0].status, 'running')
-          await assert.rejects(runtime.wait(f.id, id), /taskkill failed/)
+          await assert.rejects(runtime.wait(f.id, id), /Codex 팀원을 중지하지 못했습니다/)
           assert.equal(kills, 1)
         }
         const other = runtime.dispatch(f.id, [{ ...input, prompt: 'other', files: ['other.txt'], worker: account }]).taskIds[0]

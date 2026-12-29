@@ -200,7 +200,7 @@
   "daemonUnresponsive": "The shared Codex server did not respond after startup.",
   "codexCode": "Codex error code {{code}}",
   "codexPending": "The previous Codex task is still running.",
-  "codexStopFailed": "Failed to stop the Codex worker. {{message}}",
+  "codexStopFailed": "Could not stop the Codex teammate.",
   "restoreImage": "Cannot restore this image to the input.",
   "pastedImage": "Pasted image.png",
   "restoreAttachment": "Cannot restore this attachment to the input.",

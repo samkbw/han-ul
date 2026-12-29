@@ -8,7 +8,7 @@
   "solo": "Han-ul team · Choose how to continue",
   "limit": "The lead and all teammates have reached {{percent}}% usage. Choose how to continue in the conversation.",
   "lead": "Lead {{status}}",
-  "worker": "Team {{status}}",
+  "worker": "Teammates {{status}}",
   "queue": "Queue {{status}}",
   "noReply": "No reply received",
   "attention": "Action required",

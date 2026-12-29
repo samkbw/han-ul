@@ -24,7 +24,8 @@ export function useChatTabs(onError: (message: string) => void) {
       const restored = await api.invoke('chatTabs.restore', projectId, useLast)
       if (restored && scope.current === target) receive(restored)
     } catch (error) {
-      if (scope.current === target) setRestoreError(t('chat:restoreTabsFailed', { error: errText(error) }))
+      console.error('[대화 탭] 복원 오류', error)
+      if (scope.current === target) setRestoreError(t('chat:restoreTabsFailed'))
     }
   }, [receive])
 

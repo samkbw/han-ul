@@ -991,8 +991,8 @@ export class Orchestra {
         worker.stopping = this.closeProcess(worker, 'cancel').then(() => worker.work).catch(error => {
           if (this.stopped) throw error
           worker.stopping = undefined
-          worker.stopError = t('ai:codexStopFailed', { message: String(error) })
-          log.error('orchestra', `cancel close ${taskId}: ${worker.stopError}`)
+          worker.stopError = t('ai:codexStopFailed')
+          log.error('orchestra', `cancel close ${taskId}: ${String(error)}`)
           this.progress(worker, { t: 'workActivity', activity: this.taskWork(taskId) })
           for (const wake of [...this.waiters.get(taskId) ?? []]) wake()
           throw new Error(worker.stopError)

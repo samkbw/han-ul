@@ -51,7 +51,7 @@ Storing passwords in add-ons is not recommended, as they can leak. If you still 
 
 ## Which account gets the work?
 
-- **Teammate accounts come first.** The lead's account is used only when it has at least 20 percentage points more usage left than the teammates.
+- **Teammate accounts come first.** The lead's account is used only when it has at least 20 percentage points more usage left than the teammate with the most left, or when no teammate is available.
 - **You can change that number in Teammate rules.** Try about 10 if you mostly run large tasks and about 30 if you mostly run small ones. A lower number means the lead takes on more work itself; a higher number sends more to teammates.
 - **Accounts without limits come after subscription accounts.** These are accounts with no 5-hour or weekly limit, such as API keys, and they are shown as "Unlimited". You can put them first in Teammate rules.
 - **Enterprise accounts haven't been tested yet.** For now, they are treated as subscription accounts if they report 5-hour or weekly limits, and as "Unlimited" if they don't.
