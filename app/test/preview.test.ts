@@ -195,13 +195,14 @@ test('local preview resolves encoded paths, rejects escaping links, and only mat
   } finally { await rm(temp, { recursive: true, force: true }) }
 })
 
-test('preview refresh takes only nonignored file changes for its project', () => {
+test('preview refresh takes its own file and nonignored file changes for its project', () => {
   const event = { projectId: 'p', relPath: 'docs/page.html', kind: 'change' as const }
-  assert.equal(previewFileEvent('p', event), true)
-  assert.equal(previewFileEvent('p', { ...event, kind: 'unlink' }), true)
-  assert.equal(previewFileEvent('p', { ...event, gitIgnored: true }), false)
-  assert.equal(previewFileEvent('p', { ...event, kind: 'addDir' }), false)
-  assert.equal(previewFileEvent('other', event), false)
+  assert.equal(previewFileEvent('p', 'docs/page.html', event), true)
+  assert.equal(previewFileEvent('p', 'docs/page.html', { ...event, kind: 'unlink' }), true)
+  assert.equal(previewFileEvent('p', 'docs/page.html', { ...event, gitIgnored: true }), true)
+  assert.equal(previewFileEvent('p', 'docs/page.html', { ...event, relPath: 'docs/other.css', gitIgnored: true }), false)
+  assert.equal(previewFileEvent('p', 'docs/page.html', { ...event, kind: 'addDir' }), false)
+  assert.equal(previewFileEvent('other', 'docs/page.html', event), false)
 })
 
 test('Preview 칸을 빼면 한 장을 유지하고 따라보기 배치를 알린다', () => {

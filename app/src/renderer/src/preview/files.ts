@@ -41,8 +41,8 @@ function normalized(file: string) {
   return typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent) ? path.toLowerCase() : path
 }
 
-export function previewFileEvent(projectId: string, event: FsChangeEvent): boolean {
-  return event.projectId === projectId && !event.gitIgnored && ['add', 'change', 'unlink'].includes(event.kind)
+export function previewFileEvent(projectId: string, path: string, event: FsChangeEvent): boolean {
+  return event.projectId === projectId && (!event.gitIgnored || samePreviewPath(event.relPath, path)) && ['add', 'change', 'unlink'].includes(event.kind)
 }
 
 export function samePreviewPath(a: string, b: string) { return normalized(a) === normalized(b) }

@@ -63,7 +63,7 @@ function WatchedFilePreview({ tab, projectId, onFile, format }: Parameters<typeo
       } catch (e) { if (alive) console.error('[미리보기] 변경 확인 오류', path, e) }
     }
     const off = api.onFsChanged(event => {
-      if (!previewFileEvent(projectId, event)) return
+      if (!previewFileEvent(projectId, path, event)) return
       if (format === 'markdown' && !sameResourceFolder(path, event.relPath)) return
       if (format === 'mermaid' && !samePreviewPath(path, event.relPath)) return
       changed.add(event.relPath)
