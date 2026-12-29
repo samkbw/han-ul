@@ -3,7 +3,8 @@
 import { t } from '../../shared/i18n'
 import { app, session, webContents, type BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { browserUrl } from './url'
+import { browserPermissions } from './permissions'
+import { browserUrl, protocolOf } from './url'
 import { log } from '../log'
 import { findShortcut, strokeOf, type ShortcutKeys } from '../../shared/shortcuts'
 import { BROWSER_EVENT, type BrowserEvent, type OpenResultRequest, type ResultTarget, type TabPlace } from '../../shared/ipc-types'
@@ -31,7 +32,11 @@ export class BrowserTabs {
   private readonly tabRequests = new Map<string, { sender: WebContents; finish: (place: TabPlace | null) => void }>()
   private readonly resultRequests = new Map<string, { sender: WebContents; projectId: string; finish: (tabId: string | null) => void }>()
   /** window: 부른 창(없으면 포커스된 창) */
-  constructor(private window: () => BrowserWindow | null, private shortcutKeys: () => ShortcutKeys, private addons?: AddonPages) {
+  private readonly registerPermissions: ReturnType<typeof browserPermissions>
+  constructor(private window: () => BrowserWindow | null, private shortcutKeys: () => ShortcutKeys, private addons: AddonPages, private askPermission: (host: WebContents, message: string) => Promise<boolean>) {
+    const browser = session.fromPartition(BROWSER_PARTITION)
+    browser.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (_, done) => done({ cancel: true }))
+    this.registerPermissions = browserPermissions(browser)
     app.on('web-contents-created', (_e, contents) => {
       if (contents.getType() !== 'window') return
       this.local.guardHtmlFrames(contents)
@@ -62,7 +67,7 @@ export class BrowserTabs {
           prefs.plugins = local
           if (local) delete params.allowpopups
           else params.src = browserUrl(params.src)
-        } catch { log.warn('browser', `attach blocked ${params.src}`); event.preventDefault() }
+        } catch { log.warn('browser', `attach blocked ${protocolOf(params.src)}`); event.preventDefault() }
       })
       contents.on('did-attach-webview', (_e, guest) => { if (guest.session !== session.fromPartition(DEVTOOLS_PARTITION)) this.guard(guest, contents) })
     })
@@ -150,6 +155,7 @@ export class BrowserTabs {
     log.info('browser', `attach ${guest.id}`)
     this.messages.watch(guest)
     if (!local) {
+      this.registerPermissions(guest, message => this.askPermission(host, message))
       const { id } = guest
       guest.on('did-navigate', (_e, url) => this.onPage(id, url))
       guest.once('destroyed', () => this.onPage(id))
@@ -165,7 +171,7 @@ export class BrowserTabs {
     })
     // 새 창은 같은 창의 새 탭으로 연다
     guest.setWindowOpenHandler(({ url }) => {
-      try { if (!local && !host.isDestroyed()) host.send(BROWSER_EVENT, { type: 'open', url: browserUrl(url) } satisfies BrowserEvent) } catch (e) { log.warn('browser', `open blocked ${String(e)}`) }
+      try { if (!local && !host.isDestroyed()) host.send(BROWSER_EVENT, { type: 'open', url: browserUrl(url) } satisfies BrowserEvent) } catch { log.warn('browser', `open blocked ${protocolOf(url)}`) }
       return { action: 'deny' }
     })
     const check = (e: { preventDefault(): void }, url: string) => {
@@ -173,7 +179,7 @@ export class BrowserTabs {
         if (addon) return // 이동은 AddonPages.guard가 막는다
         if (!local) browserUrl(url)
         else if (!this.local.allows(new URL(url), host)) throw new Error('preview navigation blocked')
-      } catch { log.warn('browser', `navigate blocked ${url}`); e.preventDefault() }
+      } catch { log.warn('browser', `navigate blocked ${protocolOf(url)}`); e.preventDefault() }
     }
     guest.on('will-navigate', (e, url) => check(e, url))
     guest.on('will-redirect', (e, url, _sameDocument, mainFrame) => { if (!local || mainFrame) check(e, url) })

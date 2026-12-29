@@ -1,7 +1,10 @@
 import { t } from '../../shared/i18n'
 import { fileURLToPath } from 'node:url'
-import { browserUrl } from '../../shared/browserUrl'
+import { targetUrl } from '../../shared/browserUrl'
 export { browserUrl, normalizeUrl, matchingFileUrl } from '../../shared/browserUrl'
+export function protocolOf(input: string): string {
+  try { return new URL(input).protocol } catch { return 'invalid' }
+}
 export function openUrlRoute(external: boolean, advanced: boolean, window: boolean): 'external' | 'workspace' {
   return external || !advanced || !window ? 'external' : 'workspace'
 }
@@ -23,7 +26,7 @@ export function appUrl(url: unknown, schemes: readonly string[]): string {
  * file: 주소를 openExternal에 넘기면 한글 등이 인코딩된 경로를 Windows가 찾지 못한다(0x2, 2026-12-08 확인).
  */
 export async function openOutside(input: string, shell: { openExternal: (url: string) => Promise<void>; openPath: (path: string) => Promise<string> }): Promise<void> {
-  const url = browserUrl(input)
+  const url = targetUrl(input)
   if (new URL(url).protocol !== 'file:') return shell.openExternal(url)
   const error = await shell.openPath(fileURLToPath(url))
   if (error) throw new Error(error)

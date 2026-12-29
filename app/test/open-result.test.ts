@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import type { ResultTarget } from '../src/shared/ipc-types'
 import { openProjectResult, preparePreviewFile } from '../src/main/browser/openResult'
-import { browserUrl } from '../src/shared/browserUrl'
+import { browserUrl, targetUrl } from '../src/shared/browserUrl'
 import { FILE_PREVIEW_ID } from '../src/renderer/src/preview/files'
 import { initialWorkspace, workspaceReducer } from '../src/renderer/src/workspace/store'
 
@@ -16,14 +16,16 @@ test('a result opens in the advanced project window and waits for the actual tab
   const result = await openProjectResult('open_url', 'C:\\한울 결과\\100% #1.html', false, 'p', {
     windows: [{ id: 1, advanced: false }, { id: 7, advanced: true }],
     advanced: win => win.advanced,
-    preview: async () => assert.fail('unexpected Preview'),
+    preview: async (_, file) => ({ format: 'web', path: file, outside: true }),
     external: async () => assert.fail('unexpected external browser'),
     open: async (win, target) => { calls.push(win.id, target); return 'existing-tab' }
   })
   const url = 'file:///C:/%ED%95%9C%EC%9A%B8%20%EA%B2%B0%EA%B3%BC/100%25%20%231.html'
-  assert.deepEqual(calls, [7, { kind: 'browser', url }])
-  assert.deepEqual(result, { opened: true, kind: 'browser', url, projectId: 'p', windowId: 7, tabId: 'existing-tab' })
-  assert.equal(browserUrl('C:/한울 결과/100% #1.html'), url)
+  const target = { kind: 'preview', path: path.resolve('C:/한울 결과/100% #1.html'), outside: true, format: 'web' }
+  assert.deepEqual(calls, [7, target])
+  assert.deepEqual(result, { opened: true, ...target, projectId: 'p', windowId: 7, tabId: 'existing-tab' })
+  assert.equal(targetUrl('C:/한울 결과/100% #1.html'), url)
+  assert.throws(() => browserUrl(url))
 })
 
 test('basic mode and missing project windows return guidance without opening anything', async () => {
@@ -38,6 +40,7 @@ test('basic mode and missing project windows return guidance without opening any
     assert.equal(noWindow.reason, 'project_window_missing')
   }
   const calls: string[] = []
+  await assert.rejects(openProjectResult('open_url', 'file:///C:/calc.exe', true, 'p', ports), /http/i)
   const explicit = await openProjectResult('open_url', 'https://example.test', true, 'p', {
     ...ports, external: async url => { calls.push(url) }
   })

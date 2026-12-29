@@ -9,7 +9,7 @@ import { readStage, launchReplacement } from './updateWindows/staged'
 import { startUpdates, quitWithUpdate, readUpdateSettings } from './update'
 import { closeUpdateProgress, isUpdateWindow, showUpdateProgress } from './updateWindows/windows'
 import { errMsg, initLog, log, logOpSync } from './log'
-import { webUrl } from './browser/url'
+import { protocolOf, webUrl } from './browser/url'
 import { stopWatch } from './projects/watcher'
 import { openDb, type DB } from './store/db'
 import { closeChildren } from './adapters/process'
@@ -291,7 +291,7 @@ function wireWindow(win: BrowserWindow): void {
   win.webContents.on('render-process-gone', () => services?.permissions.denyTarget(id, 'renderer gone'))
   // 새 창·외부 이동은 막고, 링크는 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
-    try { void shell.openExternal(webUrl(url)) } catch { log.warn('app', `window open blocked: ${url.slice(0, 80)}`) }
+    try { void shell.openExternal(webUrl(url)) } catch { log.warn('app', `window open blocked: ${protocolOf(url)}`) }
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
@@ -573,9 +573,12 @@ app.whenReady().then(async () => {
 // 창이 모두 닫혀도 트레이에 남는다(끄기는 트레이 "한울 끄기"나 ✕의 한울 끄기 설정)
 app.on('window-all-closed', () => { log.info('app', 'all windows closed: staying in tray') })
 
+let shutdownComplete = false
 app.on('before-quit', (event) => {
-  if (exiting) return
+  if (shutdownComplete) return
   event.preventDefault()
+  if (exiting) return
+  const drained = services?.reads.close()
   exiting = true
   closeNotices()
   services?.scheduleScheduler.stop()
@@ -590,8 +593,11 @@ app.on('before-quit', (event) => {
     await closeChildren()
     await stopSpawnThreads()
     await stopWatch()
+  })().catch(e => log.error('app', `shutdown: ${errMsg(e)}`)).then(async () => {
+    await drained
+    shutdownComplete = true
     app.quit()
-  })().catch(e => { log.error('app', `shutdown: ${errMsg(e)}`); app.quit() })
+  })
 })
 
 app.on('will-quit', () => {

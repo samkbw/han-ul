@@ -6,7 +6,7 @@ import { log } from '../log'
 import { realAbsolute, isInside } from '../projects/paths'
 import type { PermissionAnswer, PermissionRequest } from '../adapters/types'
 
-import { permissionRequester, type PermissionPopup } from '../../shared/ipc-types'
+import { type PermissionPopup } from '../../shared/ipc-types'
 export type { PermissionPopup } from '../../shared/ipc-types'
 // 고급 모드는 대화 ID, 메신저는 기존 창 번호를 대기열 키로 쓴다.
 type Target = string | number | undefined
@@ -61,15 +61,10 @@ export function requestedFiles(request: PermissionRequest): string[] {
   ])]
 }
 
-function logRequest(request: PermissionRequest, conversationId?: string): void {
+function logRequest(request: PermissionRequest): void {
   const raw = request.raw as any
   const command = raw?.command ?? raw?.input?.command
-  log.info('permission', `received ${JSON.stringify({
-    id: request.id, requester: permissionRequester(request), conversationId,
-    provider: request.provider, tool: request.tool,
-    command, cwd: request.cwd ?? raw?.cwd, files: requestedFiles(request),
-    network: raw?.networkApprovalContext, permissions: raw?.permissions, grantRoot: raw?.grantRoot
-  })}`)
+  log.info('permission', `received ${JSON.stringify({ tool: request.tool, commandLength: typeof command === 'string' ? command.length : 0 })}`)
 }
 
 function logAnswer(id: string, answer: PermissionAnswer, reason: string, started: number): void {
@@ -103,7 +98,7 @@ export class PermissionQueue {
 
   request = (request: PermissionRequest, conversationId?: string): Promise<PermissionAnswer> => {
     const started = performance.now()
-    logRequest(request, conversationId)
+    logRequest(request)
     const protection = protect(request)
     return new Promise(resolve => {
       let target: Target
@@ -123,7 +118,7 @@ export class PermissionQueue {
   }
   deny(request: PermissionRequest, reason: string, conversationId?: string): 'deny' {
     const started = performance.now()
-    logRequest(request, conversationId)
+    logRequest(request)
     logAnswer(request.id, 'deny', reason, started)
     return 'deny'
   }

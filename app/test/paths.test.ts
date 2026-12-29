@@ -10,7 +10,7 @@ import { after, before, test } from 'node:test'
 import { listDir, readText, writeText } from '../src/main/projects/files'
 import { rankMentionPaths, searchMentions } from '../src/main/projects/mentions'
 import { createEntry, renameEntry, trashEntry, validateName } from '../src/main/projects/operations'
-import { PathEscapeError, resolveFile, resolveInside } from '../src/main/projects/paths'
+import { isLocalOrInProject, PathEscapeError, resolveFile, resolveInside } from '../src/main/projects/paths'
 
 const base = path.resolve(__dirname, '..', '.tmp-test', 'paths')
 const root = path.join(base, '한글 프로젝트')
@@ -160,4 +160,12 @@ test('휴지통: 취소 시 실행하지 않고 승인 후 경로를 다시 검�
     return true
   }, trash), PathEscapeError)
   assert.equal(calls, 1)
+})
+
+test('네트워크 경로는 실제 위치 조회 전에 거절한다', { skip: process.platform !== 'win32' }, () => {
+  const network = '\\\\server\\share\\project'
+  assert.ok(isLocalOrInProject(network, path.resolve(network, 'file')))
+  assert.ok(!isLocalOrInProject(network, path.resolve(network, '../file')))
+  for (const file of ['\\\\server\\share\\file', '//server/share/file', '\\\\?\\UNC\\server\\share\\file'])
+    assert.throws(() => resolveFile(root, file), /로컬 파일/)
 })

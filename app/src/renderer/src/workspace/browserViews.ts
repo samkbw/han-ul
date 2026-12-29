@@ -32,8 +32,9 @@ export async function reloadBrowserView(id: string, waitForLoad: boolean): Promi
 const isWebTab = (tab: Tab | undefined): tab is Tab => {
   if (!tab?.state) return false
   const info = tab.state as { url?: string; view?: string; image?: string }
-  return tab.kind === 'browser' ? !!info.url : tab.kind === 'preview' ||
-    tab.kind === 'activity' && (info.view === 'preview' || info.view === 'browser' && !!info.url && !info.image)
+  const web = /^https?:\/\//i.test(info.url ?? '')
+  return tab.kind === 'browser' ? web : tab.kind === 'preview' ||
+    tab.kind === 'activity' && (info.view === 'preview' || info.view === 'browser' && web && !info.image)
 }
 
 /** 볼 탭: 지정한 탭, 없으면 보고 있는 탭 */

@@ -11,7 +11,8 @@ import { CLAUDE_MODS_CHANGED } from '../shared/claudePlugins'
 import { ClaudePlugins } from './claudePlugins'
 import { McpSettings } from './mcpSettings'
 import { BrowserTabs } from './browser'
-import { browserUrl, openOutside, webUrl } from './browser/url'
+import { protocolOf, openOutside, webUrl } from './browser/url'
+import { targetUrl } from '../shared/browserUrl'
 import { browserFile } from './browser/browserFile'
 import { Bookmarks } from './browser/bookmarks'
 import { SiteAccess } from './browser/siteAccess'
@@ -107,6 +108,29 @@ import { clearPluginDirs } from './adapters/mcpArgs'
 import { applyLoginItem } from './loginItem'
 import { takeRestartMessage } from './restartMessage'
 
+export function ipcDescription(channel: string, args: unknown[]) {
+  const ids = args.filter(value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value))
+  return `${channel}(${ids.join(', ')})`
+}
+
+// 확인 창 등 사용자 응답을 기다리는 IPC는 종료 대기에 포함하지 않는다.
+export class TranscriptReads {
+  closing = false
+  private pending = new Set<Promise<unknown>>()
+
+  async read<T>(start: () => Promise<T>): Promise<T> {
+    if (this.closing) throw new Error(t('main:exiting'))
+    const job = start()
+    this.pending.add(job)
+    try { return await job } finally { this.pending.delete(job) }
+  }
+
+  async close() {
+    this.closing = true
+    await Promise.allSettled(this.pending)
+  }
+}
+
 type Handlers = {
   [C in IpcChannel]: (
     ...args: Parameters<IpcChannels[C]>
@@ -154,8 +178,10 @@ export interface WindowOpener { newMain(): void; openMain(): Promise<void>; open
   /** 메신저 방을 연다: 방 창이 있으면 그 창, 없으면 미니 창 */ openMessengerRoom(roomId: string): void
   /** 미리 만들어 둔 창(예비 창): 창 목록에는 없지만 설정 변경(테마·글꼴·배율 등)은 받는다 */ spareWindows(): BrowserWindow[] }
 
+const reads = new TranscriptReads()
+
 export function registerLanguageIpc(): void {
-  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => activeLanguage())
+  ipcMain.handle(DISPLAY_LANGUAGE_CHANNEL, () => reads.closing ? undefined : activeLanguage())
 }
 
 export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, windows: WindowRoles, opener: WindowOpener,
@@ -190,7 +216,10 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   })
   let shortcutKeys = readShortcutKeys(db)
   const addonPages = new AddonPages(addonPreload(__dirname))
-  const browsers = new BrowserTabs(getWindow, () => shortcutKeys, addonPages)
+  const browsers = new BrowserTabs(getWindow, () => shortcutKeys, addonPages, async (host, message) =>
+    await confirm.choose(BrowserWindow.fromWebContents(host), {
+      title: t('main:browserPermission'), message, confirmLabel: t('main:allowOnce'), cancelLabel: t('main:deny'), defaultFocus: 'cancel'
+    }) !== 'deny')
   const chatTabs = new ChatTabs(registry, {
     read: projectId => {
       const stored = readSetting(db, `chat.tabs.${projectId}`)
@@ -247,7 +276,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const tabPermissions = new TabPermissionRouting(registry, chatTabs, permissions, advancedWindow, projectOfConversation)
   const requestId = (id: string) => conversations.requestId(id)
   const openWeb = async (url: string) => {
-    try { webUrl(url) } catch (e) { log.warn('app', `open blocked: ${String(url).slice(0, 80)}`); throw e }
+    try { webUrl(url) } catch (e) { log.warn('app', `open blocked: ${protocolOf(url)}`); throw e }
     await shell.openExternal(url)
   }
   const adapters = { claude: new ClaudeAdapter(undefined, app.getPath('userData')), codex: new CodexAdapter(undefined, path.join(app.getPath('userData'), 'codex-features.json'), (message, account, conversationId) => {
@@ -341,7 +370,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const addonRepository = new AddonRepository(app.getPath('userData'), alwaysAllowAddons)
   addonRepository.moveFavorites(readOldFavorites(db))
   const addons = new Addons({
-    messages: async id => (await conversations.refreshForView(id, false)).messages, repository: addonRepository, pages: addonPages, confirm: confirm.ask, window: getWindow, openLink: openWeb,
+    messages: async id => (await reads.read(() => conversations.refreshForView(id, false))).messages, repository: addonRepository, pages: addonPages, confirm: confirm.ask, window: getWindow, openLink: openWeb,
     confirmRun: async (options, always) => {
       const answer = await confirm.choose(getWindow(), always ? { ...options, alwaysLabel: t('main:allowAlways'), defaultFocus: 'confirm' } : options)
       if (answer === 'always') setAlwaysAllowAddons(true)
@@ -357,7 +386,9 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     changed: () => registry.broadcast(ADDONS_EVENT, undefined)
   })
   conversations.orchestra.addonTools = addons.tools
+  events.on('turn.finished', ({ conversationId }) => addons.turnFinished(conversationId))
   ipcMain.handle(ADDON_CALL_CHANNEL, async (event, method: unknown, args: unknown): Promise<IpcResult<unknown>> => {
+    if (reads.closing) return { ok: false, error: t('main:exiting') }
     try { return { ok: true, data: await logOp('addons', `화면 요청 ${String(method)}`, () => addons.call(event, method, args)) } }
     catch (e) { return { ok: false, error: errMsg(e) } }
   })
@@ -603,7 +634,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     const result = await openProjectResult(name, input, external, projectId, {
       windows: projectWindows, advanced: win => windows.state(win).mode === 'advanced',
       preview: (win, file) => preparePreview(win, projectId!, file),
-      external: url => openOutside(url, shell),
+      external: url => shell.openExternal(url),
       open: (win, target) => {
         if (!workspaceWindow(win, projectId!)) throw new Error(t('main:projectWindowChanged'))
         return browsers.openResult(win, projectId!, target, 'ai')
@@ -862,7 +893,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'chat.remoteControl': (id, action) => conversations.remoteControl(id, action),
     'chat.claudeOptions': (id, outputStyle) => conversations.claudeOptions(id, outputStyle),
     'chat.refreshSettings': id => conversations.refreshSettings(id),
-    'chat.revalidate': id => conversations.revalidate(id),
+    'chat.revalidate': id => reads.read(() => conversations.revalidate(id)),
     'draft.settings': (id, key, value) => conversations.draftSettings(id, key, value),
     'chat.effort': id => conversations.effort(id),
     'chat.setEffort': (id, effort) => conversations.setEffort(id, effort),
@@ -906,7 +937,11 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'links.openInWorkspace': (id, kind, input) => logOp('links', `open ${kind}`, async () => {
       const win = caller()
       if (!win || !workspaceWindow(win, id)) throw new Error(t('main:advancedOnly'))
-      if (kind === 'browser') return browsers.openResult(win, id, { kind, url: browserUrl(webUrl(input)) }, 'user')
+      if (kind === 'browser') {
+        const url = targetUrl(input)
+        if (!url.startsWith('file:')) return browsers.openResult(win, id, { kind, url }, 'user')
+        return browsers.openResult(win, id, { kind: 'preview', ...await preparePreview(win, id, fileURLToPath(url)) }, 'user')
+      }
       if (kind !== 'preview') throw new Error(t('main:openMethod'))
       return browsers.openResult(win, id, { kind, ...await preparePreview(win, id, input) }, 'user')
     }),
@@ -1244,9 +1279,10 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'ai.status': () => conversations.status(),
     'chat.leadTransitions': () => conversations.leadTransitions(),
     'chat.snapshot': async (id, recheckHistory) => {
-      const snapshot = await conversations.refreshForView(id, recheckHistory === true)
-      void windowShown.then(() => snapshot.account && conversations.readyForChat(snapshot.account.provider, snapshot.account)).then(() => {
-        if (!snapshot.account) return
+      const snapshot = await reads.read(() => conversations.refreshForView(id, recheckHistory === true))
+      if (reads.closing) return snapshot
+      void windowShown.then(() => !reads.closing && snapshot.account ? conversations.readyForChat(snapshot.account.provider, snapshot.account) : undefined).then(() => {
+        if (reads.closing || !snapshot.account) return
         conversations.warm(id)
         if (restartMessage?.conversationId !== id) return
         const { text } = restartMessage
@@ -1429,7 +1465,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'browser.preparePreview': (id, file) => {
       const win = caller()
       if (!win) throw new Error(t('main:windowMissing'))
-      return preparePreview(win, id, file)
+      return preparePreview(win, id, /^file:/i.test(file) ? fileURLToPath(file) : file)
     },
     'browser.resultOpened': (requestId, tabId) => {
       const win = caller()
@@ -1493,9 +1529,9 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     const fn = handlers[channel] as (...a: unknown[]) => unknown
     ipcMain.handle(channel, (e, ...args: unknown[]): Promise<IpcResult<unknown>> => callers.run(registry.fromSender(e.sender), async (): Promise<IpcResult<unknown>> => {
       const t0 = performance.now()
+      if (reads.closing) return { ok: false, error: t('main:exiting') }
       const quiet = QUIET.includes(channel)
-      const shown = (channel === 'browser.bookmarks' || channel === 'git.clone' || channel === 'attachments.paste' || channel === 'terminal.write' || channel === 'browser.previewHtml' || channel === 'schedule.search' ? [] : args).filter((a) => typeof a === 'string' && a.length < 300).map((a) => JSON.stringify(a))
-      const desc = `${channel}(${shown.join(', ')})`
+      const desc = ipcDescription(channel, args)
       if (!quiet) log.info('ipc', `${desc} start`)
       try {
         const data = await fn(...args)
@@ -1510,5 +1546,5 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   log.info('ipc', `registered ${Object.keys(handlers).length} channels`)
   log.info('ipc', 'chat IPC registered: chat.snapshot, chat.send, chat.cancel, permission.answer')
   log.info('ipc', 'stage 3 IPC registered: accounts, rules, storage')
-  return { conversations, permissions, clones, terminals, mcp, codexPlugins, codexConnections, scheduleScheduler, startBackground, windowReset, unreadTotal: () => messenger.unreadTotal() }
+  return { reads, conversations, permissions, clones, terminals, mcp, codexPlugins, codexConnections, scheduleScheduler, startBackground, windowReset, unreadTotal: () => messenger.unreadTotal() }
 }

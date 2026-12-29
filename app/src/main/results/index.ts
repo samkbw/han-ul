@@ -6,7 +6,7 @@ import { presentationFiles, sentImageType } from '../../shared/sentFiles'
 import path from 'node:path'
 import type { ResultFile } from '../../shared/ipc-types'
 import { logOp } from '../log'
-import { resolveInside } from '../projects/paths'
+import { isLocalOrInProject, resolveInside } from '../projects/paths'
 
 export interface ResultDeps {
   /** shell.openPath: 실패하면 오류 문구, 성공하면 '' */
@@ -26,6 +26,7 @@ export class ResultFiles {
     if (!cwd) throw new Error(t('ai:chatMissing'))
     if (!this.listed(conversationId).some(f => f.path === file && f.change !== 'delete')) throw new Error(t('ai:wrongResult'))
     const abs = path.resolve(cwd, file)
+    if (!isLocalOrInProject(cwd, abs)) throw new Error(t('ai:localOnly'))
     if (!existsSync(abs) || !statSync(abs).isFile()) throw new Error(t('ai:fileMissing'))
     return abs
   }
@@ -33,11 +34,8 @@ export class ResultFiles {
     return logOp('results', `sent file ${action} ${file}`, async () => {
       const cwd = this.cwdOf(conversationId)
       if (!cwd || !files?.paths.includes(file)) throw new Error(t('ai:wrongAttachment'))
-      const absolute = path.resolve(cwd, file)
-      const isLocal = (value: string) => process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/i.test(value)
-      if (!isLocal(absolute)) throw new Error(t('ai:localOnly'))
       const resolved = resolveInside(cwd, file, true)
-      if (!isLocal(resolved) || !statSync(resolved).isFile()) throw new Error(t('ai:localOnly'))
+      if (!isLocalOrInProject(cwd, resolved) || !statSync(resolved).isFile()) throw new Error(t('ai:localOnly'))
       if (action === 'show') { this.deps.showItem(resolved); return }
       if (action === 'open') {
         const error = await this.deps.openPath(resolved)

@@ -2,7 +2,9 @@ import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addressOrSearch } from '../src/shared/browserUrl'
-import { browserUrl, normalizeUrl, openOutside, openUrlRoute, matchingFileUrl, webUrl } from '../src/main/browser/url'
+import { EventEmitter } from 'node:events'
+import { browserPermissions } from '../src/main/browser/permissions'
+import { protocolOf, browserUrl, normalizeUrl, openOutside, openUrlRoute, matchingFileUrl, webUrl } from '../src/main/browser/url'
 import { initialWorkspace, workspaceReducer as reduce } from '../src/renderer/src/workspace/store'
 import { validateWorkspace } from '../src/main/store/workspaceTabs'
 import { fetchIcon } from '../src/main/browser/favicon'
@@ -118,4 +120,53 @@ test('주소창은 주소면 열고 아니면 Google에서 검색한다', () => 
   for (const [value, url] of [['example.com', 'http://example.com/'], ['localhost:3000/a', 'http://localhost:3000/a'], ['https://example.com/a b', 'https://example.com/a%20b'], ['C:\\a b.html', 'file:///C:/a%20b.html']]) assert.equal(addressOrSearch(value), url)
   for (const value of ['오늘 날씨', '한울', 'site:github.com a&b', 'example.com 후기', 'javascript:alert(1)']) assert.equal(addressOrSearch(` ${value} `), `https://www.google.com/search?q=${encodeURIComponent(value)}`)
   assert.throws(() => addressOrSearch('http://'))
+})
+
+test('파일은 Preview 대상으로만 받고 차단 로그에는 프로토콜만 남긴다', () => {
+  for (const value of ['file:///C:/secret.html', 'C:/secret.html']) {
+    assert.throws(() => browserUrl(value))
+    assert.equal(addressOrSearch(value), 'file:///C:/secret.html')
+  }
+  assert.equal(protocolOf('file:///C:/secret.html'), 'file:')
+  assert.equal(protocolOf('bad secret'), 'invalid')
+})
+
+test('사이트 권한은 탭과 출처별로 묻고 이동, 닫기 때 대기 중 요청을 거절한다', async () => {
+  let request!: NonNullable<Parameters<Electron.Session['setPermissionRequestHandler']>[0]>
+  let check!: NonNullable<Parameters<Electron.Session['setPermissionCheckHandler']>[0]>
+  const register = browserPermissions({
+    setPermissionRequestHandler: fn => { request = fn! },
+    setPermissionCheckHandler: fn => { check = fn! }
+  })
+  let url = 'https://a.test/page'
+  const guest = Object.assign(new EventEmitter(), { getURL: () => url, isDestroyed: () => false }) as unknown as Electron.WebContents
+  const answers: Array<(value: boolean) => void> = []
+  register(guest, message => {
+    assert.ok(message.includes(new URL(url).origin))
+    return new Promise(resolve => answers.push(resolve))
+  })
+  const ask = (permission: Parameters<typeof request>[1]) => new Promise<boolean>(resolve =>
+    request(guest, permission, resolve, { requestingUrl: url, isMainFrame: true, mediaTypes: ['video'] }))
+  const camera = () => check(guest, 'media', url, { isMainFrame: true, mediaType: 'video' })
+  assert.equal(camera(), false)
+  const a = ask('media'), b = ask('media')
+  assert.equal(answers.length, 1)
+  answers.shift()!(true)
+  assert.deepEqual(await Promise.all([a, b]), [true, true])
+  assert.equal(camera(), true)
+  assert.equal(check(guest, 'media', url, { isMainFrame: true, mediaType: 'audio' }), false)
+  assert.equal(check(null, 'media', url, { isMainFrame: true, mediaType: 'video' }), false)
+  assert.equal(await ask('fullscreen'), true)
+  assert.equal(await ask('usb'), false)
+  const location = ask('geolocation')
+  guest.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  assert.equal(await location, false)
+  answers.shift()!(true)
+  url = 'https://b.test/'
+  guest.emit('did-navigate', {}, url)
+  assert.equal(camera(), false)
+  const clipboard = ask('clipboard-read'), notifications = ask('notifications')
+  assert.equal(answers.length, 2)
+  guest.emit('destroyed')
+  assert.deepEqual(await Promise.all([clipboard, notifications]), [false, false])
 })

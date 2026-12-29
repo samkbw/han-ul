@@ -52,10 +52,11 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
   onOpen?: (url: string) => void; tab: Tab; onUpdate?: (url?: string, title?: string) => void; local?: { revision: number }
 }) {
   const url = (tab.state as { url: string }).url
-  const [src, setSrc] = useState(url)
+  const restoredFile = !local && /^file:/i.test(url)
+  const [src, setSrc] = useState(restoredFile ? '' : url)
   const [address, setAddress] = useState(url)
   const [status, setStatus] = useState<Status>({ ready: false, canGoBack: false, canGoForward: false })
-  const [error, setError] = useState('')
+  const [error, setError] = useState(restoredFile ? t('main:previewAddress') : '')
   const browser = !local && tab.kind === 'browser'
   const bookmarks = useBookmarks(browser, setError)
   const icon = useRef<string | undefined>(undefined)
@@ -147,6 +148,7 @@ export function BrowserTab({ tab, onUpdate, local, onOpen }: {
   const go = (input: string) => {
     let next: string
     try { next = addressOrSearch(input) } catch (e) { setError(errText(e)); return }
+    if (next.startsWith('file:')) { onOpen?.(next); return }
     setError('')
     console.info(`[브라우저] ${tab.id} navigate`)
     if (!src) { setSrc(next); return }

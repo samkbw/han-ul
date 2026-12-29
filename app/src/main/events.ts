@@ -20,7 +20,10 @@ export interface AppEvents {
 const emitter = new EventEmitter()
 export const events = {
   emit<K extends keyof AppEvents>(name: K, value: AppEvents[K]): void {
-    log.debug('events', `${name} ${JSON.stringify(value)}`)
+    const ids = Object.entries(value).filter(([key, id]) =>
+      (key === 'id' || key.endsWith('Id')) && typeof id === 'string' &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+    log.debug('events', [name, ...ids.map(([key, id]) => `${key}=${id}`)].join(' '))
     emitter.emit(name, value)
   },
   on<K extends keyof AppEvents>(name: K, listener: (value: AppEvents[K]) => void): () => void {

@@ -31,10 +31,20 @@ export function realAbsolute(full: string): string {
   return path.join(realpathSync.native(probe), ...missing)
 }
 
+export function isLocal(value: string): boolean {
+  return process.platform !== 'win32' || /^[a-z]:[\\/][^:]*$/i.test(value)
+}
+
+export function isLocalOrInProject(root: string, target: string): boolean {
+  return isLocal(target) || (!isLocal(root) && isInside(root, target))
+}
+
 export function resolveFile(root: string, input: string): { absolutePath: string; outside: boolean; relPath: string } {
   if (typeof input !== 'string' || input.includes('\0') || /:(?![\\/])/.test(input)) throw new PathEscapeError(String(input))
   const realRoot = realAbsolute(root)
-  const absolutePath = realAbsolute(path.resolve(realRoot, input))
+  const target = path.resolve(realRoot, input)
+  if (!isLocalOrInProject(realRoot, target)) throw new Error(t('ai:localOnly'))
+  const absolutePath = realAbsolute(target)
   return { absolutePath, outside: !isInside(realRoot, absolutePath), relPath: toRel(realRoot, absolutePath) }
 }
 

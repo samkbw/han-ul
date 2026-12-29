@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import type { PreviewFileTarget, ResultTarget } from '../../shared/ipc-types'
 import { realFs } from '../fs/realFs'
 import { resolveFile } from '../projects/paths'
-import { browserUrl, openUrlRoute } from './url'
+import { targetUrl } from '../../shared/browserUrl'
+import { browserUrl, webUrl, openUrlRoute } from './url'
 
 type ResultWindow = { id: number }
 type ResultPorts<W extends ResultWindow> = {
@@ -21,7 +22,7 @@ type OpenProjectResult = { opened: false; reason: 'advanced_mode_required' | 'pr
 export async function openProjectResult<W extends ResultWindow>(name: 'open_url' | 'open_preview', input: unknown, external: boolean, projectId: string | undefined, ports: ResultPorts<W>): Promise<OpenProjectResult> {
   if (typeof input !== 'string' || !input.trim()) throw new Error(t('ai:enterAddress'))
   if (name === 'open_url' && external) {
-    const url = browserUrl(input)
+    const url = webUrl(browserUrl(input))
     await ports.external(url)
     return { opened: true, kind: 'external', url }
   }
@@ -33,9 +34,9 @@ export async function openProjectResult<W extends ResultWindow>(name: 'open_url'
   let target: ResultTarget
   if (name === 'open_preview') target = { kind: 'preview', ...await ports.preview(win, input) }
   else {
-    const url = browserUrl(input)
+    const url = targetUrl(input)
     const file = url.startsWith('file:') ? fileURLToPath(url) : undefined
-    target = file && markdown(file) ? { kind: 'preview', ...await ports.preview(win, file) } : { kind: 'browser', url }
+    target = file ? { kind: 'preview', ...await ports.preview(win, file) } : { kind: 'browser', url }
   }
   const tabId = await ports.open(win, target)
   return { opened: true, ...target, projectId, windowId: win.id, tabId }

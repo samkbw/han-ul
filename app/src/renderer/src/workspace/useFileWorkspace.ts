@@ -56,7 +56,14 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     dispatchAll({ type: 'selectKind', kind, inPane })
   }
   const newBrowserTab = (url: string) => ({ kind: 'browser' as const, key: url, title: url, state: { url } })
-  const openBrowser = (url: string) => workspace.open(newBrowserTab(url))
+  const previewAddress = (url: string) => {
+    if (!/^file:/i.test(url)) return false
+    if (projectId) void api.invoke('browser.preparePreview', projectId, url).then(target => {
+      if (current.current.projectId === projectId) showFilePreview(target.path, target, 'user')
+    }).catch(e => onError(errText(e)))
+    return true
+  }
+  const openBrowser = (url: string) => { if (!previewAddress(url)) workspace.open(newBrowserTab(url)) }
   const placeWorkspace = useCallback((command: Placement) => {
     const ws = current.current.store
     const started = performance.now()
@@ -113,7 +120,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
   useEffect(() => {
     const off = api.onBrowser(e => {
     if (e.type === 'open') {
-      current.current.store.open(newBrowserTab(e.url))
+      openBrowser(e.url)
     } else if (e.type === 'openResult') setResults(events => [...events, e])
     else if (e.type === 'viewTab') {
       const ws = current.current.store
@@ -230,7 +237,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
   }
   /** 빈 새 탭(주소창에 입력해 연다). 같은 주소 탭 찾기에 걸리지 않게 따로 key를 준다. */
-  const newBrowser = (group?: string, url = '') => { console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: url || translate('workspace:newTab'), state: { url } }, { preview: false, group }) }
+  const newBrowser = (group?: string, url = '') => { if (previewAddress(url)) return; console.info('[작업 영역] browser new tab'); workspace.open({ kind: 'browser', key: `new:${crypto.randomUUID()}`, title: url || translate('workspace:newTab'), state: { url } }, { preview: false, group }) }
   const openSequence = useRef(0)
   const pendingOpen = useRef<{ pid: string; path: string; outside: boolean; preview: boolean; place?: Place }[]>([])
   const snapshot = useRef<{ project: string; state: WorkspaceState } | null>(null)
@@ -245,7 +252,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     const activity = initialWorkspace().kinds.activity
     for (const tab of Object.values(tabs)) if (tab.kind === 'activity') delete tabs[tab.id]
     void api.invoke('workspace.setState', project, { ...state, tabs, kinds: { ...state.kinds, activity }, expanded: undefined })
-      .catch(e => { console.error('[작업 영역] 탭 저장 오류', e); onError(translate('workspace:tabSaveFailed', { error: errText(e) })) })
+      .catch(e => { console.error('[작업 영역] 탭 저장 오류', e); onError(translate('workspace:tabSaveFailed')) })
   }
   const scheduleSave = () => {
     clearTimeout(saving.current)
@@ -522,5 +529,5 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     workspace, dispatchAll, placeWorkspace, selectWorkspaceKind, scheduleSave, previewFile, previewDiff, previewCode, workspaceProjectId, ready: !!workspaceProjectId,
     showSavedAddon, openFromActivity, openActivityFile: (path: string, outside?: boolean) => projectId && void open(projectId, path, outside, false, undefined, true),
     openActivityPreview: (path: string, state: WorkspacePreviewState) => showFilePreview(path, state, 'user', 'activity'),
-    openActivityBrowser: (url: string) => openFromActivity(newBrowserTab(url)), refreshActivityBrowser }
+    openActivityBrowser: (url: string) => { if (!previewAddress(url)) openFromActivity(newBrowserTab(url)) }, refreshActivityBrowser }
 }
