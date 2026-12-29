@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { FsChangeEvent, GitChangeEvent } from '../../shared/ipc-types'
 import { forgetGitRepositories, invalidateGitRepositories } from '../fs/gitOps'
 import { errMsg, log } from '../log'
-import { repoDirectory, startWatch, type WatchSignal } from './watchCore'
+import { repoDirectory, startWatch, watchTime, type WatchSignal } from './watchCore'
 export { gitPart, gitWatched } from './watchCore'
 
 type Entry = { projectId: string; root: string; emit: (e: FsChangeEvent) => void; emitGit: (e: GitChangeEvent) => void; stopLocal?: () => Promise<void> }
@@ -50,11 +50,12 @@ function process_(): Child {
     pendingStops.clear()
     if (stopping) { log.info('watch', `process exit code=${code}`); return }
     // 예기치 않게 끝나면 다시 띄워 지금 감시 중인 폴더를 이어 감시한다
+    const since = watchTime()
     log.error('watch', `process exit code=${code}, restarting for ${current.size} window(s)`)
     setTimeout(() => {
       if (!stopping) for (const [key, entry] of current) {
         invalidateGitRepositories(entry.root)
-        process_().postMessage({ type: 'start', key, root: entry.root })
+        process_().postMessage({ type: 'start', key, root: entry.root, since })
       }
     }, 1000)
   })
@@ -70,12 +71,13 @@ export function watchProject(
   key = 'main',
   emitGit: (e: GitChangeEvent) => void = () => {}
 ): Promise<void> {
-  const run = queue.then(() => switchWatch(projectId, root, emit, key, emitGit))
+  const since = watchTime()
+  const run = queue.then(() => switchWatch(projectId, root, emit, key, emitGit, since))
   queue = run.catch(() => undefined)
   return run
 }
 
-async function switchWatch(projectId: string | null, root: string | null, emit: (e: FsChangeEvent) => void, key: string, emitGit: (e: GitChangeEvent) => void): Promise<void> {
+async function switchWatch(projectId: string | null, root: string | null, emit: (e: FsChangeEvent) => void, key: string, emitGit: (e: GitChangeEvent) => void, since: number): Promise<void> {
   const before = current.get(key)
   if (before?.projectId === projectId && before.root === root) return
   await stopOne(key)
@@ -83,8 +85,8 @@ async function switchWatch(projectId: string | null, root: string | null, emit: 
   const entry: Entry = { projectId, root, emit, emitGit }
   current.set(key, entry)
   stopping = false
-  if (inElectron) process_().postMessage({ type: 'start', key, root })
-  else entry.stopLocal = startWatch(root, signal => receive(key, signal))
+  if (inElectron) process_().postMessage({ type: 'start', key, root, since })
+  else entry.stopLocal = startWatch(root, signal => receive(key, signal), since)
   log.info('watch', `start ${root} (${key})`)
 }
 

@@ -8,7 +8,6 @@ import { gitPart, gitWatched, stopWatch, watchProject } from '../src/main/projec
 import { log } from '../src/main/log'
 import type { FsChangeEvent, GitChangeEvent } from '../src/shared/ipc-types'
 
-/** 감시가 준비되기 전에 만든 파일은 처음부터 있던 파일로 보므로 준비 신호를 기다린다 */
 const watchReady = (t: TestContext, dir: string) => new Promise<void>(resolve => {
   const info = log.info
   t.mock.method(log, 'info', (scope: string, message: string) => {
@@ -39,6 +38,24 @@ test('watcher reports relative changes, ignores node_modules/.git, keeps one wat
     writeFileSync(path.join(dir, 'b.txt'), 'b')
     await sleep(600)
     assert.equal(events.length, count)
+  } finally { await stopWatch(); await rm(dir, { recursive: true, force: true }) }
+})
+
+test('changes made while the watcher is starting are reported, older files are not', async t => {
+  const root = path.resolve(__dirname, '../.tmp-test'); mkdirSync(root, { recursive: true })
+  const dir = mkdtempSync(path.join(root, '.watch-'))
+  mkdirSync(path.join(dir, 'sub'))
+  for (const name of ['old.txt', 'open.html', 'sub/old.txt']) writeFileSync(path.join(dir, name), '1')
+  await sleep(20)
+  const events: FsChangeEvent[] = []
+  try {
+    const ready = watchReady(t, dir)
+    const watching = watchProject('p', dir, e => events.push(e))
+    await sleep(2)
+    writeFileSync(path.join(dir, 'open.html'), '2'); writeFileSync(path.join(dir, 'new.txt'), '1')
+    await Promise.all([watching, ready])
+    await sleep(400)
+    assert.deepEqual([...new Set(events.map(e => `${e.kind} ${e.relPath}`))].sort(), ['add new.txt', 'change open.html'])
   } finally { await stopWatch(); await rm(dir, { recursive: true, force: true }) }
 })
 

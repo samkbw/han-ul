@@ -1,6 +1,7 @@
 // 프로젝트 폴더 감시의 규칙과 chokidar 실행부. 앱에서는 별도 프로세스(watcherProcess.ts)에서, 시험(Node)에서는 바로 돈다.
 // node_modules·.git 제외. 단 각 저장소의 .git/HEAD·index·refs/** 는 'git 상태 바뀜' 신호로만 보낸다(파일 변경과 섞지 않음)
 import { watch } from 'chokidar'
+import type { Stats } from 'node:fs'
 import path from 'node:path'
 import type { FsChangeKind } from '../../shared/ipc-types'
 import { repoScanIgnores, repoSearchDepth } from '../fs/gitOps'
@@ -46,8 +47,11 @@ export type WatchSignal =
   | { type: 'ready'; ms: number }
   | { type: 'error'; message: string }
 
-/** root를 감시해 신호를 보낸다. 돌려준 함수로 멈춘다 */
-export function startWatch(root: string, send: (signal: WatchSignal) => void): () => Promise<void> {
+/** 감시를 요청한 시각. 파일 시각이 더 잘게 나뉘므로 밀리초를 올린다 */
+export const watchTime = () => Date.now() + 1
+
+/** root를 감시해 신호를 보낸다. 준비하는 동안 바뀐 것도 since(요청 시각)와 파일 시각을 견줘 보낸다. 돌려준 함수로 멈춘다 */
+export function startWatch(root: string, send: (signal: WatchSignal) => void, since = watchTime()): () => Promise<void> {
   const t0 = performance.now()
   const rules = new Map<string, ReturnType<typeof ignoreRules>>()
   const rulesFor = (parent: string) => {
@@ -71,14 +75,19 @@ export function startWatch(root: string, send: (signal: WatchSignal) => void): (
     return false
   }
   let open = true
+  let ready = false
   let fileEvents = Promise.resolve()
   const watcher = watch(root, {
-    ignoreInitial: true,
     ignored: (p: string) => ignoredPath(toRel(root, p)),
     awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 }
   })
-  for (const kind of KINDS) {
-    watcher.on(kind, (full: string) => {
+  for (const type of KINDS) {
+    watcher.on(type, (full: string, stats?: Stats) => {
+      let kind = type
+      if (!ready && stats && (kind === 'add' || kind === 'addDir') && stats.birthtimeMs < since) {
+        if (kind === 'addDir' || stats.ctimeMs < since) return
+        kind = 'change'
+      }
       const relPath = toRel(root, full)
       const g = IGNORED.test(relPath) ? gitPart(relPath) : null
       if (!g) {
@@ -105,6 +114,6 @@ export function startWatch(root: string, send: (signal: WatchSignal) => void): (
     })
   }
   watcher.on('error', e => send({ type: 'error', message: e instanceof Error ? e.message : String(e) }))
-  watcher.on('ready', () => send({ type: 'ready', ms: Math.round(performance.now() - t0) }))
+  watcher.on('ready', () => { ready = true; send({ type: 'ready', ms: Math.round(performance.now() - t0) }) })
   return () => { open = false; return watcher.close() }
 }

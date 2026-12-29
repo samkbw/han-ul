@@ -5,7 +5,7 @@ import { startWatch, type WatchSignal } from './watchCore'
 
 process.noAsar = true
 
-type Command = { type: 'start'; key: string; root: string } | { type: 'stop'; key: string }
+type Command = { type: 'start'; key: string; root: string; since: number } | { type: 'stop'; key: string }
 const port = process.parentPort
 const watching = new Map<string, () => Promise<void>>()
 
@@ -13,5 +13,5 @@ port.on('message', async ({ data }: { data: Command }) => {
   const stop = watching.get(data.key)
   if (stop) { watching.delete(data.key); await stop().catch(() => undefined) }
   if (data.type === 'stop') { port.postMessage({ key: data.key, signal: { type: 'stopped' } }); return }
-  watching.set(data.key, startWatch(data.root, (signal: WatchSignal) => port.postMessage({ key: data.key, signal })))
+  watching.set(data.key, startWatch(data.root, (signal: WatchSignal) => port.postMessage({ key: data.key, signal }), data.since))
 })
