@@ -539,7 +539,11 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const codexConnections = new CodexConnections(path.join(app.getPath('userData'), 'codex-features.json'), state => {
     registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'codexRemoteChanged', state }, version: 0 })
   })
-  accounts.closeSessions = async id => { await Promise.all([conversations.closeAccount(id), mcp.closeAccount(id), codexPlugins.closeAccount(id), codexConnections.close(id)]) }
+  accounts.closeSessions = async id => {
+    // CLI 종료 시 leaveCli가 리드를 다시 준비할 수 있어 대화는 그 뒤에 닫는다.
+    await terminalService.closeAccount(id)
+    await Promise.all([conversations.closeAccount(id), mcp.closeAccount(id), codexPlugins.closeAccount(id), codexConnections.close(id)])
+  }
   let shown!: () => void
   const windowShown = new Promise<void>(resolve => { shown = resolve })
   conversations.onStatusChanged = status => registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'statusChanged', status }, version: 0 })

@@ -227,3 +227,51 @@ test('메신저 방 대화는 메시지 카드(방 제목·답 미리보기)로 
   s.state.active = false; s.activity.leads = 0
   turn('c1'); s.advance(10000); assert.equal(s.shown[1].title, '✅ 모두 끝남') // 본창 대화는 작업 카드
 })
+
+test('알림 창 충돌이나 닫힘 뒤 새 창에는 새 카드만 보낸다', () => {
+  const { EventEmitter } = require('node:events')
+  const ipcMain = Object.assign(new EventEmitter(), { handle() {} })
+  const sent: string[][] = []
+  const windows: FakeWindow[] = []
+  class FakeWindow extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), {
+      send(_channel: string, items: { title: string }[]) { sent.push(items.map(item => item.title)) }
+    })
+    constructor() { super(); windows.push(this) }
+    loadFile() {}
+    loadURL() {}
+    isDestroyed() { return false }
+    destroy() {}
+  }
+  const popup = require.resolve('../src/main/notify/popup')
+  const saved = new Map<string, NodeModule | undefined>([[popup, require.cache[popup]]])
+  function stub(path: string, exports: object) {
+    const id = require.resolve(path)
+    saved.set(id, require.cache[id])
+    require.cache[id] = { ...module, id, loaded: true, exports } as NodeModule
+  }
+  try {
+    stub('electron', { BrowserWindow: FakeWindow, ipcMain })
+    stub('../src/main/display', { effectiveTheme: () => 'sky' })
+    stub('../src/main/notify/windowsHistory', { recordWindowsNotice() {} })
+    delete require.cache[popup]
+    const { initNotices, showNotice } = require(popup)
+    const { NOTICE_READY } = require('../src/shared/notice')
+    initNotices({})
+    const show = (title: string) => assert.ok(showNotice({ title, body: '' }, () => {}))
+    show('이전')
+    windows[0].webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+    show('새 알림')
+    windows[0].emit('closed')
+    ipcMain.emit(NOTICE_READY, { sender: windows[1].webContents })
+    windows[1].emit('closed')
+    show('다음')
+    ipcMain.emit(NOTICE_READY, { sender: windows[2].webContents })
+    assert.deepEqual(sent, [['새 알림'], ['다음']])
+  } finally {
+    for (const [id, entry] of saved) {
+      if (entry) require.cache[id] = entry
+      else delete require.cache[id]
+    }
+  }
+})

@@ -1,7 +1,7 @@
 // 터미널 패널(셸)과 CLI 화면(리드 AI의 원래 프로그램)을 띄운다.
 import { t } from '../../shared/i18n'
 import { accountEnv } from '../adapters/process'
-import type { Account, McpServerConfig } from '../adapters/types'
+import type { McpServerConfig } from '../adapters/types'
 import type { CliOpened, CliRequest, Conversation } from '../../shared/ipc-types'
 import { defaultAccount, type Conversations } from '../conversation'
 import type { DB } from '../store/db'
@@ -28,6 +28,18 @@ function codexResumeHook(args: string[]): void {
 export class TerminalService {
   /** CLI 답 상태(공식 훅으로만 안다). 훅이 없거나 아직 안 왔으면 unknown → 화면은 끄기 선택을 보인다. */
   private states = new Map<string, CliState>()
+  // 터미널 번호가 나오기 전부터 종료 이벤트까지 계정별로 추적한다.
+  private cliAccounts = new Map<Promise<CliOpened>, string>()
+
+  async closeAccount(accountId: string): Promise<void> {
+    const closing = []
+    for (const [opening, id] of this.cliAccounts) {
+      if (id !== accountId) continue
+      // 열기 실패는 openCli 호출자에게 전달되며 닫을 프로세스가 없다.
+      closing.push(opening.then(cli => this.terminals.close(cli.terminalId), () => undefined))
+    }
+    await Promise.all(closing)
+  }
   constructor(private db: DB, private terminals: Terminals, private conversations: Conversations, private userData: string, private rootOf: (projectId: string) => string,
     private bridge?: Bridge, private sessionChanged: (terminalId: string, conversation: Conversation) => void = () => undefined,
     private activityChanged: (conversationId: string, terminalId: string, running: boolean, unread: boolean) => void = () => undefined) {}
@@ -46,23 +58,19 @@ export class TerminalService {
     const conversationId = typeof request.conversationId === 'string' ? request.conversationId : undefined
     if (request.mode === 'resume' && !conversationId) throw new Error(t('main:noResume'))
     // 대화에 연결된 CLI는 그 대화 리드의 AI로 열린다(요청의 provider가 아님).
-    const leadProvider = conversationId ? this.conversations.leadAccount(conversationId)?.provider : undefined
-    return logOp('terminal', `cli open ${leadProvider ?? request.provider} ${request.mode} ${conversationId ?? 'draft'}`, async () => {
-      let account: Account, cwd: string, resumeId: string | undefined, servers: McpServerConfig[] = [], instructionsFile: string | undefined
+    const account = conversationId ? this.conversations.leadAccount(conversationId) : defaultAccount(this.db, request.provider)
+    if (!account) throw new Error(t('main:noLead'))
+    const opening: Promise<CliOpened> = logOp('terminal', `cli open ${account.provider} ${request.mode} ${conversationId ?? 'draft'}`, async () => {
+      let cwd: string, resumeId: string | undefined, servers: McpServerConfig[] = [], instructionsFile: string | undefined
       let handoff = '', linked: string | undefined
       const stateKey = { id: '' }
       if (request.mode === 'resume') {
         const target = await this.conversations.enterCli(conversationId!, () => this.terminals.close(stateKey.id))
-        account = target.account; cwd = target.cwd; resumeId = target.resumeId; servers = [target.server]; instructionsFile = target.instructionsFile
+        cwd = target.cwd; resumeId = target.resumeId; servers = [target.server]; instructionsFile = target.instructionsFile
         linked = target.route; handoff = target.handoff
       } else {
         cwd = this.rootOf(request.projectId)
-        if (conversationId) {
-          const lead = this.conversations.leadAccount(conversationId)
-          if (!lead) throw new Error(t('main:noLead'))
-          account = lead
-          servers = [await this.conversations.teamServer(conversationId)]
-        } else account = defaultAccount(this.db, request.provider)
+        if (conversationId) servers = [await this.conversations.teamServer(conversationId)]
       }
       const provider = account.provider
       // 이어 열 세션이 아직 공식 기록이 없어 새 세션으로 연 경우: 세션 번호는 CLI의 공식 훅(session_id)으로 받아 대화에 저장한다
@@ -147,6 +155,7 @@ export class TerminalService {
         const launch = resolveInteractiveCli(provider, args, env)
         const terminalId = this.terminals.open({ file: launch.executable, args: launch.args, env: launch.env, cwd, label: `cli ${provider}`, cols, rows, owner,
           onExit: () => {
+            this.cliAccounts.delete(opening)
             if (linked && this.cliState(stateKey.id) === 'busy') this.activityChanged(this.conversations.currentId(linked), stateKey.id, false, false)
             cleanupHook()
             if (linked) this.conversations.leaveCli(linked, true)
@@ -159,5 +168,8 @@ export class TerminalService {
         throw e
       }
     })
+    this.cliAccounts.set(opening, account.id)
+    try { return await opening }
+    catch (error) { this.cliAccounts.delete(opening); throw error }
   }
 }

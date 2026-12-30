@@ -57,7 +57,7 @@ class FakePty implements PtyLike {
 }
 function terminals() {
   const ptys: FakePty[] = [], events: TerminalEvent[] = [], killedTrees: number[] = []
-  const t = new Terminals(e => events.push(e), (file, args, opts) => { const p = new FakePty(file, args, opts); ptys.push(p); return p }, async pid => { killedTrees.push(pid) },
+  const t = new Terminals(e => events.push(e), (file, args, opts) => { const p = new FakePty(file, args, opts); p.pid += ptys.length; ptys.push(p); return p }, async pid => { killedTrees.push(pid) },
     // 가짜 PID는 실제 프로세스를 보면 안 된다(Windows는 PID 아래 2비트를 무시해 4321을 실제 4320으로 본다)
     pid => ptys.some(p => p.pid === pid && !p.killed))
   return { t, ptys, events, killedTrees }
@@ -399,4 +399,23 @@ test('login status is read once per account and refreshed only on login, logout 
 test('CLI run and exit state reaches the same chat tab activity path as the lead and workers', () => {
   const ipc = readFileSync(path.join(__dirname, '../src/main/ipc.ts'), 'utf8')
   assert.match(ipc, /new TerminalService\([\s\S]*?chatTabs\.activityChanged\(conversationId, terminalId, running, unread\)\)/)
+})
+
+test('계정 종료는 열려 있거나 여는 중인 해당 CLI의 종료만 기다린다', async () => {
+  const f = fixture()
+  const { t, ptys, events } = terminals()
+  try {
+    const service = f.createService()
+    const conversation = service.create(f.project.id, '대화', 'claude')
+    const accountId = service.leadAccount(conversation.id)!.id
+    const cli = new TerminalService(f.db, t, service, f.dir, () => f.cwd)
+    cli.openShell(f.project.id)
+    await cli.openCli({ projectId: f.project.id, provider: 'codex', mode: 'new' })
+    const draft = await cli.openCli({ projectId: f.project.id, provider: 'claude', mode: 'new' })
+    const opening = cli.openCli({ projectId: f.project.id, provider: 'codex', mode: 'new', conversationId: conversation.id })
+    await cli.closeAccount(accountId)
+    const linked = await opening
+    assert.deepEqual(ptys.map(p => p.killed), [0, 0, 1, 1])
+    assert.deepEqual(events.map(e => e.terminalId).sort(), [draft.terminalId, linked.terminalId].sort())
+  } finally { await t.closeAll(); await f.cleanup() }
 })

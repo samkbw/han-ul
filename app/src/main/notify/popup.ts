@@ -43,11 +43,21 @@ function create(): BrowserWindow {
     minimizable: false, maximizable: false, skipTaskbar: true, alwaysOnTop: true, focusable: false, hasShadow: false,
     webPreferences: { preload: join(__dirname, '../preload/notice.js'), contextIsolation: true, sandbox: false }
   })
-  w.on('closed', () => { if (win === w) { win = null; ready = false } })
+  const discard = () => {
+    if (win !== w) return
+    win = null
+    ready = false
+    items = []
+  }
+  w.on('closed', discard)
   // 알림 화면의 [알림] 로그를 앱 로그에 남긴다(테마 적용 확인 등)
   w.webContents.on('console-message', e => { if (e.message.startsWith('[알림]')) log.info('notify', e.message) })
   // 화면이 죽으면 창을 버리고 다음 알림 때 새로 만든다
-  w.webContents.on('render-process-gone', (_e, d) => { log.error('notify', `알림 창 종료: ${d.reason}`); if (win === w) { win = null; ready = false } if (!w.isDestroyed()) w.destroy() })
+  w.webContents.on('render-process-gone', (_e, d) => {
+    log.error('notify', `알림 창 종료: ${d.reason}`)
+    discard()
+    if (!w.isDestroyed()) w.destroy()
+  })
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (devUrl) void w.loadURL(`${devUrl}/notice.html`)
   else void w.loadFile(join(__dirname, '../renderer/notice.html'))
