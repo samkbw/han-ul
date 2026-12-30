@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { log } from '../log'
+import { errMsg, log } from '../log'
 import { withJournalLock } from './journal'
 import { readJournal, reconcileStage, stageComplete, type StageState } from './stageState'
 
@@ -56,6 +56,18 @@ function removeStage(folder: string): void {
     else unlinkSync(path)
   }
   rmdirSync(folder)
+}
+
+/** 준비된 미리 설치를 버린다(잠금 안에서 부른다). 도중에 꺼져도 반만 지운 것이 설치되지 않게 기록부터 지운다. */
+export function discardStage(file: string, live: string): void {
+  const current = readJournal(file)
+  if (current.installDir.toLowerCase() !== live.toLowerCase() || current.phase !== 'ready' || existsSync(live + '.old')) {
+    throw new Error(t('update:cleanupFailed'))
+  }
+  unlinkSync(file)
+  // 남은 폴더는 다음 미리 설치가 시작할 때 다시 지운다.
+  try { if (existsSync(live + '.new')) removeStage(live + '.new') }
+  catch (error) { log.warn('update', '버린 미리 설치 폴더 정리 오류: ' + errMsg(error)) }
 }
 
 function previousStage(file: string, live: string): StageState | null {

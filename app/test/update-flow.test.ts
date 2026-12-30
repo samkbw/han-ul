@@ -75,10 +75,9 @@ test('automatic checks start after 30 seconds and repeat one hour after completi
   assert.match(main, /const FIRST_CHECK_DELAY = 30 \* 1000/)
   assert.match(main, /const CHECK_INTERVAL = 60 \* 60 \* 1000/)
   assert.match(main, /const schedule = \(delay = FIRST_CHECK_DELAY\) => \{\s*cancelScheduledCheck\(\)/)
-  assert.match(main, /!app.isPackaged \|\| \(downloadedFile && !retryStaging\(\)\) \|\| staged \|\| quitting \|\| \(settings.mode !== 'default' && settings.mode !== 'start'\)\) return/)
+  assert.match(main, /!app.isPackaged \|\| quitting \|\| \(settings.mode !== 'default' && settings.mode !== 'start'\)\) return/)
   assert.match(main, /setTimeout\(async \(\) => \{\s*try \{ await check\(\) \}[\s\S]*?if \(checkTimer !== timer\) return\s*checkTimer = undefined\s*if \(settings.mode === 'default'\) schedule\(CHECK_INTERVAL\)\s*\}, delay\)/)
   assert.match(main, /if \(previous.mode !== settings.mode\) schedule\(\)/)
-  assert.match(main, /downloadedFile = info.downloadedFile\s*cancelScheduledCheck\(\)/)
   assert.match(main, /\n  schedule\(\)\s*app.on\('before-quit', \(\) => \{\s*quitting = true\s*cancelScheduledCheck\(\)/)
 })
 
@@ -93,7 +92,7 @@ test('staged replacement and normal installation use the appropriate exit paths'
   assert.match(update, /!restart && \(!settings.enableWindowsBackgroundUpdates \|\| stagingFailed\)/)
   assert.match(update, /let staged = previousStage\?\.phase === 'ready'/)
   assert.match(update, /staged && settings.mode !== 'none' && settings.enableWindowsBackgroundUpdates/)
-  assert.match(update, /if \(await launchReplacement\(restart\)\) \{\s*app.quit\(\)\s*return\s*\}\s*staged = false/)
+  assert.match(update, /if \(await launchReplacement\(restart, restart \|\| !!downloadedFile\)\) \{\s*app.quit\(\)\s*return\s*\}\s*staged = false/)
   assert.match(update, /installerFallback: true/)
   assert.match(update, /if \(staged\) \{\s*offerInstallerFallback\(error\)\s*if \(restart\) throw error\s*return/)
   assert.match(update, /const offerInstallerFallback = [\s\S]*?staged = false\s*stagingFailed = true\s*publish\(\{[^}]*installerFallback: true[^}]*preparing: false/)
@@ -185,7 +184,6 @@ test('a replacement failure is announced once and the next update check restages
   // 확인은 항상 최신 버전을 찾고, 받은 버전(update-downloaded)으로 다시 미리 설치한다.
   assert.doesNotMatch(update, /restage/)
   assert.match(update, /if \(retryStaging\(\)\) \{[\s\S]*?downloadedFile = undefined\s*stagingFailed = false\s*retrying = true\s*\}\s*checking = \(async \(\) => \{\s*publish\(\{ status: 'checking'[^}]*installerFallback: false \}\)\s*const result = await checkForUpdates\(\)/)
-  assert.match(update, /if \(\(!downloadedFile \|\| retryStaging\(\)\) && !staged && state.status !== 'downloading'\) void check\(\)/)
   assert.match(update, /downloadedFile = info.downloadedFile[\s\S]*?await prepareDownloadedUpdate\(info.downloadedFile, info.version\)/)
   // 미리 설치는 남은 실패 기록을 이유로 바로 실패하지 않고 .new를 지운 뒤 다시 시작한다.
   assert.doesNotMatch(staged, /state\?\.phase === 'failed' && state\.version === version\) throw/)

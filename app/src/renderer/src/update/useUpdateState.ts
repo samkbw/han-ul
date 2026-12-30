@@ -20,7 +20,7 @@ export function useUpdateState(popupHost = false): UpdateState | undefined {
     return () => {
       alive = false
       off()
-      if (popupHost) void api.updateState(false).catch(() => {})
+      if (popupHost) void api.updateState(false).catch(error => console.error('[업데이트] 창 등록 해제 오류', error))
     }
   }, [popupHost])
   return state

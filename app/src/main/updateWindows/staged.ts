@@ -2,13 +2,14 @@
 import { t } from '../../shared/i18n'
 import { app } from 'electron'
 import { execFile, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
+import { copyFile, rename } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { log, errMsg } from '../log'
 import { replaceJournal, withJournalLock } from './journal'
 
-import { prepareStage } from './stagePreparation'
+import { discardStage, prepareStage } from './stagePreparation'
 import { readJournal, reconcileStage, stageComplete, type StageState } from './stageState'
 
 const execute = promisify(execFile)
@@ -110,6 +111,31 @@ export async function stageUpdate(installer: string, version: string): Promise<b
   log.info('update', '미리 설치 완료 ' + Math.round(performance.now() - start) + 'ms')
   return true
 }
+/** 더 새 버전을 받기 전에 준비된 미리 설치를 버린다. 다른 곳이 상태를 쓰는 중이면 false */
+export function discardReadyStage(): boolean {
+  const start = performance.now()
+  try {
+    if (!withJournalLock(() => { discardStage(stateFile(), installDir()); return true })) throw new Error(t('update:busy'))
+    log.info('update', '준비된 미리 설치 버림 ' + Math.round(performance.now() - start) + 'ms')
+    return true
+  } catch (error) {
+    log.warn('update', '준비된 미리 설치 버리기 실패: ' + errMsg(error))
+    return false
+  }
+}
+/**
+ * 받은 설치 파일을 다음 차등 다운로드의 비교 기준(installer.exe)으로 둔다. electron-updater는 받을 때마다 짝인 current.blockmap을 바꾸는데,
+ * 일반 설치만 installer.exe를 바꾸므로 교체 방식에서는 앱이 맞춘다(공식 MacUpdater의 update.zip과 같은 방식).
+ */
+export async function keepComparisonInstaller(installer: string, folder = directory()): Promise<void> {
+  const start = performance.now()
+  const file = join(folder, 'installer.exe')
+  try {
+    await copyFile(installer, file + '.tmp')
+    await rename(file + '.tmp', file)
+    log.info('update', '비교용 설치 파일 갱신 ' + Math.round(performance.now() - start) + 'ms')
+  } catch (error) { log.warn('update', '비교용 설치 파일 갱신 오류(다음에는 전체를 받음): ' + errMsg(error)) }
+}
 // 실패 알림을 한 번만 띄우도록 같은 실패 기록에 알림 표시를 남긴다.
 export function markFailureNotified(failed: StageState): void {
   if (!app.isPackaged || process.platform !== 'win32' || !process.env.LOCALAPPDATA) return
@@ -122,7 +148,8 @@ export function markFailureNotified(failed: StageState): void {
 }
 // 교체는 미리 설치에 쓴 설치 파일(설치 폴더 밖 updater 폴더)의 교체 모드가 한다.
 // electron-updater가 설치 파일을 띄우는 방식(detached·stdio ignore·unref)과 같게 띄우고, 프로세스 시작을 확인한 뒤 앱을 끝낸다.
-export async function launchReplacement(restart: boolean, folder = directory(), probe = false): Promise<boolean> {
+// announced: 시작에 실패하면 앱이 바로 알리는지. 아니면 다음 실행에서 알린다.
+export async function launchReplacement(restart: boolean, announced = true, folder = directory(), probe = false): Promise<boolean> {
   const journal = join(folder, 'staged.json')
   const start = performance.now()
   log.info('update', '교체 설치 파일 실행 요청')
@@ -136,15 +163,8 @@ export async function launchReplacement(restart: boolean, folder = directory(), 
     const unchanged = (current: StageState) => JSON.stringify(current) === JSON.stringify(expected)
     if (!await supportsReplacement(installer)) {
       const discarded = withJournalLock(() => {
-        const current = readJournal(journal)
-        const live = probe ? expected.installDir : installDir()
-        if (!unchanged(current) ||
-            current.installDir.toLowerCase() !== live.toLowerCase() ||
-            current.phase !== 'ready' || existsSync(live + '.old')) {
-          throw new Error(t('update:cleanupFailed'))
-        }
-        rmSync(live + '.new', { recursive: true, force: true })
-        unlinkSync(journal)
+        if (!unchanged(readJournal(journal))) throw new Error(t('update:cleanupFailed'))
+        discardStage(journal, probe ? expected.installDir : installDir())
         return true
       }, probe ? folder : undefined)
       if (!discarded) throw new Error(t('update:busy'))
@@ -180,7 +200,7 @@ export async function launchReplacement(restart: boolean, folder = directory(), 
         if (current.phase === 'ready' && JSON.stringify(current) === JSON.stringify(state)) {
           current.phase = 'failed'
           current.reason = errMsg(error)
-          current.notified = true
+          current.notified = announced
           saveStage(current, journal)
         }
       }, probe ? folder : undefined)

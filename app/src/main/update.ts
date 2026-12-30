@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { errMsg, log } from './log'
 import { updateErrorText } from './updateError'
 import { isNoticeWindow, showNotice } from './notify/popup'
-import { launchReplacement, markFailureNotified, stageUpdate } from './updateWindows/staged'
-import type { StageState } from './updateWindows/stageState'
+import { discardReadyStage, keepComparisonInstaller, launchReplacement, markFailureNotified, stageUpdate } from './updateWindows/staged'
+import { newerVersion, type StageState } from './updateWindows/stageState'
 import { checkForUpdates } from './updateCheck'
 import { githubReleaseNotes } from './help'
 import { readSetting, saveSetting } from './store/settings'
@@ -21,6 +21,8 @@ import {
 
 const FIRST_CHECK_DELAY = 30 * 1000
 const CHECK_INTERVAL = 60 * 60 * 1000
+// VS Code와 같게: 재시작 직전 확인이 이 안에 끝나지 않으면 준비된 버전으로 재시작한다.
+const RESTART_CHECK_WAIT = 2000
 
 // Installer logs are written next to the pending installer, including the elevated pass.
 export function importInstallLog(): void {
@@ -115,6 +117,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     }
   }
   let started = 0
+  const elapsed = () => Math.round(performance.now() - started)
   let downloadStarted = 0
   let transferred: number | undefined
   let quitStarted: number | undefined
@@ -181,9 +184,47 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   let retrying = false
   // 미리 설치 실패 뒤의 확인은 정상 흐름처럼 최신 버전을 찾고, 받은 버전으로 처음부터 다시 미리 설치한다(stageUpdate가 failed·.new 정리).
   const retryStaging = () => stagingFailed && !!downloadedFile && settings.enableWindowsBackgroundUpdates
+  // electron-updater는 진행 중인 확인을 함께 쓰므로, 확인 이벤트는 온 시점에 준비된 버전이 있는지로 처리한다.
+  // 있으면 준비 상태를 그대로 두고(더 새 버전은 findNewer가 찾는다), 없으면 바로 받는다.
+  const hasReady = () => staged || !!downloadedFile
+  const startDownload = (version: string) => {
+    downloadStarted = performance.now()
+    transferred = undefined
+    publish({ status: 'downloading', version, percent: 0, message: undefined, installerFallback: false, preparing: false })
+    // 실패는 autoUpdater의 error 이벤트가 처리한다.
+    void autoUpdater.downloadUpdate().catch(() => {})
+  }
+  // 준비된 버전이 있을 때의 확인. 화면의 준비 상태는 그대로 두고 더 새 버전만 찾는다(VS Code의 overwrite 확인).
+  let newerCheck: Promise<string | undefined> | undefined
+  const findNewer = () => newerCheck ??= (async () => {
+    const ready = state.version
+    log.info('update', `준비된 ${ready ?? '?'}보다 새 버전 확인 시작`)
+    try {
+      const checked = await autoUpdater.checkForUpdates()
+      const found = checked?.isUpdateAvailable && ready && newerVersion(checked.updateInfo.version, ready) ? checked.updateInfo.version : undefined
+      log.info('update', `준비된 ${ready ?? '?'}보다 새 버전 ${found ?? '없음'} ${elapsed()}ms`)
+      return found
+    } catch { return undefined } // 오류는 autoUpdater의 error 이벤트가 기록한다.
+  })().finally(() => { newerCheck = undefined })
+  // 준비된 버전을 버리고 더 새 버전을 받는다. 받기 시작하면 pending이 비워져 준비된 버전은 더 설치할 수 없다.
+  const replaceReady = (version: string): boolean => {
+    if (staged && !discardReadyStage()) return false
+    log.info('update', `준비된 ${state.version} 대신 ${version} 받기`)
+    staged = false
+    downloadedFile = undefined
+    stagingFailed = false
+    startDownload(version)
+    return true
+  }
   const check = () => {
-    if (settings.mode === 'none' || (downloadedFile && (!retryStaging() || installing !== undefined)) || staged || quitting || state.status === 'downloading') return Promise.resolve()
+    if (settings.mode === 'none' || installing !== undefined || quitting || state.status === 'downloading' || state.status === 'staging') return Promise.resolve()
     if (checking) return checking
+    if (hasReady() && !retryStaging()) {
+      checking = findNewer().then(version => {
+        if (version && installing === undefined && !quitting && !sessionEnding && settings.mode !== 'none' && state.status === 'ready') replaceReady(version)
+      }).finally(() => { checking = undefined })
+      return checking
+    }
     if (retryStaging()) {
       log.info('update', '업데이트 확인: 실패한 미리 설치 뒤 최신 버전 다시 확인')
       downloadedFile = undefined
@@ -208,6 +249,16 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     // 다음 업데이트 확인(주기·수동) 때 남은 실패 기록과 .new를 정리하고 처음부터 다시 미리 설치한다.
     schedule(CHECK_INTERVAL)
   }
+  // 설치할 다운로드본이 없으면 설치 파일로 업데이트할 수 없으므로 처음부터 다시 받는다.
+  const redownload = async () => {
+    installing = undefined
+    staged = false
+    publish({ status: 'idle', version: undefined, preparing: false })
+    schedule()
+    await check()
+  }
+  let checkedBeforeRestart = false
+  let installRequested = false // 이 뒤의 error 이벤트는 새 버전 확인이 아니라 설치 실패다
   const install = async (restart: boolean, requestedAt = performance.now()) => {
     if (installing !== undefined || quitting || sessionEnding) return
     if (settings.mode === 'none' || (!downloadedFile && !staged) || state.status === 'staging' || (!restart && (!settings.enableWindowsBackgroundUpdates || stagingFailed))) {
@@ -217,6 +268,12 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     }
     installing = restart ? 'restart' : 'quiet'
     if (restart) publish({ preparing: true })
+    if (restart && !checkedBeforeRestart) {
+      checkedBeforeRestart = true
+      const newer = await Promise.race([findNewer(), new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), RESTART_CHECK_WAIT))])
+      if (quitting || sessionEnding) { installing = undefined; publish({ preparing: false }); return }
+      if (newer && replaceReady(newer)) { installing = undefined; return }
+    }
     if (!await prepareExit()) {
       installing = undefined
       publish({ preparing: false })
@@ -228,18 +285,15 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       if (installing === undefined) return
       if (sessionEnding || quitting) { resumeEditing(); closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
       if (staged) {
-        if (await launchReplacement(restart)) {
+        if (await launchReplacement(restart, restart || !!downloadedFile)) {
           app.quit()
           return
         }
         staged = false
         if (!downloadedFile) {
-          installing = undefined
-          publish({ status: 'idle', version: undefined, preparing: false })
           if (restart) {
             resumeEditing()
-            schedule()
-            await check()
+            await redownload()
           } else app.quit()
           return
         }
@@ -251,11 +305,18 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       if (!downloadedFile) throw new Error(t('update:missingInstaller'))
       writeFileSync(downloadedFile + '.hanul-exit', String(process.pid), 'utf8')
       log.info('update', `${restart ? '다시 시작' : '일반 종료'} 설치 요청 ${Math.round(performance.now() - t0)}ms`)
+      installRequested = true
       autoUpdater.quitAndInstall(true, restart)
     } catch (error) {
       installing = undefined
       closeUpdateProgress()
       log.error('update', `설치 요청 오류 ${Math.round(performance.now() - t0)}ms: ${errMsg(error)}`)
+      if (staged && !downloadedFile) {
+        if (!restart) { app.quit(); return }
+        resumeEditing()
+        await redownload()
+        throw error
+      }
       if (restart || staged) resumeEditing()
       if (staged) {
         offerInstallerFallback(error)
@@ -284,7 +345,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     allowed(event)
     if (settings.mode === 'none' || installing !== undefined || quitting || releaseOwner === event.sender.id) return
     openPopup(event.sender.id)
-    if ((!downloadedFile || retryStaging()) && !staged && state.status !== 'downloading') void check()
+    void check()
   })
   const cancelScheduledCheck = () => {
     clearTimeout(checkTimer)
@@ -292,7 +353,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   }
   const schedule = (delay = FIRST_CHECK_DELAY) => {
     cancelScheduledCheck()
-    if (!app.isPackaged || (downloadedFile && !retryStaging()) || staged || quitting || (settings.mode !== 'default' && settings.mode !== 'start')) return
+    if (!app.isPackaged || quitting || (settings.mode !== 'default' && settings.mode !== 'start')) return
     const timer = setTimeout(async () => {
       try { await check() }
       catch (error) { log.error('update', `예약 확인 오류: ${errMsg(error)}`) }
@@ -309,7 +370,6 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     const next = normalizeUpdateSettings({ ...settings, ...patch })
     saveSetting(db, 'update.settings', JSON.stringify(next))
     settings = next
-    autoUpdater.autoDownload = settings.mode !== 'none'
     log.info('update', `설정 변경 ${JSON.stringify(settings)}`)
     if (!settings.showReleaseNotes) {
       releaseNotes = undefined
@@ -362,14 +422,15 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       log.info('update', 'Windows 세션 종료')
       if (staged && settings.mode !== 'none' && settings.enableWindowsBackgroundUpdates && installing === undefined) {
         installing = 'quiet'
-        void launchReplacement(false).then(launched => {
+        void launchReplacement(false, !!downloadedFile).then(launched => {
           if (launched) return
           staged = false
           installing = undefined
         }).catch(error => {
           installing = undefined
           log.error('update', errMsg(error))
-          offerInstallerFallback(error)
+          if (downloadedFile) offerInstallerFallback(error)
+          else { staged = false; publish({ status: 'idle', version: undefined }); schedule() }
         })
       }
     })
@@ -379,32 +440,33 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
   if (!app.isPackaged) return
 
   importInstallLog()
-  autoUpdater.autoDownload = settings.mode !== 'none'
+  // 준비된 버전을 버린 뒤에만 받아야 하므로 받기는 startDownload가 직접 시작한다.
+  autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.logger = {
     info: message => log.info('updater', updaterLog(message)),
     warn: message => log.warn('updater', updaterLog(message)),
     error: message => log.error('updater', updaterLog(message))
   }
-  const elapsed = () => Math.round(performance.now() - started)
   autoUpdater.on('checking-for-update', () => {
     autoUpdater.allowPrerelease = settings.allowPrerelease
     started = performance.now()
+    if (hasReady()) return
     publish({ status: 'checking' })
     log.info('update', '확인 시작')
   })
   autoUpdater.on('update-available', info => {
+    if (hasReady()) return
     if (settings.mode === 'none') { publish({ status: 'idle' }); return }
-    downloadStarted = performance.now()
-    transferred = undefined
-    publish({ status: 'downloading', version: info.version, percent: 0 })
     log.info('update', `새 버전 ${info.version} 확인 ${elapsed()}ms`)
+    startDownload(info.version)
   })
   autoUpdater.on('download-progress', progress => {
     transferred = progress.transferred
     publish({ percent: progress.percent })
   })
   autoUpdater.on('update-not-available', () => {
+    if (hasReady()) return
     publish({ status: 'latest', version: undefined })
     log.info('update', `최신 버전 ${elapsed()}ms`)
   })
@@ -450,16 +512,18 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       publish({ status: 'idle', version: undefined, percent: undefined })
       return
     }
-    downloadedFile = info.downloadedFile
-    cancelScheduledCheck()
     log.info('update', `다운로드 완료 ${info.version} ${Math.round(performance.now() - downloadStarted)}ms (확인 포함 ${elapsed()}ms, 전송 ${transferred ?? '캐시 또는 미집계'} bytes)`)
     const notes = typeof info.releaseNotes === 'string' ? info.releaseNotes : info.releaseNotes?.map(entry => entry.note ?? '').join('\n\n') ?? ''
     try { saveSetting(db, 'update.releaseNotes', JSON.stringify({ version: info.version, notes })) }
     catch (error) { log.warn('update', `변경 내용 저장 오류: ${errMsg(error)}`) }
+    await keepComparisonInstaller(info.downloadedFile)
+    downloadedFile = info.downloadedFile
     await prepareDownloadedUpdate(info.downloadedFile, info.version)
   })
   autoUpdater.on('error', error => {
     log.error('update', `오류 ${elapsed()}ms: ${updaterLog(error)}`)
+    if (hasReady() && !installRequested) return
+    installRequested = false
     if (installing !== undefined && !quitting) {
       const quiet = installing === 'quiet'
       installing = undefined
@@ -468,7 +532,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       closeUpdateProgress()
       publish({ status: 'ready', deferred: false, preparing: false, message: errMsg(error) })
       openReady()
-    } else if (!downloadedFile) publish({ status: 'error', message: updateErrorText(error) })
+    } else if (!hasReady()) publish({ status: 'error', message: updateErrorText(error) })
   })
   resumeUpdates = () => {
     quitting = false

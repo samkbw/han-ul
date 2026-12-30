@@ -202,7 +202,7 @@ test('an installer without replacement protocol 2 is discarded before launch', {
     }))
     const child = spawnSync(require('electron') as string, ['--require', require.resolve('tsx/cjs'), '-e', `
       const { launchReplacement } = require('./src/main/updateWindows/staged.ts')
-      launchReplacement(true, process.env.HANUL_PROBE_FOLDER, true).then(
+      launchReplacement(true, true, process.env.HANUL_PROBE_FOLDER, true).then(
         launched => require('node:assert/strict').equal(launched, false)
       ).catch(error => { console.error(error); process.exitCode = 1 })
     `], { windowsHide: true, encoding: 'utf8', env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', HANUL_PROBE_FOLDER: folder } })
@@ -849,7 +849,7 @@ app.whenReady().then(async () => {
   const reached = new Promise(resolve => {
     const watcher = watch(${JSON.stringify(updater)}, () => { if (waiting()) { watcher.close(); resolve() } })
   })
-  await launchReplacement(true, ${JSON.stringify(updater)}, true)
+  await launchReplacement(true, true, ${JSON.stringify(updater)}, true)
   if (!waiting()) await reached
   const inspected = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ${JSON.stringify(inspect)}],
     { windowsHide: true, encoding: 'utf8', env: { ...process.env, HANUL_INSTALLER: ${JSON.stringify(installer)}, HANUL_MAIN_PID: String(process.pid), HANUL_MAIN_EXE: process.execPath } })

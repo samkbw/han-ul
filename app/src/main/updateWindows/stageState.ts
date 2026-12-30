@@ -9,7 +9,10 @@ const updater = createRequire(__filename).resolve('electron-updater')
 const semver = createRequire(updater)('semver') as {
   valid(version: string): string | null
   lte(left: string, right: string): boolean
+  gt(left: string, right: string): boolean
 }
+export const newerVersion = (version: string, than: string): boolean =>
+  !!semver.valid(version) && !!semver.valid(than) && semver.gt(version, than)
 
 export interface StageState {
   installDir: string
