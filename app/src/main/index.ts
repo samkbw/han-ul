@@ -487,14 +487,7 @@ app.whenReady().then(async () => {
   if (!primary) return
   nativeTheme.themeSource = 'system'
   await initStartupLanguage()
-  try {
-    db = openDb(join(app.getPath('userData'), 'han-ul.db'))
-  } catch (e) {
-    log.error('app', `DB open failed, quitting: ${errMsg(e)}`)
-    closeUpdateProgress()
-    app.quit()
-    return
-  }
+  db = openDb(join(app.getPath('userData'), 'han-ul.db'))
   log.info('i18n', 'initializing')
   await initAppLanguage(db)
   registerLanguageIpc()
@@ -603,6 +596,7 @@ app.whenReady().then(async () => {
 }).catch(e => {
   // 시작 중 오류: 창 없이 프로세스만 남지 않게 알리고 끝낸다
   log.error('app', `startup failed, quitting: ${e instanceof Error && e.stack ? e.stack : errMsg(e)}`)
+  closeUpdateProgress()
   dialog.showErrorBox(t('main:startupFailed'), errMsg(e))
   exiting = true
   app.exit(1)
