@@ -120,6 +120,43 @@ test('failed worker reports its error and an explicit follow-up resumes the save
   } finally { await runtime.close(); await f.cleanup() }
 })
 
+for (const logoutFirst of [false, true]) {
+  test(`removing a worker cancels its question and releases files (logout first: ${logoutFirst})`, async () => {
+    const f = setup()
+    try {
+      const accounts = f.service['accounts'], runtime = f.service.orchestra
+      accounts.confirm = async () => true
+      accounts.closeSessions = id => f.service.closeAccount(id)
+      Object.assign(f.adapters.codex, { logout: async () => {} })
+      const extra = await accounts.add('codex')
+      const { taskIds: [taskId] } = runtime.dispatch(f.id, [{ ...input, worker: extra.id }])
+      await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+      const response = await postMcp(f.adapters.codex.opens[0].mcpServers![0], {
+        jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'ask_lead', arguments: { question: 'Which line?' } }
+      })
+      await response.text()
+      f.adapters.codex.sessions[0].emit({ t: 'done', text: '' })
+      await waitFor(() => runtime.status(f.id, taskId)[0].status === 'question')
+      const stopped: string[] = []
+      runtime.onProgress = ({ taskId, event }) => {
+        if (taskId && event.t === 'idle' && event.status === 'stopped') stopped.push(taskId)
+      }
+      if (logoutFirst) {
+        assert.equal(await accounts.logout(extra.id), true)
+        assert.equal(runtime.taskActivity().questions, 1)
+        assert.deepEqual(stopped, [])
+        assert.throws(() => runtime.dispatch(f.id, [input]), /File already assigned/)
+      }
+      assert.equal(await accounts.remove(extra.id), true)
+      assert.equal(runtime.status(f.id, taskId)[0].status, 'cancelled')
+      assert.equal(runtime.taskActivity().questions, 0)
+      assert.deepEqual(stopped, [taskId])
+      const { taskIds: [next] } = runtime.dispatch(f.id, [input])
+      await runtime.cancel(f.id, next)
+    } finally { await f.cleanup() }
+  })
+}
+
 test('worker question reaches lead; popup includes account and title; read-only and file conflicts are enforced', async () => {
   const f = setup(), messages: TaskMessage[] = []
   const permissions = new PermissionQueue(() => {})

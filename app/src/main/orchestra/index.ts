@@ -1030,6 +1030,17 @@ export class Orchestra {
   accountWork(accountId: string): WorkActivity {
     return combineWorkActivity([...this.workers.keys()].flatMap(id => this.taskAccountId(id) === accountId ? [this.taskWork(id)] : []))
   }
+  /** 계정 제거 시 이전 로그아웃으로 프로세스가 닫힌 질문까지 취소한다. */
+  async cancelAccountQuestions(accountId: string): Promise<void> {
+    const questions = this.db.prepare("SELECT id, conversation_id, title FROM tasks WHERE worker_account_id=? AND status='question'")
+      .all(accountId) as Pick<Task, 'id' | 'conversation_id' | 'title'>[]
+    for (const { id: taskId, conversation_id: conversationId, title } of questions) {
+      await this.cancel(conversationId, taskId)
+      log.info('orchestra', `cancel question ${taskId} on account removal ${accountId}`)
+      this.onProgress({ conversationId, taskId, taskTitle: title, event: { t: 'idle', status: 'stopped' }, version: 0 })
+      events.emit('task.finished', { conversationId, taskId, title, status: 'cancelled' })
+    }
+  }
   /** 이 계정의 워커 작업을 멈추고 프로세스를 닫는다(계정 연결 끊기·지우기 전) */
   async closeAccount(accountId: string): Promise<void> {
     for (const worker of [...this.workers.values()].filter(w => w.account?.id === accountId || w.task.worker_account_id === accountId)) {

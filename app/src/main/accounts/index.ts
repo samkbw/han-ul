@@ -1,7 +1,6 @@
 import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { isDefaultHome } from './loginInfo'
 import type { LoginInfo, ProviderStatus } from '../../shared/ipc-types'
 import path from 'node:path'
@@ -10,7 +9,7 @@ import { usageKnown } from '../../shared/usageWindows'
 import { claudeUsageResetAt } from '../adapters/claude'
 import { defaultAccount } from '../conversation'
 import { normalizeModels } from '../conversation/handoff'
-import { log, logOp, logOpSync } from '../log'
+import { errMsg, log, logOp, logOpSync } from '../log'
 import type { DB } from '../store/db'
 import { events } from '../events'
 import { addedAccountAlias, assertAliasFree, cleanAlias } from './alias'
@@ -41,6 +40,7 @@ export class Accounts {
   confirm: (message: string, action: string) => Promise<boolean> = async () => false
   /** 이 계정의 열린 세션(리드·맡은 일)을 멈추고 닫는다 */
   closeSessions: (accountId: string) => Promise<void> = async () => undefined
+  cancelQuestions: (accountId: string) => Promise<void> = async () => undefined
   /** 계정을 지운 뒤(명령 목록 등 기억 지우기) */
   onRemoved: (accountId: string) => void = () => undefined
   constructor(private db: DB, private userData: string, private adapters: Record<Provider, Adapter>) {}
@@ -169,23 +169,28 @@ export class Accounts {
     }).finally(() => { this.forgetLogin(id); this.forgetUsage(id); events.emit('account.changed', { accountId: id }) })
     return true
   }
-  /** 계정 지우기(추가 계정만): 확인 → 세션 닫기 → 연결 끊기 → 목록에서 뺌. 대화 기록은 남는다(총괄은 '지워진 계정') */
+  /** 계정 지우기(추가 계정만): 확인 → 세션 닫기 → 연결 끊기 → 목록에서 뺌. 계정 폴더와 대화 기록은 PC에 남는다.
+   * 연결을 끊지 못하면 지우지 않는다. 공식 도구가 없으면 로그인 정보가 남을 수 있음을 묻고 뺀다 */
   async remove(id: string): Promise<boolean> {
     const account = this.get(id)
     if (isDefaultHome(account)) throw new Error(t('main:defaultAccount'))
-    if (!(await this.confirm(t('main:removeAccountConfirm', { name: account.name }), t('main:removeAccount')))) {
+    const adapter = this.adapters[account.provider], provider = account.provider === 'claude' ? 'Claude' : 'Codex'
+    const { installed } = await adapter.checkInstalled()
+    if (!(await this.confirm(t(installed ? 'main:removeAccountConfirm' : 'main:removeAccountNoTool', { name: account.name, provider }), t('main:removeAccount')))) {
       log.info('accounts', `remove ${id} cancelled`); return false
     }
     await logOp('accounts', `remove ${id}`, async () => {
       await this.closeSessions(id)
-      // 로그인한 적 없으면 logout이 실패할 수 있다: 목록에서 빼는 것은 계속한다
-      await this.adapters[account.provider].logout?.(account).catch(e => log.warn('accounts', `remove ${id} logout: ${String(e)}`))
+      if (installed) {
+        try { await adapter.logout?.(account) }
+        catch (e) {
+          this.forgetLogin(id)
+          throw new Error(t('main:removeAccountFailed', { error: errMsg(e) }))
+        }
+      } else log.warn('accounts', `remove ${id} without logout: ${provider} not runnable`)
+      await this.cancelQuestions(id)
       this.db.prepare('DELETE FROM accounts WHERE id=?').run(id)
       this.forgetLogin(id); this.forgetUsage(id); this.onRemoved(id)
-      // 앱이 만든 계정 폴더(userData/accounts/<id>)만 지운다. 그 밖(~/.claude 등)은 절대 지우지 않는다
-      const owned = path.resolve(this.userData, 'accounts', id)
-      if (path.resolve(account.home).toLowerCase() === owned.toLowerCase()) await rm(owned, { recursive: true, force: true })
-      else log.info('accounts', `remove ${id}: home kept ${account.home}`)
       events.emit('account.changed', { accountId: id })
     })
     return true

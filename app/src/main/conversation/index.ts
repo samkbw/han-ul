@@ -197,6 +197,7 @@ export class Conversations {
     this.orchestra.workerImages = (id, prompt) => [...this.runningFor(id)?.workerImageAttachments?.values() ?? []]
       .filter(image => prompt.includes(JSON.stringify(image.path)) || prompt.includes(image.path))
     this.orchestra.resolve = id => this.aliases.resolve(id)
+    this.accounts.cancelQuestions = id => this.orchestra.cancelAccountQuestions(id)
     this.orchestra.lookup = id => { const ref = this.refs.get(id); return ref ? { cwd: ref.cwd, leadId: ref.account.id, projectId: ref.projectId, sessionId: ref.sessionId } : undefined }
     this.orchestra.delivered = (id, message) => this.markDelivered(id, message)
     this.orchestra.onDispatch = (id, title, taskId) => {

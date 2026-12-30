@@ -3,7 +3,8 @@ import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import type { Adapter } from '../src/main/adapters/types'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -105,18 +106,28 @@ test('default account logout needs confirmation; sessions close before logout; d
     assert.deepEqual(order, [`close ${main.id}`, `logout ${main.id}`])
     // 기본 계정은 지울 수 없고, 홈 폴더(~/.claude)는 건드리지 않는다
     await assert.rejects(accounts.remove(main.id), /기본 계정은 지울 수 없습니다/)
-    // 추가 계정: 확인 없이 연결 끊기, 지우면 앱 폴더만 지우고 대화 기록은 남긴다
+    // 추가 계정: 확인 없이 연결 끊기, 계정을 지워도 대화 기록은 남긴다
     const extra = await accounts.add('codex')
+    const history = path.join(extra.home, 'sessions', 'chat.jsonl')
+    mkdirSync(path.dirname(history), { recursive: true })
+    writeFileSync(history, '{}')
     asked.length = 0; order.length = 0
     assert.equal(await accounts.logout(extra.id), true)
     assert.equal(asked.length, 0)
     assert.ok(existsSync(extra.home))
     answer = false
     assert.equal(await accounts.remove(extra.id), false)
-    answer = true; order.length = 0
+    // 연결을 끊지 못하면 지우지 않고 이유를 알린다
+    answer = true
+    const logout = (f.adapters.codex as Adapter).logout
+    Object.assign(f.adapters.codex, { logout: async () => { throw new Error('broken') } })
+    await assert.rejects(accounts.remove(extra.id), /연결을 끊지 못해 계정을 제거하지 않았습니다\. broken/)
+    assert.equal(accounts.get(extra.id).id, extra.id)
+    Object.assign(f.adapters.codex, { logout })
+    order.length = 0
     assert.equal(await accounts.remove(extra.id), true)
     assert.deepEqual(order, [`close ${extra.id}`, `logout ${extra.id}`])
-    assert.ok(!existsSync(extra.home))
+    assert.equal(readFileSync(history, 'utf8'), '{}')
     assert.equal((f.db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE id=?').get(extra.id) as { n: number }).n, 0)
     // 추가 계정의 home이 앱 폴더 밖이면 그 폴더는 지우지 않는다
     const outside = fakeHome('outside-home'); mkdirSync(outside, { recursive: true }); writeFileSync(path.join(outside, 'keep.txt'), 'x')
@@ -124,6 +135,16 @@ test('default account logout needs confirmation; sessions close before logout; d
     assert.equal(await accounts.remove('o'), true)
     assert.ok(existsSync(path.join(outside, 'keep.txt')))
     await rm(outside, { recursive: true, force: true })
+    // 공식 도구가 없으면 로그인 정보가 남을 수 있다고 묻고, 로그아웃 없이 목록에서 뺀다
+    const noTool = await accounts.add('codex'), check = f.adapters.codex.checkInstalled
+    Object.assign(f.adapters.codex, { checkInstalled: async () => ({ installed: false }) })
+    asked.length = 0; order.length = 0; answer = false
+    assert.equal(await accounts.remove(noTool.id), false)
+    assert.match(asked[0], /Codex을\(를\) 실행할 수 없어 로그아웃하지 못합니다.*로그인 정보가 이 PC에 남을 수 있습니다/)
+    answer = true
+    assert.equal(await accounts.remove(noTool.id), true)
+    assert.deepEqual(order, [`close ${noTool.id}`])
+    Object.assign(f.adapters.codex, { checkInstalled: check })
     // 목록은 기본 계정 먼저
     await accounts.add('claude')
     const list = await accounts.list()
