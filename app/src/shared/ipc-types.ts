@@ -233,7 +233,7 @@ export type LeadTransitionEvent =
 export interface ConversationTitleEvent { t: 'titleChanged'; title: string; accountId: string }
 export interface ChatEvent {
   /** ready: 미리 띄운 대화 AI가 준비됨(conversationId = draftId) */
-  conversationId: string; event: AiEvent | ConversationTitleEvent | { t: 'statusChanged'; status: ProviderStatus } | { t: 'idle'; status?: 'done' | 'error' | 'stopped' | 'question' } | { t: 'refresh'; accountId?: string } | { t: 'accountsChanged'; accountId: string } | { t: 'task'; status: 'running' } | { t: 'ready'; ok: boolean; message?: string }
+  conversationId: string; event: AiEvent | ConversationTitleEvent | { t: 'statusChanged'; status: ProviderStatus } | { t: 'firstRunDone' } | { t: 'idle'; status?: 'done' | 'error' | 'stopped' | 'question' } | { t: 'refresh'; accountId?: string } | { t: 'accountsChanged'; accountId: string } | { t: 'task'; status: 'running' } | { t: 'ready'; ok: boolean; message?: string }
     /** 대화 번호(= 리드 세션 id)가 바뀜: AI가 새 세션 번호를 줬거나(첫 턴·/clear·리드 바꾸기) 아직 번호가 없던 새 대화가 번호를 받음 */
     | { t: 'rekeyed'; from: string; to: string; accountId: string; provider: Provider; handoff?: true }
     | { t: 'cliResumed'; terminalId: string; conversation: Conversation }

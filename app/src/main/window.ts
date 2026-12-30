@@ -18,8 +18,8 @@ export const kindMode = (kind: WindowKind): ScreenMode => kind === 'main' ? 'adv
 // 저장 이름: 예전 모드별 저장값(basic·advanced)을 그대로 이어 쓴다
 const boundsKey = (kind: WindowKind): string => kind === 'room' ? 'room' : kindMode(kind)
 const DEFAULT_SIZE: Record<WindowKind, { width: number; height: number }> = { mini: { width: 400, height: 680 }, main: { width: 1280, height: 800 }, room: { width: 400, height: 640 } }
-export function clampBounds(bounds: Bounds, displays: Bounds[], mode: ScreenMode): Bounds {
-  const display = displays.find(d => bounds.x < d.x + d.width && bounds.x + bounds.width > d.x && bounds.y < d.y + d.height && bounds.y + bounds.height > d.y) ?? displays[0]
+/** 창을 정해진 화면(Electron이 고른, 창이 가장 많이 걸친 화면) 안에 맞춘다 */
+export function clampBounds(bounds: Bounds, display: Bounds, mode: ScreenMode): Bounds {
   const width = Math.min(display.width, Math.max(mode === 'basic' ? 340 : 680, bounds.width))
   const height = Math.min(display.height, Math.max(480, bounds.height))
   return { width, height, x: Math.max(display.x, Math.min(bounds.x, display.x + display.width - width)), y: Math.max(display.y, Math.min(bounds.y, display.y + display.height - height)) }
@@ -89,7 +89,7 @@ export class WindowRoles {
       this.place(win, kind)
       if (others) {
         const b = win.getBounds(), moved = { ...b, x: b.x + 30 * others, y: b.y + 30 * others }
-        win.setBounds(clampBounds(moved, this.displays(), kindMode(kind)))
+        win.setBounds(clampBounds(moved, this.matching(moved), kindMode(kind)))
       }
     })
     const changed = () => { const e = this.wins.get(win); if (!e) return; clearTimeout(e.timer); e.timer = setTimeout(() => this.saveBounds(win), 200) }
@@ -125,7 +125,7 @@ export class WindowRoles {
     } catch (e) { log.warn('window', `read bounds ${key}: ${String(e)}`) }
     const work = this.matching(bounds)
     win.setMinimumSize(mode === 'basic' ? Math.min(340, work.width) : 680, 480)
-    win.setBounds(clampBounds(bounds, this.displays(), mode))
+    win.setBounds(clampBounds(bounds, work, mode))
     win.setAlwaysOnTop(kind === 'mini' && this.state().pinned)
     if (entry && kind === 'main' && readSetting(this.db, `window.maximized.${key}`) === '1') entry.maximizeOnShow = true
   }

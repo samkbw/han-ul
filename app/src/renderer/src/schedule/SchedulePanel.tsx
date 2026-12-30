@@ -25,8 +25,12 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
   const sectionNames = sectionLabels()
   const today = localDay(Date.now())
   const mode = mini ? 'mini' : 'main'
-  const [date, setDate] = useState(today)
-  const [month, setMonth] = useState(today.slice(0, 7) + '-01')
+  // 직접 고른 날짜·달만 기억하고, 고르지 않았으면 오늘을 따라간다(자정이 지나도).
+  const [picked, setPicked] = useState<{ date?: string; month?: string }>({})
+  const monthOf = (day: string) => day.slice(0, 7) + '-01'
+  const date = picked.date ?? today
+  const month = picked.month ?? monthOf(date)
+  const show = (day: string, shown: string) => setPicked({ date: day === today ? undefined : day, month: day === today && shown === monthOf(today) ? undefined : shown })
   const holidays = useScheduleHolidays(Number(month.slice(0, 4)))
   const [layout, setLayout] = useState(readLayout)
   const [older, setOlder] = useState(false)
@@ -84,7 +88,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
   function moveMonth(step: number) {
     const value = new Date(month + 'T12:00')
     value.setMonth(value.getMonth() + step)
-    setMonth(localDay(value))
+    show(date, localDay(value))
   }
   function relocate(items: Section[], source: Section, target: Section, after: boolean) {
     if (source === target) return items
@@ -100,7 +104,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     void run(() => editor?.editing && editor.item
       ? api.invoke('schedule.change', editor.item.id, editor.item.date, input)
       : api.invoke('schedule.add', input), () => {
-      if (input.date) { setDate(input.date); setMonth(input.date.slice(0, 7) + '-01') }
+      if (input.date) show(input.date, monthOf(input.date))
       setEditor(undefined)
     })
   }
@@ -155,13 +159,13 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
         <button className="schedule-disclosure" aria-expanded={isOpen('calendar')} onClick={() => toggle('calendar')}>
           <span className="schedule-bookmark">{t('schedule:calendar')}</span>
         </button>
-        {isOpen('calendar') && <button className="small schedule-add-day" onClick={() => { setDate(today); setMonth(today.slice(0, 7) + '-01') }}>{t('schedule:today')}</button>}
+        {isOpen('calendar') && <button className="small schedule-add-day" onClick={() => show(today, monthOf(today))}>{t('schedule:today')}</button>}
       </div>
       {isOpen('calendar') && <div className="schedule-box"><div className="schedule-calendar-header">
         <button className="small" aria-label={t('schedule:previousMonth')} onClick={() => moveMonth(-1)}>‹</button>
         <strong>{formatMonth(monthDate)}</strong>
         <button className="small" aria-label={t('schedule:nextMonth')} onClick={() => moveMonth(1)}>›</button>
-      </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={setDate} /></div>}
+      </div><ScheduleCalendar month={month} date={date} today={today} holidays={holidays} data={data} onDate={day => show(day, month)} /></div>}
     </section>
     {data && order.filter(key => key === 'upcoming' ? data?.settings.showUpcoming !== false : key === 'past' ? data?.settings.showPast !== false : true).map(key => <section key={key} className={'schedule-section schedule-section-' + key + (dragOver?.section === key ? dragOver.after ? ' drop-after' : ' drop-before' : '')}
       onDragOver={event => {

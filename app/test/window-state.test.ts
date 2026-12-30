@@ -110,3 +110,14 @@ test('pane widths return to chosen widths when window grows', () => {
   assert.ok(small.chat < 600)
   assert.deepEqual(fitPanes(chosen, 1900), { sidebar: 300, chat: 600 })
 })
+
+test('a window across two displays returns to the display Electron says it mostly covered', async () => {
+  const f = fixture()
+  try {
+    const left = { x: 0, y: 0, width: 1920, height: 1080 }, right = { ...left, x: 1920 }
+    const roles = new WindowRoles(f.db, () => [left, right], bounds => bounds.x + bounds.width / 2 < 1920 ? left : right)
+    const a = new Win(); roles.attach(a, 'main'); a.setBounds({ x: 1919, y: 50, width: 1200, height: 800 }); shut(a)
+    const b = new Win(); roles.attach(b, 'main')
+    assert.deepEqual(b.bounds, { x: 1920, y: 50, width: 1200, height: 800 })
+  } finally { await f.cleanup() }
+})

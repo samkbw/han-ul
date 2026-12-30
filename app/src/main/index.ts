@@ -13,7 +13,7 @@ import { protocolOf, webUrl } from './browser/url'
 import { stopWatch } from './projects/watcher'
 import { openDb, type DB } from './store/db'
 import { closeChildren } from './adapters/process'
-import { claimSingleInstance } from './singleInstance'
+import { claimSingleInstance, launchQueue } from './singleInstance'
 import { classifyPaths, pathsFromArgv, queueOpenPath } from './openPaths'
 import { addProject } from './store/projects'
 import { WindowRegistry } from './windowRegistry'
@@ -112,7 +112,10 @@ function revealPrewarmed(win: BrowserWindow): boolean {
 const recentMains = (): BrowserWindow[] => registry.recent().filter(w => windows.kindOf(w) === 'main')
 // Before anything opens the DB: a second instance quits at once; this one shows its existing window.
 const primary = claimSingleInstance(app, (argv, workingDirectory) => {
-  if (!services || !db || exiting) { log.info('app', 'second instance before ready or while quitting: no window'); return }
+  if (exiting) { log.info('app', 'second instance while quitting: no window'); return }
+  launches.request(argv, workingDirectory)
+}, message => log.info('app', message))
+const launches = launchQueue((argv, workingDirectory) => {
   // '한울로 열기'·연결 프로그램: 받은 파일·폴더를 연다. 경로가 없으면 '실행할 때 열 창'을 앞으로(없거나 숨었으면 다시 띄움)
   const paths = pathsFromArgv(argv.slice(app.isPackaged ? 1 : 2), workingDirectory || process.cwd())
   if (paths.length) openPaths(paths, 'second instance')
@@ -560,7 +563,7 @@ app.whenReady().then(async () => {
     if (launchPaths.length) openPaths(launchPaths, 'launch', win)
   }
   else { closeUpdateProgress(); backgroundStarted = true; startSpawnThreads(); services.startBackground(); prewarm() }
-  applyLoginItem(windows.state().launchAtLogin)
+  try { applyLoginItem(windows.state().launchAtLogin) } catch (e) { log.error('window', `login item: ${errMsg(e)}`) }
   try {
     tray = createTray(ICON, {
       // 트레이 = 미니의 창구: 아이콘은 미니 창 보이기/숨기기(없으면 만듦)
@@ -590,6 +593,7 @@ app.whenReady().then(async () => {
   try { updateBadge(services.unreadTotal()) } catch (e) { log.warn('notify', `시작 배지: ${errMsg(e)}`) }
   startUpdates(ICON, id => registry.all().some(w => w.webContents.id === id), db, stagedUpdate, prepareExit, resumeEditing)
   log.info('app', 'ready')
+  launches.ready()
   app.on('activate', () => {
     if (appWindows().length === 0) bringWindow(windows.openOnLaunch(), 'activate')
   })

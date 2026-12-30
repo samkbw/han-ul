@@ -11,7 +11,7 @@ export class ScheduleScheduler {
   private startup = false
 
   constructor(private repo: ScheduleRepository, private notify: (notices: ScheduleNotice[]) => void, private changed: () => void,
-    private notifySummary?: (notice: ScheduleNotice, now: number) => void) {}
+    private notifySummary?: (notice: ScheduleNotice, now: number, scheduled: boolean) => void) {}
 
   start(): void {
     if (this.running) return
@@ -52,7 +52,7 @@ export class ScheduleScheduler {
     const currentChecks = settings.notifications === false ? [] : checks.filter(({ items: [item] }) => item.date >= (latestChecks.get(item.id) ?? ''))
     if (this.notifySummary && settings.notifications !== false && (this.startup || summary.dueAt !== undefined)) {
       const grouped = summaryItems(items, states, now, settings, this.repo.progress())
-      if (grouped.length) this.notifySummary({ key: `summary:${now}`, kind: 'summary', items: grouped }, now)
+      if (grouped.length) this.notifySummary({ key: `summary:${now}`, kind: 'summary', items: grouped }, now, summary.dueAt !== undefined)
     }
     this.repo.db.transaction(() => {
       const activeChecks = new Set(currentChecks.map(check => check.key))

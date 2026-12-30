@@ -175,13 +175,14 @@ export class MessengerRooms {
     })())
   }
 
-  addSummary(projectId: string, title: string, inputs: ScheduleAlertInput[], signature: string, now: number): string | undefined {
+  /** scheduled: 설정한 시각의 안내라 내용이 그대로여도 보낸다. 아니면(앱 시작) 같은 날 같은 안내는 다시 보내지 않는다 */
+  addSummary(projectId: string, title: string, inputs: ScheduleAlertInput[], signature: string, now: number, scheduled = false): string | undefined {
     return logOpSync('messenger', '일정 안내 방 기록', () => this.db.transaction(() => {
       const fingerprint = createHash('sha256').update(signature).digest('hex')
       const last = this.unused(projectId)
       const id = last?.id ?? randomUUID()
       if (last) {
-        if (last.signature === fingerprint) {
+        if (!scheduled && last.signature === fingerprint) {
           const summary = this.db.prepare('SELECT created_at AS at FROM messenger_alerts WHERE room_id=? AND summary_group IS NOT NULL LIMIT 1')
             .get(id) as { at: number } | undefined
           if (summary && localDay(summary.at) === localDay(now)) return undefined

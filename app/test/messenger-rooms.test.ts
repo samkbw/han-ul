@@ -173,6 +173,8 @@ test('모음 줄만 교체하고 같은 날 같은 안내는 한 번만 기록�
     assert.equal(rooms.addSummary('p', '모음', rows, 'changed', T0 + DAY), first)
     rooms.addScheduleAlert('p', alert('2026-12-13'), T0 + DAY + 1)
     assert.equal(rooms.addSummary('p', '모음', rows, 'changed', T0 + DAY + 2), undefined)
+    // 설정한 시각의 안내는 내용이 그대로여도 다시 보내고 모음 줄은 늘리지 않는다.
+    assert.equal(rooms.addSummary('p', '모음', rows, 'changed', T0 + DAY + 2, true), first)
     assert.equal(rooms.room(next).kind, 'summary')
     rooms.complete(next, repo, T0 + DAY + 3)
     assert.equal(rooms.alerts(first).length, 2)

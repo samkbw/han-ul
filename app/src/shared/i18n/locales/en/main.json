@@ -11,6 +11,8 @@
   "trayHint": "Han-ul is still running in the tray. You can receive notifications. Click the tray icon to open Mini.",
   "settingsTitle": "Han-ul Settings",
   "startupFailed": "Could not start Han-ul",
+  "loginItemFailed": "Could not set Han-ul to start with Windows.",
+  "loginItemRemoveFailed": "Could not stop Han-ul from starting with Windows.",
   "trayFailed": "Han-ul will close because the tray icon could not be created.\n{{error}}",
   "cleanupChanged": "The cleanup list changed. Review it again.",
   "duplicateFolder": "This folder is already listed. Choose another folder.",

@@ -58,8 +58,8 @@ test('role bounds are saved separately, restored, clamped; pin applies only to m
     const restart = new WindowRoles(f.db, () => displays), m2 = new FakeWindow(), a2 = new FakeWindow()
     restart.attach(m2, 'mini'); restart.attach(a2, 'main')
     assert.equal(m2.bounds.width, 410); assert.equal(m2.pinned, true); assert.equal(a2.bounds.width, 1100)
-    assert.deepEqual(clampBounds({ x: 5000, y: -100, width: 3000, height: 50 }, displays, 'basic'), { x: 0, y: 0, width: 1920, height: 480 })
-    assert.deepEqual(clampBounds({ x: -1200, y: 40, width: 400, height: 680 }, [{ x: -1280, y: 0, width: 1280, height: 1024 }, ...displays], 'basic'), { x: -1200, y: 40, width: 400, height: 680 })
+    assert.deepEqual(clampBounds({ x: 5000, y: -100, width: 3000, height: 50 }, displays[0], 'basic'), { x: 0, y: 0, width: 1920, height: 480 })
+    assert.deepEqual(clampBounds({ x: -1200, y: 40, width: 400, height: 680 }, { x: -1280, y: 0, width: 1280, height: 1024 }, 'basic'), { x: -1200, y: 40, width: 400, height: 680 })
   } finally { await f.cleanup() }
 })
 

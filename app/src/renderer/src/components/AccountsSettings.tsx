@@ -201,6 +201,7 @@ export function AccountsSettings({ project, onClose, onWorkspace, initialSection
     })
     return () => { request++; unsubscribe() }
   }, [rows, teamTarget?.conversationId, teamTarget?.accountId, teamTarget?.provider])
+  const saveWindow = (saved: Promise<void>) => { setError(''); void saved.catch(e => setError(errText(e))) }
   const work = async (fn: () => Promise<unknown>) => { setError(''); setNote(''); try { await fn(); setNote(t('settings:completed')) } catch (e) { setError(errText(e)) } }
   const addAccount = async (provider: 'claude' | 'codex') => {
     const alias = newAlias.trim()
@@ -281,17 +282,17 @@ export function AccountsSettings({ project, onClose, onWorkspace, initialSection
         <section hidden={page !== 'general'} className="settings-section">
           <h3>{t('settings:startupAndExit')}</h3>
           <div className="field">
-            <label className="switch"><input type="checkbox" role="switch" checked={win.launchAtLogin} onChange={e => win.setLaunchAtLogin(e.target.checked)} /><span className="switch-track" />{t('settings:launchAtLogin')}</label>
+            <label className="switch"><input type="checkbox" role="switch" checked={win.launchAtLogin} onChange={e => saveWindow(win.setLaunchAtLogin(e.target.checked))} /><span className="switch-track" />{t('settings:launchAtLogin')}</label>
             <p className="muted">{t('settings:launchHint')}</p></div>
           {win.launchAtLogin && <div className="field">
-            <label className="switch"><input type="checkbox" role="switch" checked={win.loginShowMini} onChange={e => win.setLoginShowMini(e.target.checked)} /><span className="switch-track" />{t('settings:launchMini')}</label>
+            <label className="switch"><input type="checkbox" role="switch" checked={win.loginShowMini} onChange={e => saveWindow(win.setLoginShowMini(e.target.checked))} /><span className="switch-track" />{t('settings:launchMini')}</label>
             <p className="muted">{t('settings:launchMiniHint')}</p></div>}
           <div className="field"><span>{t('settings:openOnLaunch')}</span>
             <div className="segmented wide" role="radiogroup" aria-label={t('settings:openOnLaunch')}>
-              {OPEN_ON_LAUNCH_OPTIONS.map(o => <button key={o.value} role="radio" aria-checked={win.openOnLaunch === o.value} className={win.openOnLaunch === o.value ? 'on' : ''} onClick={() => win.setOpenOnLaunch(o.value)}>{o.label}</button>)}
+              {OPEN_ON_LAUNCH_OPTIONS.map(o => <button key={o.value} role="radio" aria-checked={win.openOnLaunch === o.value} className={win.openOnLaunch === o.value ? 'on' : ''} onClick={() => saveWindow(win.setOpenOnLaunch(o.value))}>{o.label}</button>)}
             </div><p className="muted">{t('settings:openOnLaunchHint')}</p></div>
           <label className="field"><span>{t('settings:closeAction')}</span>
-            <select aria-label={t('settings:closeAction')} value={win.closeAction} onChange={e => win.setCloseAction(e.target.value as CloseAction)}>
+            <select aria-label={t('settings:closeAction')} value={win.closeAction} onChange={e => saveWindow(win.setCloseAction(e.target.value as CloseAction))}>
               <option value="tray">{t('settings:keepInTray')}</option><option value="quit">{t('settings:quit')}</option>
             </select><p className="muted">{t('settings:closeHint')}</p></label>
         </section>

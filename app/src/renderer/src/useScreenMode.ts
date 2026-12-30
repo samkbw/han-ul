@@ -20,13 +20,16 @@ const load = (): Promise<void> => loading ??= (async () => {
   console.info(`[화면] 창 상태 읽기 완료 ${state.mode} ${Math.round(performance.now() - started)}ms`)
 })()
 
-const queue = (label: string, work: () => Promise<WindowState>) => {
-  saving = saving.then(async () => {
+/** 순서대로 저장한다. 실패는 로그에 남기고 부른 쪽에도 알려 화면에 보이게 한다(다음 저장은 이어서 한다). */
+const queue = (label: string, work: () => Promise<WindowState>): Promise<void> => {
+  const run = saving.then(async () => {
     await load()
     const started = performance.now()
     publish(await work())
     console.info(`[화면] ${label} 완료 ${Math.round(performance.now() - started)}ms`)
-  }).catch(e => console.error(`[화면] ${label} 실패`, e))
+  })
+  saving = run.catch(e => console.error(`[화면] ${label} 실패`, e))
+  return run
 }
 
 /** 미니 창·본창 열기(부른 창은 그대로) */

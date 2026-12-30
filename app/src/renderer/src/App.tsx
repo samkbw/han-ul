@@ -128,6 +128,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const [miniSending, setMiniSending] = useState(false)
   const [miniPending, setMiniPending] = useState<{ text: string; send: boolean; make?: boolean } | null>(null)
   // 대화 번호 = 리드 세션 id라 첫 턴·리드 바꾸기 뒤 번호가 바뀐다: 화면은 같은 채로(처음 번호를 열쇠로) 번호만 바꾼다
+  const firstRunDone = useRef(false) // 다른 창에서 첫 실행 안내를 끝냄
   const viewKeys = useRef(new Map<string, string>())
   const nextViewKey = useRef(0)
   const viewKey = (id: string) => viewKeys.current.get(id) ?? id
@@ -136,6 +137,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const draftPanelKey = advanced ? `draft-${selectedChatTab.id}` : `empty-${win.mode}-${draftPanelNumber}`
   const chatPanelKey = (id: string) => draftPanelKeys.current.get(viewKey(id)) ?? viewKey(id)
   useEffect(() => api.onChatEvent(({ event, conversationId, projectId }) => {
+    if (event.t === 'firstRunDone') { firstRunDone.current = true; setFirstRun(null); return }
     if (event.t === 'titleChanged') {
       if (projectId) updateListedTitle(projectId, conversationId, event.accountId, event.title)
       setConversation(c => c?.id === conversationId && c.leadAccountId === event.accountId ? { ...c, title: event.title } : c)
@@ -242,7 +244,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const [quickOpen, setQuickOpen] = useState(false)
   useEffect(() => { void api.invoke('rules.get').then(async rules => {
     if (rules.asked) return
-    if (needsRules(rules) || !(await api.invoke('accounts.list')).some(row => row.login === 'ok')) setFirstRun(rules)
+    if (needsRules(rules) || !(await api.invoke('accounts.list')).some(row => row.login === 'ok')) { if (!firstRunDone.current) setFirstRun(rules) }
   }).catch(e => setError(errText(e))) }, [])
   const fileModels = useFileModels(onError, advanced, roomOnly)
   const revealEditor = useRef<() => void>(() => undefined)
@@ -571,7 +573,6 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     try {
       await api.invoke('projects.remove', p.id)
       setRecent(rs => removeRecent(rs ?? [], p.id))
-      if (selected?.id === p.id) await select(null)
     } catch (e) {
       onError(translate('workspace:removeRecentFailed', { error: errText(e) }))
     }
@@ -896,7 +897,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       {roomOnly && <FrameHeader title={messengerRoom?.title ?? conversation?.title ?? translate('workspace:messengerRoom')} />}
       {!roomOnly && <Header mode={win.mode} pinned={win.pinned} showOther={advanced || room === 'list'} onOther={() => showWindow(advanced ? 'mini' : 'main', '머리줄')}
         aiPanel={advanced ? { open: chatOpen, waiting: !!selectedPermission, onToggle: toggleChat } : undefined}
-        onPin={win.setPinned} onSettings={advanced ? openSettings : () => {
+        onPin={value => void win.setPinned(value).catch(e => setError(errText(e)))} onSettings={advanced ? openSettings : () => {
           console.info('[설정] 미니 창 설정 열기')
           const target = room === 'chat' && conversation ? { conversationId: conversation.id }
             : currentLead ? { provider: currentLead.provider, accountId: currentLead.accountId } : {}

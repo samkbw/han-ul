@@ -1,7 +1,7 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claimSingleInstance, LOCK_NOT_ACQUIRED_EXIT } from '../src/main/singleInstance'
+import { claimSingleInstance, launchQueue, LOCK_NOT_ACQUIRED_EXIT } from '../src/main/singleInstance'
 
 function mockApp(locked: boolean) {
   const calls: string[] = []
@@ -32,4 +32,14 @@ test('first instance shows its window when another launch happens', () => {
   assert.deepEqual(m.calls, ['lock'])
   m.listeners[0]({}, []); m.listeners[0]({}, [])
   assert.equal(shown, 2)
+})
+
+test('launch requests received while starting open in order once ready', () => {
+  const opened: string[] = []
+  const queue = launchQueue(argv => opened.push(argv[0]), () => {})
+  queue.request(['a.txt'], ''); queue.request(['b.txt'], '')
+  assert.deepEqual(opened, [])
+  queue.ready()
+  queue.request(['c.txt'], '')
+  assert.deepEqual(opened, ['a.txt', 'b.txt', 'c.txt'])
 })

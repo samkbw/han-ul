@@ -11,6 +11,8 @@
   "trayHint": "한울은 트레이에서 계속 실행 중입니다. 알림을 받을 수 있고, 트레이 아이콘을 누르면 미니 창이 열립니다.",
   "settingsTitle": "한울 설정",
   "startupFailed": "한울을 시작하지 못했습니다",
+  "loginItemFailed": "Windows 시작 시 실행을 켜지 못했습니다.",
+  "loginItemRemoveFailed": "Windows 시작 시 실행을 끄지 못했습니다.",
   "trayFailed": "트레이 아이콘을 만들지 못해 한울을 끕니다.\n{{error}}",
   "cleanupChanged": "정리 대상이 바뀌었습니다. 목록을 다시 확인해 주세요.",
   "duplicateFolder": "이미 목록에 있는 폴더입니다. 다른 폴더를 골라 주세요.",

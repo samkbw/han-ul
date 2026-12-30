@@ -752,3 +752,18 @@ test('완료한 반복 회차를 바꿔도 완료가 이어지고, 완료하지 
     }
   } finally { db.close() }
 })
+
+test('모음 안내는 설정한 시각마다 예약된 안내로, 앱 시작은 아닌 것으로 알린다', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at('10:00') })
+  const db = openDb(':memory:')
+  const repo = new ScheduleRepository(db)
+  const sent: [string, boolean][] = []
+  const service = new ScheduleScheduler(repo, () => {}, () => {}, (_, now, scheduled) => sent.push([new Date(now).toTimeString().slice(0, 5), scheduled]))
+  try {
+    repo.add({ title: '할 일' }, at('09:30'))
+    repo.setCursor(at('09:59'))
+    service.start()
+    for (let minute = 0; minute < 8 * 60; minute++) t.mock.timers.tick(60_000)
+    assert.deepEqual(sent, [['10:00', false], ['13:00', true], ['17:00', true]])
+  } finally { service.stop(); db.close() }
+})

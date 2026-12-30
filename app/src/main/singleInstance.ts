@@ -20,3 +20,21 @@ export function claimSingleInstance(app: LockApp, showWindow: (argv: string[], w
   })
   return true
 }
+
+type Launch = [argv: string[], workingDirectory: string]
+/** 켜지는 중에 들어온 실행 요청(두 번째 실행)을 기다렸다가, 다 켜지면(ready) 들어온 순서대로 연다 */
+export function launchQueue(open: (...launch: Launch) => void, info: (message: string) => void) {
+  let waiting: Launch[] | undefined = []
+  return {
+    request(...launch: Launch): void {
+      if (!waiting) { open(...launch); return }
+      waiting.push(launch)
+      info('second instance before ready: waiting')
+    },
+    ready(): void {
+      const launches = waiting ?? []
+      waiting = undefined
+      for (const launch of launches) open(...launch)
+    }
+  }
+}

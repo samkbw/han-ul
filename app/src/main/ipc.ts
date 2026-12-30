@@ -437,11 +437,11 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     for (const roomId of new Set(rooms.values())) addUnread(roomId, '일정 알림')
     if (rooms.size) messengerChanged()
     notifySchedule(notices, rooms, roomSeen)
-  }, scheduleChanged, (notice, now) => {
+  }, scheduleChanged, (notice, now, scheduled) => {
     const projectId = ensureWorkspace(db, app.getPath('home')).projectId
     const rows = summaryAlertRows(notice, localDay(now))
     const signature = JSON.stringify(notice.items.map(item => [item.id, item.date, item.endDate, item.daysRemaining, item.title, item.time, item.endTime, item.notes, item.status, item.started, item.overdueCount]).sort())
-    const room = messenger.addSummary(projectId, noticeTitle(notice), rows, signature, now)
+    const room = messenger.addSummary(projectId, noticeTitle(notice), rows, signature, now, scheduled)
     if (!room) return
     addUnread(room, '일정 안내')
     messengerChanged()
@@ -894,7 +894,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       return settings
     },
     'window.setPinned': value => windowStateChanged(windows.setPinned(value, caller())),
-    'window.setLaunchAtLogin': value => { const state = windows.setLaunchAtLogin(value, caller()); applyLoginItem(state.launchAtLogin); return windowStateChanged(state) },
+    'window.setLaunchAtLogin': value => { applyLoginItem(value === true); return windowStateChanged(windows.setLaunchAtLogin(value, caller())) },
     'window.setCloseAction': action => windowStateChanged(windows.setCloseAction(action, caller())),
     'window.setLoginShowMini': value => windowStateChanged(windows.setLoginShowMini(value, caller())),
     'window.setOpenOnLaunch': role => windowStateChanged(windows.setOpenOnLaunch(role, caller())),
@@ -1115,7 +1115,10 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     },
     'rules.save': (text, target, expected) => rules.save(text, target, expected),
     'rules.change': action => rules.change(action),
-    'rules.merge': choice => rules.merge(choice),
+    'rules.merge': choice => {
+      rules.merge(choice)
+      registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'firstRunDone' }, version: 0 })
+    },
     'rules.restore': id => rules.restore(id),
     'rules.project': id => rules.project(rootOf(id)),
     'rules.saveProject': (id, text, target, expected) => rules.saveProject(rootOf(id), text, target, expected),
