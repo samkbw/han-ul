@@ -1763,6 +1763,7 @@ declare module 'i18next' {
         "remote": "Remote connection",
         "serverAdded": "Added {{name}} to {{scope}} settings. It will be available in new sessions.",
         "serverRemoved": "Removed {{name}}. It stays in running sessions until they restart.",
+        "manageInPlugins": "Manage in Plugins",
         "fromPlugins": "From plugins",
         "servers": "Servers",
         "serverSettings": "{{name}} settings",

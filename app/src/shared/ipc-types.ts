@@ -856,7 +856,7 @@ export interface IpcChannels {
 
 export type McpAction = 'reconnect' | 'login' | 'logout' | 'remove' | 'add' | 'toggle' | 'save' | 'uninstall'
 export interface McpAdd { name: string; transport: string; target: string; args: string[]; env: string[]; scope?: string; config?: Record<string, unknown> }
-export interface McpServer { name: string; status: string; tools: string[]; error?: string; auth?: string; enabled?: boolean; scope?: string; config?: Record<string, unknown>; plugin?: string; editable?: boolean }
+export interface McpServer { name: string; status: string; tools: string[]; error?: string; auth?: string; enabled?: boolean; scope?: string; config?: Record<string, unknown>; plugin?: string; fromPlugin?: boolean; editable?: boolean }
 export interface McpScreen { servers: McpServer[]; actions: McpAction[]; transports: string[]; scopes: string[]; configFields?: string[] }
 export interface IpcChannels {
   'mcp.status': (accountId: string, projectId?: string) => McpScreen

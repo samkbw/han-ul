@@ -78,6 +78,7 @@ function harness(provider: 'claude' | 'codex', schemaMethods = methods, idleMs?:
 
 test('MCP maps both official status responses including disabled, errors, tools and auth', () => {
   assert.deepEqual(claudeMcpStatus({ mcpServers: [{ name: 'x', status: 'needs-auth', scope: 'user', tools: [{ name: 'find' }], error: 'auth' }] })[0], { name: 'x', status: 'needs-auth', tools: ['find'], error: 'auth', auth: 'needs-auth', enabled: true, scope: 'user' })
+  assert.deepEqual(claudeMcpStatus({ mcpServers: [{ name: 'a', status: 'connected', source: 'plugin' }, { name: 'b', status: 'connected', source: 'user' }] }).map(s => s.fromPlugin), [true, undefined])
   const mapped = codexMcpStatus([{ name: 'x', tools: { find: {} }, toolsError: 'error', authStatus: 'notLoggedIn' }], { off: { enabled: false } })
   assert.equal(codexMcpStatus([{ name: 'pending', tools: {}, authStatus: 'unknown', runtimeStatus: 'starting' }], {})[0].status, 'starting')
   assert.equal(mapped[0].error, 'error'); assert.deepEqual(mapped[0].tools, ['find']); assert.equal(mapped[0].auth, 'notLoggedIn'); assert.equal(mapped[1].status, 'disabled')

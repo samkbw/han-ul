@@ -39,4 +39,6 @@ test('settings groups pages and opens MCP under connections', () => {
  const panel = readFileSync(new URL('../src/renderer/src/components/McpPanel.tsx', import.meta.url), 'utf8')
  assert.equal(panel.match(/manageServers && has\('toggle'\)/g)?.length, 2)
  assert.equal(panel.includes('mcp-changed'), false)
+ assert.match(panel, /server\.fromPlugin && <button onClick=.*onPlugins\(\)/)
+ assert.match(source, /<McpSettings [^\n]*onPlugins=\{\(\) => pickPage\('plugins'\)\}/)
 })

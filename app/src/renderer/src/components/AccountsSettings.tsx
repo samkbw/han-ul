@@ -319,7 +319,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
         <section hidden={page !== 'plugins'} id="set-plugins" className="settings-section"><h3>{t('settings:pluginsPage')}</h3>{page === 'plugins' && <PluginsPanel projectId={project?.id} />}</section>
         <section hidden={page !== 'connections'} id="set-mcp" className="settings-section">
           <h3>MCP</h3>
-          {page === 'connections' && <McpSettings projectId={advanced ? mcpProjectId : project?.id} provider={advanced ? mcpProvider : undefined} />}
+          {page === 'connections' && <McpSettings projectId={advanced ? mcpProjectId : project?.id} provider={advanced ? mcpProvider : undefined} onPlugins={() => pickPage('plugins')} />}
         </section>
         {page === 'connections' && <section id="set-connections" className="settings-section">
           <h3>{t('settings:codexConnection')}</h3>

@@ -7,16 +7,16 @@ import { McpServerForm } from './McpServerForm'
 import './McpPanel.css'
 
 import { orderMcpAccounts, type Account } from '../mcpAccounts'
-export function McpPanel({ projectId, provider, accountId, manageServers = true }: { projectId?: string; provider?: string; accountId?: string; manageServers?: boolean }) {
+export function McpPanel({ projectId, provider, accountId, manageServers = true, onPlugins }: { projectId?: string; provider?: string; accountId?: string; manageServers?: boolean; onPlugins: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [error, setError] = useState('')
   useEffect(() => { let alive = true; void api.invoke('accounts.list').then(rows => { if (alive) setAccounts(rows.filter(r => r.installed).map(r => r.account)) }).catch(e => { if (alive) setError(errText(e)) }); return () => { alive = false } }, [])
   return <div className="mcp-panel">{error && <p role="alert">{error}</p>}{orderMcpAccounts(accounts, accountId, provider).map(account => <details className="mcp-account" key={account.id} open>
     <summary>{account.name} · {account.provider === 'claude' ? 'Claude' : 'Codex'}</summary>
-    <McpAccount key={projectId} account={account} projectId={projectId} manageServers={manageServers} />
+    <McpAccount key={projectId} account={account} projectId={projectId} manageServers={manageServers} onPlugins={onPlugins} />
   </details>)}</div>
 }
-function McpAccount({ account, projectId, manageServers }: { account: Account; projectId?: string; manageServers: boolean }) {
+function McpAccount({ account, projectId, manageServers, onPlugins }: { account: Account; projectId?: string; manageServers: boolean; onPlugins: () => void }) {
   const [screen, setScreen] = useState<McpScreen | null>(null)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -50,7 +50,7 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
   const claude = account.provider === 'claude'
   const filtered = screen?.servers.filter(s => s.name.toLowerCase().includes(filter.toLowerCase())) ?? []
   const groups = new Map<string, McpServer[]>()
-  for (const server of filtered) { const group = claude ? server.scope ?? 'other' : server.plugin ? 'plugin' : 'server'; groups.set(group, [...groups.get(group) ?? [], server]) }
+  for (const server of filtered) { const group = server.fromPlugin ? 'plugin' : claude ? server.scope ?? 'other' : 'server'; groups.set(group, [...groups.get(group) ?? [], server]) }
   const blocked = busy || loading
   return <div className="mcp-account-body" aria-busy={blocked}>
     <div className="mcp-toolbar">
@@ -63,7 +63,7 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
     {form && screen ? <McpServerForm key={form === 'add' ? 'add' : form.name} provider={account.provider} screen={screen} server={form === 'add' ? undefined : form} busy={blocked} onCancel={() => setForm(null)} onSave={async value => { await run(!claude && has('save') ? 'save' : 'add', value.name, value) }} onUninstall={form !== 'add' && has('uninstall') ? () => act('uninstall', form.name) : undefined} /> : <>
       {screen && !filtered.length && <p className="muted">{filter ? t('settings:noMatchingServers') : t('settings:noServers')}</p>}
       {[...groups].map(([group, servers]) => <section className="mcp-group" key={group}>
-        {group && <h4>{claude ? group : group === 'plugin' ? t('settings:fromPlugins') : t('settings:servers')}</h4>}
+        {group && <h4>{group === 'plugin' ? t('settings:fromPlugins') : claude ? group : t('settings:servers')}</h4>}
         {servers.map(server => {
           const expanded = selected === server.name
           const disabled = server.enabled === false || server.status === 'disabled'
@@ -97,6 +97,7 @@ function McpAccount({ account, projectId, manageServers }: { account: Account; p
                 {logout && <button disabled={blocked} onClick={() => act('logout', server.name)}>{t('settings:clearAuth')}</button>}
                 {claude && has('remove') && screen?.scopes.includes(server.scope ?? '') && <button className="danger" disabled={blocked} onClick={() => act('remove', server.name)}>{t('settings:remove')}</button>}
                 {!claude && !manageServers && editable && has('uninstall') && <button className="danger" disabled={blocked} onClick={() => act('uninstall', server.name)}>{t('settings:remove')}</button>}
+                {server.fromPlugin && <button onClick={() => { console.info('[MCP] 플러그인 페이지로 이동'); onPlugins() }}>{t('settings:manageInPlugins')}</button>}
               </div>
             </div>}
           </div>

@@ -12,7 +12,7 @@ import { webUrl } from './browser/url'
 import type { McpAction, McpAdd, McpScreen, McpServer } from '../shared/ipc-types'
 
 export function claudeMcpStatus(raw: any): McpServer[] {
-  return (raw.mcpServers ?? []).map((s: any) => ({ name: s.name, status: s.status, tools: (s.tools ?? []).map((t: any) => typeof t === 'string' ? t : t.name), error: s.error, auth: s.status === 'needs-auth' ? 'needs-auth' : undefined, enabled: s.status !== 'disabled', scope: s.scope, ...(s.config ? { config: s.config } : {}) }))
+  return (raw.mcpServers ?? []).map((s: any) => ({ name: s.name, status: s.status, tools: (s.tools ?? []).map((t: any) => typeof t === 'string' ? t : t.name), error: s.error, auth: s.status === 'needs-auth' ? 'needs-auth' : undefined, enabled: s.status !== 'disabled', scope: s.scope, ...(s.source === 'plugin' ? { fromPlugin: true } : {}), ...(s.config ? { config: s.config } : {}) }))
 }
 export function codexMcpStatus(raw: any[], config: any): McpServer[] {
   const servers = new Map<string, McpServer>()
@@ -180,7 +180,7 @@ export class McpSettings {
         entry.screen.servers = codexMcpStatus(data, configured)
         for (const server of entry.screen.servers) {
           const runtime = data.find(s => s.name === server.name)
-          if (runtime?.pluginId) server.plugin = runtime.pluginId
+          if (runtime?.pluginId) { server.plugin = runtime.pluginId; server.fromPlugin = true }
           if (configured[server.name]) {
             server.config = configured[server.name]
             server.editable = !config.layers?.some((l: any) => l.name?.type === 'project' && !l.disabledReason && l.config?.mcp_servers?.[server.name])

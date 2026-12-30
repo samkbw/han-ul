@@ -1189,7 +1189,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     </>}
       {mcpOpen && <div className="modal-backdrop mcp-backdrop" onInput={mcpDismiss.backdrop.onInput} onMouseDown={mcpDismiss.backdrop.onMouseDown} onClick={mcpDismiss.backdrop.onClick}><aside className="mcp-dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-label="MCP">
         <div className="panel-head"><h2>MCP</h2><button className="icon-btn" aria-label={t('common:close')} onClick={() => setMcpOpen(false)}>×</button></div>
-        <div className="panel-body"><McpPanel projectId={commandProject ?? undefined} provider={commandProvider} accountId={snapshot?.account?.id} /></div>
+        <div className="panel-body"><McpPanel projectId={commandProject ?? undefined} provider={commandProvider} accountId={snapshot?.account?.id} onPlugins={() => { setMcpOpen(false); setPluginsOpen(true) }} /></div>
       </aside></div>}
     {commandProvider === 'claude' && snapshot?.sessionId && <ClaudeMods sessionId={snapshot.sessionId} isWorking={snapshot.active} dock={wide ? dockEl : null} />}
     {pluginsOpen && <div className="modal-backdrop mcp-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setPluginsOpen(false) }}><aside className="mcp-dialog" role="dialog" aria-modal="true" aria-label={t('chat:plugins')} tabIndex={-1} onKeyDown={e => { if (e.key === 'Escape') setPluginsOpen(false) }}><div className="panel-head"><h2>{t('chat:plugins')}</h2><button className="icon-btn" aria-label={t('common:close')} onClick={() => setPluginsOpen(false)}>×</button></div><div className="panel-body"><PluginsPanel projectId={commandProject ?? undefined} accountId={snapshot?.account?.id} /></div></aside></div>}
