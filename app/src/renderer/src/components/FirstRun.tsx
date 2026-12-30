@@ -33,7 +33,7 @@ export function FirstRun({ rules, onClose }: { rules: Rules; onClose: () => void
       <h3>{withRules && step + '/2 · '}{step === 1 ? t('settings:connectAi') : t('settings:optionalRules')}</h3>
       {step === 1 ? <><p>{t('settings:signInOne')}</p>{rows === null && <div className="skeleton-card" />}{rows?.map(row => <AccountCard key={row.account.id} row={row} refresh={refresh} />)}</> :
         <RulePair title={t('rules:globalRules')} pair={rules} legacy={rules.legacy} aiScope="Global rules" projectId={null}
-          signedIn={signedIn} onDone={onClose} reload={later} save={async (text, target) => { await api.invoke('rules.save', text, target); await later() }} />}
+          signedIn={signedIn} onDone={onClose} reload={later} save={async (text, target, expected) => { await api.invoke('rules.save', text, target, expected); await later() }} />}
     </section>}
     {error && <p role="alert">{error}</p>}
     <div className="card-row">

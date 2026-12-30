@@ -39,8 +39,10 @@ const textFor = (t: Target | null, p: Pair) => (t === 'claude' ? p.texts.claude 
 /** 규칙 파일 한 쌍(전역 또는 프로젝트): 지금 상태·문제·상태 바꾸기·상태에 맞는 저장·백업 되돌리기 */
 export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change, restore, projectId, reload, legacy = '' }: { title: string; aiScope: string; pair: Pair | null
   signedIn: boolean; onDone?: () => void; projectId: string | null; reload: () => Promise<void>; legacy?: string
-  save: (text: string, target: Target) => Promise<void>; change?: (a: Action) => Promise<void>; restore?: (id: string) => Promise<void> }) {
-  const [editing, setEditing] = useState(false)
+  save: (text: string, target: Target, expected: Pair['texts']) => Promise<void>; change?: (a: Action) => Promise<void>; restore?: (id: string) => Promise<void> }) {
+  /** 편집을 시작할 때의 내용. 편집 중에 다시 읽어도 입력한 글과 이 기준은 그대로 둔다 */
+  const [edited, setEdited] = useState<Pair | null>(null)
+  const editing = !!edited
   const [choice, setChoice] = useState<'delete' | 'keep'>('delete')
   const [draft, setDraft] = useState(false)
   const [target, setTarget] = useState<Target | null>(null)
@@ -49,8 +51,8 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   useEffect(() => {
-    if (pair) { setTarget(pair.defaultTarget); setText(textFor(pair.defaultTarget, pair)) }
-  }, [pair?.defaultTarget, pair?.texts.claude, pair?.texts.codex])
+    if (pair && !editing) { setTarget(pair.defaultTarget); setText(textFor(pair.defaultTarget, pair)) }
+  }, [editing, pair?.defaultTarget, pair?.texts.claude, pair?.texts.codex])
   if (!pair) return <p className="muted">{t('rules:reading')}</p>
   const work = async (fn: () => Promise<unknown>) => {
     if (busy) return
@@ -66,7 +68,7 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
     if (onDone) onDone()
     else await reload()
   })
-  const pick = (t: Target | null) => { setTarget(t); setText(textFor(t, pair)) }
+  const pick = (t: Target | null) => { setTarget(t); setText(textFor(t, edited ?? pair)) }
   const compare = async () => {
     if (text !== textFor(target, pair) && !(await confirmDialog({
       title: t('rules:compareAgain'), message: t('rules:compareConfirm'), confirmLabel: t('rules:reload')
@@ -86,15 +88,15 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
           <p className="muted">{!legacy.trim() && t('rules:optionSeparateGood')} {t('rules:separateHint')}</p>
         </>}
         <button className="primary" disabled={busy} onClick={() => void apply(shared ? 'keep' : choice)}>{t('common:apply')}</button>
-      </> : editing ? <>
-        {!empty && <div role="radiogroup" aria-label={t('rules:saveLocation', { title })}>{pair.targets.map(t => <label key={t} className="choice">
-          <input type="radio" checked={target === t} onChange={() => pick(t)} />{targetLabel(t, pair)}</label>)}</div>}
+      </> : edited ? <>
+        {!empty && <div role="radiogroup" aria-label={t('rules:saveLocation', { title })}>{edited.targets.map(t => <label key={t} className="choice">
+          <input type="radio" checked={target === t} onChange={() => pick(t)} />{targetLabel(t, edited)}</label>)}</div>}
         {target === null && <p className="muted">{t('rules:chooseFile')}</p>}
         {target === 'both' && <p className="permission-warning">{t('rules:bothWarning')}</p>}
         <textarea className="rules-direct-editor" aria-label={title} value={text} disabled={target === null} onChange={e => setText(e.target.value)} />
         <div className="card-row">
-          <button disabled={busy || target === null} onClick={() => { if (target) void work(async () => { await save(text, target); setEditing(false) }) }}>{t('common:save')}</button>
-          <button disabled={busy} onClick={() => { pick(pair.defaultTarget); setEditing(false) }}>{t('common:cancel')}</button>
+          <button disabled={busy || target === null} onClick={() => { if (target) void work(async () => { await save(text, target, edited.texts); setEdited(null) }) }}>{t('common:save')}</button>
+          <button disabled={busy} onClick={() => setEdited(null)}>{t('common:cancel')}</button>
         </div>
       </> : <>
         {empty && <p className="muted">{t('rules:addHint')}</p>}
@@ -103,7 +105,7 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
             .then(ok => { if (ok) void (pair.state === 'none' ? apply('delete') : work(() => change('merge'))) })}>{t('rules:actionMerge')}</button>}
           {merging && legacy.trim() && <button disabled={busy} onClick={() => void apply('keep')}>{t('rules:optionSeparate')}</button>}
           {signedIn && <button className="primary" onClick={() => setDraft(true)}>{empty ? t('rules:addAi') : merging ? t('rules:mergeAi') : t('rules:editWithAi')}</button>}
-          <button onClick={() => setEditing(true)}>{empty ? t('rules:addManual') : t('rules:editManual')}</button>
+          <button onClick={() => setEdited(pair)}>{empty ? t('rules:addManual') : t('rules:editManual')}</button>
           {!onDone && <button type="button" disabled={busy} onClick={() => void compare()}>{t('rules:compareFiles')}</button>}
         </div>
       </>}
@@ -185,7 +187,7 @@ export function RulesSettings({ signedIn, project, leadProvider, ref }: { signed
     <div hidden={selectedScope !== 'global'}>
     <p className="muted rule-scope">{t('rules:globalScope')}</p>
     <RulePair signedIn={signedIn} title={t('rules:globalRules')} aiScope="Global rules" pair={rules} restore={restore} projectId={null} reload={load} legacy={rules?.legacy}
-      save={async (text, target) => { await api.invoke('rules.save', text, target); await load() }}
+      save={async (text, target, expected) => { try { await api.invoke('rules.save', text, target, expected) } finally { await load() } }}
       change={async a => { await api.invoke('rules.change', a); await load() }} />
     <div className="rule-nested">
       <UsageRules key={`${project?.id ?? 'global'}:${usageRulesVersion}`} projectId={project?.id ?? null} leadProvider={leadProvider} onDirtyChange={setUsageDirty}
@@ -196,7 +198,7 @@ export function RulesSettings({ signedIn, project, leadProvider, ref }: { signed
     </div>
     </div>
     {project && <div hidden={selectedScope !== 'project'}><p className="muted rule-scope">{t('rules:projectScope')}</p><RulePair signedIn={signedIn} key={project.id} title={t('rules:projectTitle', { name: project.name })} aiScope={`Project rules · ${project.name}`} pair={projectRules[project.id] ?? null} restore={restore} projectId={project.id} reload={loadProject}
-      save={async (text, target) => { await api.invoke('rules.saveProject', project.id, text, target); await loadProject() }}
+      save={async (text, target, expected) => { try { await api.invoke('rules.saveProject', project.id, text, target, expected) } finally { await loadProject() } }}
       change={async a => { await api.invoke('rules.changeProject', project.id, a); await loadProject() }} /></div>}
     <WorkerRules key={teamRulesVersion} refreshVersion={teamRulesRefresh} onDirtyChange={setTeamDirty} />
     <details className="rule-option"><summary>{t('rules:howItWorks')}</summary>

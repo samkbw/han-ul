@@ -129,7 +129,7 @@ function GitComparison({ projectId, request, working = false, onOpenFile, ...pre
   </section>
 }
 
-function ComparisonEditor({ path, result: { original, modified }, follow }: { path: string; result: GitDiffResult; follow?: FollowDiff }) {
+export function ComparisonEditor({ path, result: { original, modified }, follow }: { path: string; result: GitDiffResult; follow?: FollowDiff }) {
   const theme = useMonacoTheme()
   const codeFont = useCodeFont()
   const host = useRef<HTMLDivElement>(null)

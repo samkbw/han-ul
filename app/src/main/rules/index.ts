@@ -24,6 +24,7 @@ export const IMPORT_LINE = '@~/.codex/AGENTS.md'
 export const PROJECT_IMPORT_LINE = '@AGENTS.md'
 const read = (file: string) => existsSync(file) ? readFileSync(file, 'utf8') : null
 
+export type RuleTexts = { claude: string | null; codex: string | null }
 interface Pair { claude: string; codex: string; importLine: string; scope: 'global' | 'project' }
 interface Backup { id: string; original: string; backup: string; createdAt: number }
 
@@ -115,13 +116,17 @@ export class Rules {
     events.emit('rules.changed', { scope: pair.scope })
   }
   /** 전역 규칙 저장. 저장할 곳은 지금 파일 상태에서 고를 수 있는 곳만 된다(state.ts) */
-  save(text: string, target: RuleTarget = 'codex'): void { this.saveTo(this.globalPair(), text, target) }
-  saveProject(root: string, text: string, target: RuleTarget = 'codex'): void { this.saveTo(this.projectPair(root), text, target) }
-  private saveTo(p: Pair, text: string, target: RuleTarget): void {
+  save(text: string, target: RuleTarget = 'codex', expected?: RuleTexts): void { this.saveTo(this.globalPair(), text, target, expected) }
+  saveProject(root: string, text: string, target: RuleTarget = 'codex', expected?: RuleTexts): void { this.saveTo(this.projectPair(root), text, target, expected) }
+  /** expected: 편집을 시작할 때 보여 준 내용. seen은 다른 창이 다시 읽어도 바뀌므로 편집한 창의 원본과 직접 비교한다 */
+  private saveTo(p: Pair, text: string, target: RuleTarget, expected?: RuleTexts): void {
     if (typeof text !== 'string') throw new Error(t('ai:enterRules'))
     if (!RULE_TARGETS.includes(target)) throw new Error(t('ai:chooseRules'))
     logOpSync('rules', `save ${p.scope} ${target}`, () => {
       this.check(p.claude); this.check(p.codex)
+      if (expected) for (const key of ['claude', 'codex'] as const) {
+        if (read(p[key]) !== expected[key]) throw new Error(t('ai:externalChange', { file: p[key] }))
+      }
       this.writeAll(p, saveTexts(read(p.claude), read(p.codex), p.importLine, text, target))
     })
     events.emit('rules.changed', { scope: p.scope })

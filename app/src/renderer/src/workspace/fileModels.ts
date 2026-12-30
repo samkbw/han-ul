@@ -244,7 +244,7 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
   }, [role, open])
 
   const saveModel = useCallback(
-    async (id: string): Promise<boolean> => {
+    async (id: string, overwrite: boolean): Promise<boolean> => {
       const t = tabsRef.current.find((x) => x.id === id)
       const info = models.current.get(id)
       if (!t || !info || t.readOnly) return false
@@ -256,7 +256,17 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
         const parts: string[] = []
         for (let part = snapshot.read(); part !== null; part = snapshot.read()) parts.push(part)
         const text = parts.join('')
-        info.header.baseVersion = await api.invoke('fs.write', t.projectId, t.relPath, text, t.outside)
+        // 지워졌다는 안내를 본 뒤의 저장은 다시 만드는 것이므로 없는 상태를 기준으로 비교한다
+        const expected = overwrite ? undefined : t.notice === 'deleted' ? null : info.header.baseVersion
+        const result = await api.invoke('fs.write', t.projectId, t.relPath, text, t.outside, expected)
+        if (result.conflict) {
+          console.info('[편집기] 저장 멈춤', t.relPath, result.conflict)
+          if (models.current.get(id) !== info) return false
+          patch(id, { notice: result.conflict })
+          onError(translate(result.conflict === 'deleted' ? 'workspace:saveStoppedDeleted' : 'workspace:saveStoppedChanged', { name: t.name }))
+          return false
+        }
+        info.header.baseVersion = result.version
         info.savedVersion = version
         info.diskText = text
         info.readSequence++
@@ -276,10 +286,10 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
     [onError, patch]
   )
 
-  const save = useCallback((id: string) => {
+  const save = useCallback((id: string, overwrite = false) => {
     const info = models.current.get(id)
     if (!info) return Promise.resolve(false)
-    info.saving ??= saveModel(id).finally(() => { info.saving = undefined; stateChanged.current() })
+    info.saving ??= saveModel(id, overwrite).finally(() => { info.saving = undefined; stateChanged.current() })
     stateChanged.current()
     return info.saving
   }, [saveModel])
@@ -350,6 +360,8 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
       const t = tabsRef.current.find((x) => x.id === id)
       const info = models.current.get(id)
       if (!t || !info) return
+      if (info.model.getAlternativeVersionId() !== info.savedVersion && !(await confirmDialog({ title: translate('workspace:unsavedChanges'),
+        message: translate('workspace:confirmReload', { name: t.name }), confirmLabel: translate('workspace:reloadFromDisk'), danger: true }))) return
       const sequence = ++info.readSequence
       const editVersion = info.model.getAlternativeVersionId()
       const isCurrent = () => models.current.get(id) === info && info.readSequence === sequence
@@ -370,6 +382,20 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
     },
     [onError, patch]
   )
+
+  /** 디스크 내용과 저장하지 않은 내용을 나란히 볼 수 있게 읽는다 */
+  const readComparison = useCallback(async (id: string) => {
+    const t = tabsRef.current.find(x => x.id === id)
+    const info = models.current.get(id)
+    if (!t || !info) return
+    const isCurrent = () => models.current.get(id) === info
+    try {
+      const content = await readEditorContent(t.projectId, t.relPath, !!t.outside, isCurrent, true, t.size, t.readOnly)
+      if (content && isCurrent()) return { original: content.text, modified: info.model.getValue(undefined, true) }
+    } catch (e) {
+      if (isCurrent()) onError(translate('workspace:compareFailed', { error: errText(e) }))
+    }
+  }, [onError])
 
   const dismissNotice = useCallback((id: string) => patch(id, { notice: null }), [patch])
 
@@ -403,9 +429,15 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
         if (!content || !isCurrent()) continue
         const { text, size, readOnly } = content
         if (text === info.diskText) {
-          if (info.savedVersion === info.model.getAlternativeVersionId()) info.header.baseVersion = content.version
-          if (t.notice === 'deleted' || size !== t.size || readOnly !== t.readOnly) {
-            patch(t.id, { size, readOnly, ...(t.notice === 'deleted' ? { notice: null } : {}) })
+          // 되살린 편집본(savedVersion 없음)은 원본이 이미 달라진 것이라 기준을 옮기지 않는다
+          const sameBase = info.savedVersion !== undefined
+          if (sameBase && info.header.baseVersion !== content.version) {
+            info.header.baseVersion = content.version
+            if (!info.clean) info.tracker.change(true)
+          }
+          const settled = t.notice === 'deleted' || (sameBase && t.notice === 'changed')
+          if (settled || size !== t.size || readOnly !== t.readOnly) {
+            patch(t.id, { size, readOnly, ...(settled ? { notice: null } : {}) })
           }
           continue
         }
@@ -465,5 +497,5 @@ export function useFileModels(onError: (msg: string) => void, advanced = false, 
     return true
   }
 
-  return { stateChanged, restore, discardModels, viewStates, dirtyVersion, getTab: (id: string) => tabsRef.current.find(t => t.id === id), getCodexIdeContext, opening, unsupported, setUnsupported, dispose, rename, trash, tabs, activeId, setActiveId, open, save, close, pendingClose, resolveClose, reload, dismissNotice, models }
+  return { stateChanged, restore, discardModels, viewStates, dirtyVersion, getTab: (id: string) => tabsRef.current.find(t => t.id === id), getCodexIdeContext, opening, unsupported, setUnsupported, dispose, rename, trash, tabs, activeId, setActiveId, open, save, close, pendingClose, resolveClose, reload, readComparison, dismissNotice, models }
 }

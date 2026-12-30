@@ -1,6 +1,6 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -67,4 +67,26 @@ test('편집기 청크는 바이너리 바이트와 빈 파일을 구분하고 �
   await assert.rejects(readEditorChunk(root, '.', false, 0), /일반 파일/)
   await assert.rejects(readEditorChunk(root, 'empty', false, -1), /위치/)
   await assert.rejects(readEditorChunk(root, 'empty', false, 1), /위치/)
+})
+
+test('편집기 저장은 읽은 뒤 바뀌거나 지워진 파일을 덮어쓰지 않고, 명시한 덮어쓰기만 쓴다', async t => {
+  const root = await project(t)
+  const name = 'a.txt', file = path.join(root, name)
+  const disk = () => readFile(file, 'utf8')
+  await writeFile(file, 'one')
+  const { version } = await readEditorChunk(root, name, false, 0)
+  await writeFile(file, 'two')
+  await utimes(file, new Date(), new Date(Date.now() + 5000))
+  assert.deepEqual(await writeText(root, name, 'mine', false, version), { conflict: 'changed' })
+  assert.equal(await disk(), 'two', '길이가 같은 변경도 알아낸다')
+  assert.ok((await writeText(root, name, 'two', false, version)).version, '쓸 내용과 같으면 충돌이 아니다')
+  const saved = await writeText(root, name, 'mine', false)
+  assert.equal(await disk(), 'mine')
+  assert.ok((await writeText(root, name, 'next', false, saved.version)).version)
+  assert.deepEqual(await writeText(root, name, 'again', false, null), { conflict: 'changed' }, '지워진 줄 알았는데 다시 생겼다')
+  await rm(file)
+  assert.deepEqual(await writeText(root, name, 'mine', false, version), { conflict: 'deleted' })
+  await assert.rejects(readFile(file))
+  assert.ok((await writeText(root, name, 'mine', false, null)).version)
+  assert.equal(await disk(), 'mine')
 })

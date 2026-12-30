@@ -36,7 +36,7 @@ export type { ContextUsage } from '../main/adapters/types'
 export type { ChatPermissionState } from '../main/adapters/types'
 import type { FollowupSnapshot } from '../main/conversation/followups'
 export type { FollowupSnapshot }
-import type { MergeChoice, RuleAction, RuleTarget, Rules } from '../main/rules'
+import type { MergeChoice, RuleAction, RuleTarget, RuleTexts, Rules } from '../main/rules'
 import type { WorkerRules, WorkerRulesContent } from '../main/orchestra/workerRules'
 import type { UsageRules } from '../main/rules/usageSection'
 import type { UsageReview } from '../main/rules/usageReview'
@@ -325,6 +325,9 @@ export interface CopyHeader {
 }
 export type PrepareMode = 'ask' | 'backup' | 'resume' | 'session'
 
+/** conflict: 편집기가 읽은 뒤 디스크에서 바뀌었거나 지워져 쓰지 않음 */
+export type EditorWriteResult = { version: string; conflict?: undefined } | { version?: undefined; conflict: 'changed' | 'deleted' }
+
 export interface EditorFileChunk {
   size: number
   version: string
@@ -395,12 +398,12 @@ export interface IpcChannels {
   'rules.reviewUsage': (projectId: string | null, provider: Provider, draft: string | null) => UsageReview
   'rules.applyUsage': (reviewId: string) => UsageRules
   'rules.reviewPair': (projectId: string | null) => ReturnType<Rules['reviewPair']>
-  'rules.save': (text: string, target?: RuleTarget) => void
+  'rules.save': (text: string, target: RuleTarget, expected: RuleTexts) => void
   'rules.change': (action: RuleAction) => void
   'rules.merge': (choice: MergeChoice) => void
   'rules.restore': (id: string) => void
   'rules.project': (projectId: string) => ReturnType<Rules['project']>
-  'rules.saveProject': (projectId: string, text: string, target?: RuleTarget) => void
+  'rules.saveProject': (projectId: string, text: string, target: RuleTarget, expected: RuleTexts) => void
   'rules.changeProject': (projectId: string, action: RuleAction) => void
   'storage.preview': () => CleanupItem[]
   'storage.clean': (sessionIds: string[]) => boolean
@@ -426,7 +429,7 @@ export interface IpcChannels {
   'fs.open': (projectId: string) => { absolutePath: string; outside: boolean; relPath: string } | null
   'fs.read': (projectId: string, relPath: string, outside?: boolean) => FileContent
   'fs.readEditor': (projectId: string, relPath: string, outside: boolean, offset: number, version?: string) => EditorFileChunk
-  'fs.write': (projectId: string, relPath: string, text: string, outside?: boolean) => string
+  'fs.write': (projectId: string, relPath: string, text: string, outside?: boolean, expected?: string | null) => EditorWriteResult
   'fs.create': (projectId: string, relDir: string, name: string, isDir: boolean) => string
   'fs.rename': (projectId: string, relPath: string, name: string) => string
   'fs.move': (projectId: string, relPath: string, targetDir: string) => string

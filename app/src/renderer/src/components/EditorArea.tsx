@@ -1,15 +1,18 @@
 // 가운데: 탭 + Monaco 편집기 + 디스크 변경 알림
 import { t as translate } from '../../../shared/i18n'
 import Editor from '@monaco-editor/react'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { monaco } from '../monaco-setup'
 import type { useEditorTabs } from '../useEditorTabs'
 import { useMonacoTheme } from '../theme'
+import { api } from '../api'
 import { useCodeFont } from '../settings/codeFont'
 import { FOCUS_EDITOR_EVENT } from './Explorer'
+import { ComparisonEditor } from '../workspace/DiffTab'
+import type { GitDiffResult } from '@shared/ipc-types'
 
 export type EditorAreaTabs = Pick<ReturnType<typeof useEditorTabs>,
-  'activeId' | 'tabs' | 'models' | 'viewStates' | 'setActiveId' | 'close' | 'opening' | 'reload' | 'dismissNotice'>
+  'activeId' | 'tabs' | 'models' | 'viewStates' | 'setActiveId' | 'close' | 'opening' | 'reload' | 'dismissNotice' | 'save' | 'readComparison'>
 
 export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = true, onUserEdit, onViewState, onViewChanged }: {
   t: EditorAreaTabs; tabId?: string; viewId?: string; hideTabs?: boolean; focusActive?: boolean
@@ -23,6 +26,26 @@ export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = t
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
   const shownId = useRef<string | null>(null)
   const active = t.tabs.find((x) => x.id === activeId) ?? null
+  const [comparison, setComparison] = useState<{ id: string; result: GitDiffResult } | null>(null)
+  const conflicted = active?.notice === 'changed' && active.dirty && !active.readOnly
+  const compared = conflicted && comparison?.id === active.id ? comparison.result : null
+  const [comparing, setComparing] = useState<string | null>(null)
+  useEffect(() => { if (!conflicted) setComparing(null) }, [conflicted, activeId])
+  // 보고 있는 동안 디스크나 다른 칸의 편집 내용이 바뀌면 비교도 새로 읽는다
+  const comparedId = conflicted && comparing === active.id ? comparing : null
+  useEffect(() => {
+    if (!comparedId || !active) return
+    const { projectId, relPath } = active
+    let sequence = 0
+    const refresh = () => {
+      const current = ++sequence
+      void t.readComparison(comparedId).then(result => { if (current === sequence && result) setComparison({ id: comparedId, result }) })
+    }
+    refresh()
+    const off = api.onFsChanged(event => { if (event.projectId === projectId && event.relPath === relPath) refresh() })
+    const edits = t.models.current.get(comparedId)?.model.onDidChangeContent(refresh)
+    return () => { sequence++; off(); edits?.dispose(); setComparison(null) }
+  }, [comparedId, active?.projectId, active?.relPath, t.readComparison])
   const large = (active?.size ?? 0) > 5 * 1024 * 1024
 
   const shownView = useRef<string | undefined>(undefined)
@@ -109,6 +132,10 @@ export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = t
       {active?.notice === 'changed' && (
         <div className="notice">
           {translate('workspace:fileChanged')}{active.dirty && translate('workspace:hasUnsavedChanges')}
+          {conflicted && <>
+            <button aria-pressed={!!comparedId} onClick={() => setComparing(comparedId ? null : active.id)}>{translate('workspace:compare')}</button>
+            <button onClick={() => void t.save(active.id, true)}>{translate('workspace:overwrite')}</button>
+          </>}
           <button onClick={() => void t.reload(active.id)}>{translate('workspace:reloadFromDisk')}</button>
           <button onClick={() => t.dismissNotice(active.id)}>{translate('workspace:ignore')}</button>
         </div>
@@ -120,7 +147,11 @@ export function EditorArea({ t, tabId, viewId, hideTabs = false, focusActive = t
         </div>
       )}
 
-      <div className="editor-host">
+      {compared && active && <>
+        <p className="git-diff-path">{active.name} · {translate('workspace:diskComparison')}</p>
+        <ComparisonEditor key={active.id} path={active.relPath} result={compared} />
+      </>}
+      <div className="editor-host" style={{ display: compared ? 'none' : undefined }}>
         {!active && <div className="empty">{translate('workspace:editorEmpty')}</div>}
         <div className="editor-frame" style={{ visibility: active ? 'visible' : 'hidden' }}>
           <Editor

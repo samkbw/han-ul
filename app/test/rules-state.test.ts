@@ -157,3 +157,18 @@ test('shared rules require merge confirmation and reject stale drafts and overri
     assert.equal(s.r(s.f.pa), 'New draft\n')
   } finally { await s.done() }
 })
+
+test('a save compares with what the editing window showed even after another window reads the file again', async () => {
+  const t = setup()
+  try {
+    writeFileSync(t.f.pa, 'A\n'); writeFileSync(t.f.ga, 'A\n')
+    const shown = t.rules.project(t.proj).texts, globalShown = t.rules.snapshot().texts
+    writeFileSync(t.f.pa, 'outside\n'); writeFileSync(t.f.ga, 'outside\n')
+    const latest = t.rules.project(t.proj).texts, globalLatest = t.rules.snapshot().texts
+    assert.throws(() => t.rules.saveProject(t.proj, 'mine\n', 'codex', shown), /밖에서 바뀌었/)
+    assert.throws(() => t.rules.save('mine\n', 'codex', globalShown), /밖에서 바뀌었/)
+    assert.equal(t.r(t.f.pa), 'outside\n'); assert.equal(t.r(t.f.ga), 'outside\n')
+    t.rules.saveProject(t.proj, 'mine\n', 'codex', latest); t.rules.save('mine\n', 'codex', globalLatest)
+    assert.equal(t.r(t.f.pa), 'mine\n'); assert.equal(t.r(t.f.ga), 'mine\n')
+  } finally { await t.done() }
+})

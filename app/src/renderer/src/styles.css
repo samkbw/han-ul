@@ -386,7 +386,8 @@ body:is(.popup-open, :has(.quick-open-backdrop)) .app-header { -webkit-app-regio
 .tab-close:has(.dirty-dot) .dirty-dot { display: inline; }
 .tab-close:has(.dirty-dot):hover .when-clean { display: inline; }
 .tab-close:has(.dirty-dot):hover .dirty-dot { display: none; }
-.notice { background: var(--notice); padding: 6px 12px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); animation: slide-down var(--normal) var(--ease); }
+.notice { background: var(--notice); padding: 6px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-bottom: 1px solid var(--border); animation: slide-down var(--normal) var(--ease); }
+.notice button { white-space: nowrap; }
 .editor-host { flex: 1; position: relative; min-height: 0; }
 .editor-frame { position: absolute; inset: 0; }
 .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }

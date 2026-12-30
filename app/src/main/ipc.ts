@@ -1113,12 +1113,12 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       const id = projectId ?? ensureWorkspace(db, app.getPath('home')).projectId
       return conversations.create(id, projectId === null ? t('main:editGlobalRules') : t('main:editProjectRules'), provider, 'default')
     },
-    'rules.save': (text, target) => rules.save(text, target),
+    'rules.save': (text, target, expected) => rules.save(text, target, expected),
     'rules.change': action => rules.change(action),
     'rules.merge': choice => rules.merge(choice),
     'rules.restore': id => rules.restore(id),
     'rules.project': id => rules.project(rootOf(id)),
-    'rules.saveProject': (id, text, target) => rules.saveProject(rootOf(id), text, target),
+    'rules.saveProject': (id, text, target, expected) => rules.saveProject(rootOf(id), text, target, expected),
     'rules.changeProject': (id, action) => rules.changeProject(rootOf(id), action),
     'storage.preview': () => cleanupPreview(db),
     'storage.clean': async ids => {
@@ -1208,7 +1208,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     },
     'fs.read': (projectId, relPath, outside) => readText(rootOf(projectId), relPath, outside === true || outsidePreviewAllowed(projectId, relPath)),
     'fs.readEditor': (projectId, relPath, outside, offset, version) => readEditorChunk(rootOf(projectId), relPath, outside === true, offset, version),
-    'fs.write': (projectId, relPath, text, outside) => writeText(rootOf(projectId), relPath, text, outside === true),
+    'fs.write': (projectId, relPath, text, outside, expected) => writeText(rootOf(projectId), relPath, text, outside === true, expected),
     'fs.create': (id, dir, name, isDir) => createEntry(rootOf(id), dir, name, isDir),
     'fs.rename': (id, rel, name) => renameEntry(rootOf(id), rel, name),
     'fs.move': (id, rel, dir) => logOp('files', `move ${rel} -> ${dir}`, () => {

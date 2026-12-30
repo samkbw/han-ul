@@ -79,7 +79,7 @@ test('skip sign-in opens shared rule editor and saves to merged', async () => {
   editor.props.onChange({ target: { value: 'rule' } })
   click('저장')
   await settle()
-  assert.deepEqual(calls, [['rules.save', 'rule', 'merged'], ['rules.merge', 'skip'], ['close']])
+  assert.deepEqual(calls, [['rules.save', 'rule', 'merged', {}], ['rules.merge', 'skip'], ['close']])
 })
 
 test('back and later leave files alone', async () => {

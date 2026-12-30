@@ -4,7 +4,7 @@ import { formatNumber } from '../../shared/i18n/format'
 import { realFsp as fsp } from '../fs/realFs'
 import type { Stats } from 'node:fs'
 import path from 'node:path'
-import { EDITOR_CHUNK_BYTES, type EditorFileChunk, type FileContent, type TreeEntry } from '../../shared/ipc-types'
+import { EDITOR_CHUNK_BYTES, type EditorFileChunk, type EditorWriteResult, type FileContent, type TreeEntry } from '../../shared/ipc-types'
 import { resolveInside } from './paths'
 
 // 변경 비교 등 전체 문자열을 한 번에 받는 호출의 제한. 편집기는 청크로 읽는다.
@@ -79,10 +79,31 @@ export async function readEditorChunk(root: string, relPath: string, outside: bo
   }
 }
 
-export async function writeText(root: string, relPath: string, text: string, outside = false): Promise<string> {
+/** VS Code fileService의 덮어쓰기 방지와 같게 수정 시각·크기로 보고, 쓸 내용과 이미 같으면 충돌이 아니다 */
+async function writeConflict(file: string, text: string, expected: string | null): Promise<'changed' | 'deleted' | undefined> {
+  const stat = await fsp.stat(file).catch(error => {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined
+    throw error
+  })
+  if (!stat) return expected === null ? undefined : 'deleted'
+  if (expected !== null) {
+    const [, size, mtime] = expected.split(':')
+    if (`${stat.size}:${stat.mtimeMs}` === `${size}:${mtime}`) return
+  }
+  const body = Buffer.from(text, 'utf8')
+  if (stat.size === body.length && body.equals(await fsp.readFile(file))) return
+  return 'changed'
+}
+
+/** expected: 편집기가 읽은 파일 버전(null이면 지워진 것으로 알고 있음). 다르면 쓰지 않는다. 없으면 그대로 덮어쓴다 */
+export async function writeText(root: string, relPath: string, text: string, outside = false, expected?: string | null): Promise<EditorWriteResult> {
   if (typeof text !== 'string') throw new Error(t('main:invalidContent'))
   if (segments(relPath).length === 0) throw new Error(t('main:emptyPath'))
   const file = resolveInside(root, relPath, outside)
+  if (expected !== undefined) {
+    const conflict = await writeConflict(file, text, expected)
+    if (conflict) return { conflict }
+  }
   await fsp.writeFile(file, text, 'utf8')
-  return versionOf(await fsp.stat(file))
+  return { version: versionOf(await fsp.stat(file)) }
 }
