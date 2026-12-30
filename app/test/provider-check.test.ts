@@ -239,6 +239,22 @@ for (const [output, code, expected] of [
   assert.equal(await adapter.loginStatus(account('claude')), expected)
 })
 
+for (const [name, reply, expected] of [
+  ['an account/read error', (id: number) => ({ id, error: { message: 'connection lost' } }), 'unknown'],
+  ['no account', (id: number) => ({ id, result: { account: null } }), 'logged_out']
+] as const) test(`Codex ${name} returns ${expected}`, async () => {
+  const adapter = new CodexAdapter(() => {
+    const child = new Child()
+    Object.assign(child, { pid: 1 })
+    child.receive = m => { if (m.id !== undefined) child.message(m.method === 'account/read' ? reply(m.id) : { id: m.id, result: {} }) }
+    return child.asChild()
+  })
+  const { installed, login } = await adapter.check(account('codex'))
+  assert.deepEqual({ installed, login }, { installed: true, login: expected })
+  assert.equal(await adapter.loginStatus(account('codex')), expected)
+  assert.equal((await adapter.loginInfo(account('codex'))).loggedIn, expected === 'unknown' ? null : false)
+})
+
 test('an unknown login is excluded from team selection without claiming sign-out', () => {
   const mode = teamMode([{ account: { ...account('claude'), workerModel: 'default' }, login: 'unknown', usage: null }], 'codex', false, 90, 'ai')
   assert.equal(mode.solo, true)

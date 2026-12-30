@@ -23,7 +23,7 @@ import { codexClientCommands, codexCommandAvailable, codexSlash } from '../comma
 import { parseCodexStatus } from '../accounts/loginInfo'
 import { chatPermissionModes } from '../accounts/permissions'
 import type { AccountPrivacy, PrivacyKey } from '../../shared/accountPrivacy'
-import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSettingsSession, LoginInfo, ModelInfo, SlashCommand } from '../../shared/ipc-types'
+import type { ActiveInputSession, CodexIdeContext, ProgramSettings, ProgramSettingsSession, LoginInfo, LoginStatus, ModelInfo, SlashCommand } from '../../shared/ipc-types'
 import { codexModelInfo, unionEfforts } from './modelInfo'
 import { codexAssistantText, codexTurnElapsed, contextUsage, elicitationCard, fileChangeList, officialFields } from './types'
 import { codexActivityWithDiffs } from '../progress/activityDiffs'
@@ -244,7 +244,9 @@ export class CodexAdapter implements Adapter {
       } catch { return { ...installed, login, efforts: ['default'] } }
     } catch (e) {
       log.warn('codex', `check: ${String(e)}`)
-      return { ...installed, login: 'logged_out' }
+      // 실행 파일이 없으면 설치 안 됨. 실행됐는데 답을 못 받았으면 로그인 안 됨이 아니라 확인하지 못한 것이다
+      if (!installed.installed && !rpc.child.pid) return { ...installed, login: 'logged_out' }
+      return { ...installed, installed: true, login: 'unknown' }
     } finally { await rpc.close() }
   }
   checkInstalled() { return this.installed ??= this.probeInstalled() }
@@ -304,8 +306,9 @@ export class CodexAdapter implements Adapter {
     await entry.rpc.close()
     return true
   }
-  async loginStatus(acc: Account): Promise<'ok' | 'logged_out'> {
-    return (await this.loginInfo(acc)).loggedIn ? 'ok' : 'logged_out'
+  async loginStatus(acc: Account): Promise<LoginStatus> {
+    const { loggedIn } = await this.loginInfo(acc)
+    return loggedIn === null ? 'unknown' : loggedIn ? 'ok' : 'logged_out'
   }
   private closeQuery(acc: Account, reason: string, entry = this.queries.connections.get(this.accountKey(acc))): Promise<void> | undefined {
     if (!entry) return
@@ -433,7 +436,10 @@ export class CodexAdapter implements Adapter {
       await rpc.init()
       const account = await rpc.call('account/read', { refreshToken: false })
       return parseCodexStatus(account)
-    } catch (e) { return parseCodexStatus(null, e instanceof Error ? e.message : String(e)) }
+    } catch (e) {
+      log.warn('codex', `login info ${acc.id}: ${String(e)}`)
+      return { ...parseCodexStatus(null, e instanceof Error ? e.message : String(e)), loggedIn: null }
+    }
     finally { await rpc?.close() }
   }
   async logout(acc: Account): Promise<void> {

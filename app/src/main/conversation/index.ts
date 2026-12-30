@@ -333,7 +333,7 @@ export class Conversations {
         }
         const [installed, login] = await Promise.all([
           step('installed', () => adapter.checkInstalled()),
-          step('login', () => adapter.loginStatus(state.account)).catch(() => p === 'claude' ? 'unknown' as const : 'logged_out' as const)
+          step('login', () => adapter.loginStatus(state.account)).catch(() => 'unknown' as const)
         ])
         let models: ModelList | undefined
         let efforts: string[] | undefined
