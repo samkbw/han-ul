@@ -57,6 +57,8 @@ import {
   CHAT_EVENT, PERMISSION_EVENT, OPEN_CONVERSATION_EVENT,
   type IpcChannel, type IpcChannels, type IpcResult
 } from '../shared/ipc-types'
+import { WorkingCopies } from './store/workingCopies'
+import { editorSessions } from './window'
 import { errMsg, log, logOp } from './log'
 import { activeLanguage } from '../shared/i18n'
 import { languagePackDir } from './i18n'
@@ -141,7 +143,8 @@ type Handlers = {
 const sessionPickerSubscriptions = new WeakSet<object>()
 
 /** 자주 불리는 채널은 오류만 남기고, 나머지는 시작·완료·소요시간을 남긴다 */
-const QUIET: IpcChannel[] = ['fs.tree', 'fs.mentions', 'fs.readEditor', 'projects.list', 'conversations.list', 'terminal.write', 'terminal.resize', 'cli.state', 'editor.files', 'rules.reviewUsage', 'git.repositories', 'chat.backgroundOutput']
+const QUIET: IpcChannel[] = ['fs.tree', 'fs.mentions', 'fs.readEditor', 'projects.list', 'conversations.list', 'terminal.write', 'terminal.resize', 'cli.state', 'editor.files', 'rules.reviewUsage', 'git.repositories', 'chat.backgroundOutput',
+  'copy.state', 'copy.list', 'copy.begin', 'copy.append', 'copy.commit', 'copy.remove', 'copy.read']
 
 /** 부른 창(IPC 처리 중) — 대화 상자의 부모·터미널·브라우저 탭·프로젝트 선택이 이 창을 쓴다 */
 const callers = new AsyncLocalStorage<BrowserWindow | undefined>()
@@ -749,7 +752,23 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const editorFiles = new Map<number, { path: string; dirty: boolean }[]>()
   const applyEditorFiles = () => permissions.setEditorFiles([...editorFiles.values()].flat())
   /** 창 하나를 닫거나 다시 읽음: 그 창의 권한 창·터미널·편집기 파일만 정리한다(닫힘이면 폴더 감시도) */
+  const copies = new WorkingCopies(path.join(app.getPath('userData'), 'workingCopies'))
+  const owners = new Map<number, object>()
+  const editor = () => {
+    const win = caller()
+    if (!win) throw new Error('Missing editor window')
+    return win
+  }
+  const owner = () => {
+    const id = editor().id
+    if (!owners.has(id)) owners.set(id, {})
+    return owners.get(id)!
+  }
   const windowReset = (windowId: number, reason: string, closed: boolean) => {
+    editorSessions.disconnect(windowId)
+    const lease = owners.get(windowId)
+    if (lease) copies.release(lease)
+    owners.delete(windowId)
     log.info('window', `reset ${windowId} ${reason}`)
     permissions.denyTarget(windowId, reason)
     projectTasks.resetOwner(windowId)
@@ -1148,11 +1167,30 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'basic.lastLead': () => lastLead(db),
     'fs.tree': (projectId, relDir) => { const p = getProject(db, projectId); if (!p) throw new Error(t('ai:projectMissing')); if (p.missing) throw new Error(t('main:folderNotFound', { path: p.path })); return listDir(p.path, relDir) },
     'fs.mentions': (projectId, query) => searchMentions(rootOf(projectId), query),
+    'copy.ready': () => {
+      const win = editor()
+      editorSessions.connect(win.id, (mode, token) => win.webContents.send('copy.prepare', mode, token))
+    },
+    'copy.state': (dirty, pending) => editorSessions.state(editor().id, dirty === true, pending === true),
+    'copy.reply': (token, ok) => {
+      const win = editor()
+      if (!ok && !win.isVisible()) win.show()
+      editorSessions.reply(win.id, token, ok)
+    },
+    'copy.list': (project, role) => {
+      rootOf(project)
+      return copies.list(owner(), project, role)
+    },
+    'copy.begin': header => copies.begin(owner(), header),
+    'copy.append': (id, bytes) => copies.append(owner(), id, bytes),
+    'copy.commit': id => copies.commit(owner(), id),
+    'copy.remove': id => copies.remove(owner(), id),
+    'copy.read': (id, offset) => copies.read(owner(), id, offset),
     'fs.resolve': async (projectId, file, checkPreview) => {
       const root = rootOf(projectId)
       const resolved = resolveFile(root, file)
       const stat = realFs.statSync(resolved.absolutePath, { throwIfNoEntry: false })
-      const result = { ...resolved, isDirectory: stat?.isDirectory() ?? false }
+      const result = { ...resolved, missing: !stat, isDirectory: stat?.isDirectory() ?? false }
       if (!checkPreview || !stat?.isFile()) return result
       try {
         const { format } = await preparePreviewFile(root, resolved.absolutePath, browserFileMime)
@@ -1551,7 +1589,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       }
       return `data:${mime};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`
     },
-    'workspace.state': id => readWorkspace(db, id, rootOf(id)),
+    'workspace.state': (id, recovered) => readWorkspace(db, id, rootOf(id), new Set(recovered)),
     'workspace.setState': (id, state) => { rootOf(id); saveWorkspace(db, id, state) },
     'terminal.layout': () => getTerminalLayout(db),
     'terminal.setLayout': layout => setTerminalLayout(db, layout),

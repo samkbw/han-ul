@@ -54,7 +54,7 @@ export function saveWorkspace(db: DB, projectId: string, state: WorkspaceState):
   validateWorkspace(state)
   saveSetting(db, `workspace.state:${projectId}`, JSON.stringify(state))
 }
-export function readWorkspace(db: DB, projectId: string, root: string): WorkspaceState | null {
+export function readWorkspace(db: DB, projectId: string, root: string, copies = new Set<string>()): WorkspaceState | null {
   const raw = readSetting(db, `workspace.state:${projectId}`)
   if (!raw) return null
   const started = performance.now()
@@ -71,7 +71,7 @@ export function readWorkspace(db: DB, projectId: string, root: string): Workspac
       tab.title = `${path.basename(request.path)} · ${gitDiffLabel(staged)}`
     }
     let dropped = false
-    for (const tab of Object.values(s.tabs)) if (tab.kind === 'file' && !existsSync(path.resolve(root, tab.key))) {
+    for (const tab of Object.values(s.tabs)) if (tab.kind === 'file' && !copies.has(tab.key) && !existsSync(path.resolve(root, tab.key))) {
       dropped = true
       delete s.tabs[tab.id]
       for (const group of Object.values(s.kinds.file.groups)) {

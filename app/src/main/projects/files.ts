@@ -4,13 +4,13 @@ import { formatNumber } from '../../shared/i18n/format'
 import { realFsp as fsp } from '../fs/realFs'
 import type { Stats } from 'node:fs'
 import path from 'node:path'
-import type { EditorFileChunk, FileContent, TreeEntry } from '../../shared/ipc-types'
+import { EDITOR_CHUNK_BYTES, type EditorFileChunk, type FileContent, type TreeEntry } from '../../shared/ipc-types'
 import { resolveInside } from './paths'
 
 // 변경 비교 등 전체 문자열을 한 번에 받는 호출의 제한. 편집기는 청크로 읽는다.
 const MAX_READ_BYTES = 5 * 1024 * 1024
 export const EDITOR_CONFIRM_BYTES = 50 * 1024 * 1024
-const EDITOR_CHUNK_BYTES = 1024 * 1024
+const versionOf = (st: Stats): string => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' }) // VS Code 처럼 영문·숫자 다음 한글
 const segments = (rel: string): string[] => rel.split(/[\\/]+/).filter(Boolean)
 
@@ -58,7 +58,6 @@ export async function readEditorChunk(root: string, relPath: string, outside: bo
   const file = resolveInside(root, relPath, outside)
   if (!(await fsp.stat(file)).isFile()) throw new Error(t('main:regularFile'))
   const handle = await fsp.open(file, 'r')
-  const versionOf = (st: Stats): string => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`
   const changed = () => new Error(t('main:fileChanged'))
   try {
     const stat = await handle.stat()
@@ -80,9 +79,10 @@ export async function readEditorChunk(root: string, relPath: string, outside: bo
   }
 }
 
-export async function writeText(root: string, relPath: string, text: string, outside = false): Promise<void> {
+export async function writeText(root: string, relPath: string, text: string, outside = false): Promise<string> {
   if (typeof text !== 'string') throw new Error(t('main:invalidContent'))
   if (segments(relPath).length === 0) throw new Error(t('main:emptyPath'))
   const file = resolveInside(root, relPath, outside)
   await fsp.writeFile(file, text, 'utf8')
+  return versionOf(await fsp.stat(file))
 }

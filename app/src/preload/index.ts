@@ -44,6 +44,11 @@ ipcRenderer.on(OPEN_CONVERSATION_EVENT, (_event, conversation: OpenConversationE
 })
 
 const api: Api = {
+  onPrepare: cb => {
+    const listener = (_: Electron.IpcRendererEvent, mode: Parameters<typeof cb>[0], token: number) => cb(mode, token)
+    ipcRenderer.on('copy.prepare', listener)
+    return () => ipcRenderer.removeListener('copy.prepare', listener)
+  },
   displayLanguage: (): Promise<ActiveLanguage> => ipcRenderer.invoke(DISPLAY_LANGUAGE_CHANNEL),
   windowAssignment: () => ipcRenderer.invoke(WINDOW_ASSIGNMENT_CHANNEL),
   windowRendered: () => ipcRenderer.invoke(WINDOW_RENDERED_CHANNEL),

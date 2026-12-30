@@ -53,6 +53,7 @@ function updaterLog(message: unknown): string {
   return String(message).split(/\r?\n/, 1)[0].replace(/(https?:\/\/[^\s"'?]+)\?[^\s"']+/g, '$1?[redacted]')
 }
 
+export let resumeUpdates = () => {}
 let quitNormally = () => app.quit()
 export function quitWithUpdate(): void { quitNormally() }
 
@@ -88,7 +89,7 @@ export function markReleaseShown(db: DB, version: string): void {
   if (pending?.version === version) saveSetting(db, 'update.releaseNotes', 'null')
 }
 
-export function startUpdates(icon: string, isAppWindow: (id: number) => boolean, db: DB, previousStage?: StageState): void {
+export function startUpdates(icon: string, isAppWindow: (id: number) => boolean, db: DB, previousStage: StageState | undefined, prepareExit: () => Promise<boolean>, resumeEditing: () => void): void {
   let settings = readUpdateSettings(db)
   let state: UpdateState = { currentVersion: app.getVersion(), status: 'idle', settings }
   let releaseNotes: UpdateReleaseNotes | undefined
@@ -216,11 +217,16 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
     }
     installing = restart ? 'restart' : 'quiet'
     if (restart) publish({ preparing: true })
+    if (!await prepareExit()) {
+      installing = undefined
+      publish({ preparing: false })
+      return
+    }
     const t0 = performance.now()
     try {
       if (restart && !staged) await showUpdateProgress('preparing', icon, requestedAt)
       if (installing === undefined) return
-      if (sessionEnding || quitting) { closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
+      if (sessionEnding || quitting) { resumeEditing(); closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
       if (staged) {
         if (await launchReplacement(restart)) {
           app.quit()
@@ -231,6 +237,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
           installing = undefined
           publish({ status: 'idle', version: undefined, preparing: false })
           if (restart) {
+            resumeEditing()
             schedule()
             await check()
           } else app.quit()
@@ -238,7 +245,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
         }
         if (restart) await showUpdateProgress('preparing', icon, requestedAt)
         if (installing === undefined) return
-        if (sessionEnding || quitting) { closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
+        if (sessionEnding || quitting) { resumeEditing(); closeUpdateProgress(); installing = undefined; publish({ preparing: false }); return }
       }
       // Both install paths wait for this initiating process to exit before replacing files.
       if (!downloadedFile) throw new Error(t('update:missingInstaller'))
@@ -249,6 +256,7 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       installing = undefined
       closeUpdateProgress()
       log.error('update', `설치 요청 오류 ${Math.round(performance.now() - t0)}ms: ${errMsg(error)}`)
+      if (restart || staged) resumeEditing()
       if (staged) {
         offerInstallerFallback(error)
         if (restart) throw error
@@ -456,11 +464,17 @@ export function startUpdates(icon: string, isAppWindow: (id: number) => boolean,
       const quiet = installing === 'quiet'
       installing = undefined
       if (quiet) { app.quit(); return }
+      resumeEditing()
       closeUpdateProgress()
       publish({ status: 'ready', deferred: false, preparing: false, message: errMsg(error) })
       openReady()
     } else if (!downloadedFile) publish({ status: 'error', message: updateErrorText(error) })
   })
+  resumeUpdates = () => {
+    quitting = false
+    quitStarted = undefined
+    schedule()
+  }
   schedule()
   app.on('before-quit', () => {
     quitting = true

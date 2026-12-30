@@ -1,6 +1,6 @@
 import { t } from '../shared/i18n'
 import type { DB } from './store/db'
-import type { CloseAction, ScreenMode, WindowRole, WindowState } from '../shared/ipc-types'
+import type { PrepareMode, CloseAction, ScreenMode, WindowRole, WindowState } from '../shared/ipc-types'
 import { readSetting, saveSetting } from './store/settings'
 import { log, logOpSync } from './log'
 export interface Bounds { x: number; y: number; width: number; height: number }
@@ -150,3 +150,70 @@ export function controlWindow(win: ControlPort | undefined, action: WindowContro
   else if (action === 'close') win.close()
   else throw new Error(t('main:windowBehavior'))
 }
+
+// 연결된 편집기만 대상이다. 화면이 닫히거나 다시 읽히면 연결이 끝난다.
+export class EditorSessions {
+  private editors = new Map<number, { send: (mode: PrepareMode, token: number) => void; dirty: boolean; pending: boolean }>()
+  private pending = new Map<number, { id: number; resolve: (ok: boolean) => void }>()
+  private closes = new Set<Promise<void>>()
+  private serial = 0
+
+  connect(id: number, send: (mode: PrepareMode, token: number) => void) {
+    this.editors.set(id, { send, dirty: false, pending: false })
+  }
+
+  /** dirty: 저장하지 않은 내용이 있음, pending: 아직 보관하거나 저장하는 중 */
+  state(id: number, dirty: boolean, pending: boolean) {
+    const editor = this.editors.get(id)
+    if (editor) Object.assign(editor, { dirty, pending })
+  }
+
+  dirty(id: number) { return this.editors.get(id)?.dirty ?? false }
+
+  disconnect(id: number) {
+    this.editors.delete(id)
+    for (const [token, p] of this.pending) if (p.id === id) this.reply(id, token, true)
+  }
+
+  reply(id: number, token: number, ok: boolean) {
+    const request = this.pending.get(token)
+    if (request?.id !== id) return
+    this.pending.delete(token)
+    request.resolve(ok === true)
+  }
+
+  prepare(id: number, ask: boolean) {
+    const editor = this.editors.get(id)
+    if (!editor) return Promise.resolve(true)
+    return new Promise<boolean>(resolve => {
+      const token = ++this.serial
+      this.pending.set(token, { id, resolve })
+      editor.send(ask ? 'ask' : 'backup', token)
+    })
+  }
+
+  notify(mode: 'resume' | 'session') {
+    for (const editor of this.editors.values()) editor.send(mode, 0)
+  }
+
+  /** 저장 질문 중인 닫기가 끝난 뒤 모두 준비한다. 보관이 끝난 창은 응답을 기다리지 않아 멈춘 화면이 종료를 막지 않는다. */
+  async prepareAll() {
+    await Promise.all(this.closes)
+    const results = await Promise.all([...this.editors].map(([id, editor]) => {
+      if (editor.pending) return this.prepare(id, false)
+      editor.send('backup', 0)
+      return true
+    }))
+    if (results.every(Boolean)) return true
+    this.notify('resume')
+    return false
+  }
+
+  closing(task: () => Promise<void>) {
+    const close: Promise<void> = task().catch(error => log.error('window', String(error))).finally(() => this.closes.delete(close))
+    this.closes.add(close)
+    return close
+  }
+}
+
+export const editorSessions = new EditorSessions()

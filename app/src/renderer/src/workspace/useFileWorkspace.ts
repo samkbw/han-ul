@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api, errText } from '../api'
 import { useShortcut } from '../shortcuts'
+import { confirmModels } from './workingCopies'
 import { useTabShortcuts } from './useTabShortcuts'
 import type { useFileModels } from './fileModels'
 import { closingFileModels, closeTargetIds, expandedGroup, initialWorkspace, kindVisible, useWorkspaceStore, workspaceReducer, type Action, type SplitSide } from './store'
@@ -27,7 +28,7 @@ export function workspaceKindVisible(state: WorkspaceState, kind: TabKind, zoom 
   return kindVisible(state, kind) && (!zoom || zoom.kind === kind)
 }
 
-export function useFileWorkspace(projectId: string | null, onError: (s: string) => void, files: ReturnType<typeof useFileModels>, revealResult?: () => void, interaction?: { current: WorkspaceInteraction | null }) {
+export function useFileWorkspace(projectId: string | null, onError: (s: string) => void, files: ReturnType<typeof useFileModels>, revealResult?: () => void, interaction?: { current: WorkspaceInteraction | null }, restoreCopies?: typeof files.restore) {
   const store = useWorkspaceStore()
   const [ready, setReady] = useState<string | null>(null)
   const workspaceProjectId = ready === projectId ? ready : null
@@ -273,7 +274,10 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     current.current.store.dispatch({ type: 'restore', state: initialWorkspace() })
     if (projectId) {
       const started = performance.now()
-      void api.invoke('workspace.state', projectId).then(async saved => {
+      void (async () => {
+        const { recovered, skipped } = restoreCopies ? await restoreCopies(projectId, () => alive) : { recovered: [] }
+        if (!alive) return
+        const saved = await api.invoke('workspace.state', projectId, recovered.map(t => t.relPath))
         if (!alive) return
         const state = saved ?? initialWorkspace()
         const ids = new Map<string, string>()
@@ -282,7 +286,9 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
           if (tab.kind !== 'file') continue
           const info = tab.state as { relPath?: string; outside?: boolean } | undefined
           const modelId = fileModelId(tab)
-          const id = await current.current.files.open(projectId, info?.relPath ?? tab.key, info?.outside, () => alive, modelId)
+          const matching = recovered.find(t => t.id === modelId) ?? recovered.find(t => t.relPath === tab.key)
+          if (!matching && skipped?.has(info?.relPath ?? tab.key)) continue
+          const id = matching?.id ?? await current.current.files.open(projectId, info?.relPath ?? tab.key, info?.outside, () => alive, modelId)
           if (!alive) return
           if (id) ids.set(tab.id, id)
         }
@@ -312,10 +318,22 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
           for (const id of order) if (!keep.has(id)) delete pane.groups[id]
           if (!keep.has(pane.focusedGroup)) pane.focusedGroup = [...keep][0]
         }
-        current.current.store.dispatch({ type: 'restore', state: restored, pruneKinds: [...pruneKinds] })
+        let result = workspaceReducer(restored, { type: 'restore', state: restored, pruneKinds: [...pruneKinds] })
+        const linked = new Set(ids.values())
+        for (const file of recovered) {
+          if (linked.has(file.id)) continue
+          const tab = { kind: 'file' as const, key: file.relPath, title: file.name, state: { relPath: file.relPath, outside: file.outside } }
+          const duplicate = Object.values(result.tabs).some(t => t.kind === 'file' && t.key === file.relPath)
+          if (duplicate) {
+            const pane = result.kinds.file
+            pane.groups[pane.focusedGroup].tabs.push(file.id)
+            result.tabs[file.id] = { ...tab, id: file.id, pinned: true, preview: false }
+          } else result = workspaceReducer(result, { type: 'open', tab, id: file.id, options: { preview: false } })
+        }
+        current.current.store.dispatch({ type: 'restore', state: result })
         setReady(projectId)
         console.info(`[작업 영역] restore ${projectId} ${Math.round(performance.now() - started)}ms`)
-      }).catch(e => { if (alive) { onError(errText(e)); setReady(projectId) } })
+      })().catch(e => { if (alive) { onError(errText(e)); setReady(projectId) } })
     }
     return () => { alive = false }
   }, [projectId])
@@ -447,43 +465,32 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
   }
   // 저장 안 된 탭 판단은 닫기와 '저장된 탭 닫기' 메뉴가 함께 쓴다
   const isTabDirty = (id: string) => !!getViewFile(id) && files.dirtyVersion(fileModelId(workspace.state.tabs[id])) !== undefined
+  const confirm = async (modelIds: string[], isCurrent: () => boolean) => {
+    const discarded = await confirmModels(modelIds, files.dirtyVersion, id => new Promise<CloseChoice>(resolve => {
+      closePrompt.current = resolve
+      setPendingClose(files.getTab(id)!)
+    }), files.save, isCurrent, () => onError(translate('workspace:changedWhileClosing')))
+    if (!discarded) return
+    if (modelIds.some(id => files.dirtyVersion(id) !== discarded.get(id))) {
+      onError(translate('workspace:changedWhileClosing'))
+      return
+    }
+    return discarded
+  }
+
   const closeTabs = async (target: CloseTarget) => {
     if (closing.current) return
     const ids = closeTargetIds(workspace.state, target, isTabDirty)
     if (!ids.length && (!('kind' in target) || workspace.state.kinds[target.kind].layout.type !== 'split')) return
     const started = performance.now()
-    const discarded = new Map<string, number>()
-    const pendingSaves: string[] = []
     const transaction = Symbol()
     closing.current = transaction
     const isCurrent = () => closing.current === transaction && current.current.projectId === projectId
     console.info('[작업 영역] 닫기 시작', target, ids.length)
     try {
       const modelIds = closingFileModels(workspace.state, ids)
-      for (const id of modelIds) {
-        const version = files.dirtyVersion(id)
-        const file = files.getTab(id)
-        if (!isCurrent()) return
-        if (version === undefined || !file) continue
-        const choice = await new Promise<CloseChoice>(resolve => {
-          closePrompt.current = resolve
-          setPendingClose(file)
-        })
-        if (choice === 'cancel' || !isCurrent()) {
-          console.info('[작업 영역] 닫기 취소', Math.round(performance.now() - started), 'ms')
-          return
-        }
-        if (choice === 'save') pendingSaves.push(id)
-        else discarded.set(id, version)
-      }
-      for (const id of pendingSaves) {
-        if (!isCurrent()) return
-        if (!(await files.save(id))) {
-          console.error('[작업 영역] 닫기 중 저장 오류', id, Math.round(performance.now() - started), 'ms')
-          return
-        }
-      }
-      if (!isCurrent()) return
+      const discarded = await confirm(modelIds, isCurrent)
+      if (!discarded || !isCurrent()) return
       const ws = current.current.store
       const lastViews = closingFileModels(ws.state, ids)
       if (lastViews.some(id => {
@@ -491,6 +498,11 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
         return version !== undefined && version !== discarded.get(id)
       })) {
         onError(translate('workspace:changedWhileClosing'))
+        return
+      }
+      if (lastViews.length) await files.discardModels(lastViews)
+      if (!isCurrent() || lastViews.some(id => files.dirtyVersion(id) !== discarded.get(id))) {
+        for (const id of lastViews) files.models.current.get(id)?.tracker.change()
         return
       }
       closed.current.push(...ids.map(id => ws.state.tabs[id]).filter(tab => tab && tab.kind !== 'preview' && tab.kind !== 'activity'))
@@ -525,7 +537,7 @@ export function useFileWorkspace(projectId: string | null, onError: (s: string) 
     }
   })
   const trash = (projectId: string, rel: string | string[]) => files.trash(projectId, rel, removeFiles)
-  return { ...files, getViewFile, isTabDirty, open, openBrowser, newBrowser, closeTabs, resolveClose, pendingClose, removeFiles, trash,
+  return { ...files, closing, confirm, getViewFile, isTabDirty, open, openBrowser, newBrowser, closeTabs, resolveClose, pendingClose, removeFiles, trash,
     workspace, dispatchAll, placeWorkspace, selectWorkspaceKind, scheduleSave, previewFile, previewDiff, previewCode, workspaceProjectId, ready: !!workspaceProjectId,
     showSavedAddon, openFromActivity, openActivityFile: (path: string, outside?: boolean) => projectId && void open(projectId, path, outside, false, undefined, true),
     openActivityPreview: (path: string, state: WorkspacePreviewState) => showFilePreview(path, state, 'user', 'activity'),

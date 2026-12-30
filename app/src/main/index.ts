@@ -2,11 +2,11 @@
 import { t } from '../shared/i18n'
 import { app, BrowserWindow, ipcMain, nativeImage, nativeTheme, shell, screen, dialog, powerMonitor } from 'electron'
 import { join } from 'node:path'
-import { WindowRoles, FRAME_OPTIONS, launchRole, restartArgs, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
+import { editorSessions, WindowRoles, FRAME_OPTIONS, launchRole, restartArgs, trayToggle, windowToBring, closeDecision, type WindowKind } from './window'
 import { registerIpc, registerLanguageIpc } from './ipc'
 import { initAppLanguage, initStartupLanguage } from './i18n'
 import { readStage, launchReplacement } from './updateWindows/staged'
-import { startUpdates, quitWithUpdate, readUpdateSettings } from './update'
+import { startUpdates, resumeUpdates, quitWithUpdate, readUpdateSettings } from './update'
 import { closeUpdateProgress, isUpdateWindow, showUpdateProgress } from './updateWindows/windows'
 import { errMsg, initLog, log, logOpSync } from './log'
 import { protocolOf, webUrl } from './browser/url'
@@ -70,6 +70,21 @@ process.on('unhandledRejection', (e) => log.error('app', `unhandled rejection: $
 let db: DB | null = null
 let services: ReturnType<typeof registerIpc> | undefined
 let exiting = false
+let prepared = false
+let preparing: Promise<boolean> | undefined
+function prepareExit(): Promise<boolean> {
+  if (prepared) return Promise.resolve(true)
+  if (!preparing) {
+    preparing = editorSessions.prepareAll()
+      .then(ok => prepared = ok, error => { log.error('app', `prepare exit: ${errMsg(error)}`); return false })
+      .finally(() => { preparing = undefined })
+  }
+  return preparing
+}
+function resumeEditing() {
+  prepared = false
+  editorSessions.notify('resume')
+}
 let windows: WindowRoles
 let mainsOpened = 0
 let backgroundStarted = false
@@ -270,16 +285,34 @@ const WEB_PREFERENCES = {
 function wireWindow(win: BrowserWindow): void {
   const id = win.id
   // ✕: 미니 창은 숨기고 나머지는 그 창만 닫는다. 한울 끄기 설정이면 마지막으로 보이는 창을 닫을 때 끈다
+  let closeRequested = false
+  win.on('query-session-end', () => editorSessions.notify('session'))
   win.on('close', e => {
+    // 끄는 중에는 그대로 닫는다. 멈춘 화면도 ✕로 닫아 종료를 이어 갈 수 있다
+    if (exiting || prepared || preparing) { closeRequested = true; return }
     const othersVisible = appWindows().some(w => w !== win && !w.isDestroyed() && w.isVisible())
     const decision = closeDecision(windows.kindOf(win), othersVisible, windows.state().closeAction, exiting)
-    if (decision === 'close') { if (!exiting) log.info('window', `window ${id} close`) }
+    // 저장할 것이 있으면 화면이 beforeunload로 닫기를 보류한다. 응답 없는 화면은 Chromium이 그대로 닫는다
+    if (decision === 'close') closeRequested = true
     else e.preventDefault()
     if (decision === 'quit') { log.info('window', `window ${id} close -> quit`); quitWithUpdate(); return }
-    if (decision === 'hide') { win.hide(); log.info('window', `window ${id} (mini) hidden`) }
-    if (!othersVisible && !exiting) trayNotice()
+    if (decision === 'hide') { win.hide(); log.info('window', `window ${id} (mini) hidden`); if (!othersVisible) trayNotice() }
+  })
+  win.webContents.on('will-prevent-unload', e => {
+    if (exiting) { e.preventDefault(); return }
+    const close = closeRequested
+    closeRequested = false
+    void editorSessions.closing(async () => {
+      const ask = close && !preparing && appWindows().some(w => w !== win && !w.isDestroyed() && w.isVisible())
+      if (ask && editorSessions.dirty(id)) registry.focus(win)
+      if (!await editorSessions.prepare(id, ask) || win.isDestroyed()) return
+      if (close) win.close()
+      else win.webContents.reload()
+    })
   })
   win.on('closed', () => {
+    log.info('window', `window ${id} close`)
+    if (!exiting && !prepared && !preparing && !appWindows().some(w => w !== win && !w.isDestroyed() && w.isVisible())) trayNotice()
     services?.windowReset(id, 'window closed', true)
     registry.remove(id)
   })
@@ -290,7 +323,7 @@ function wireWindow(win: BrowserWindow): void {
       services?.windowReset(id, 'renderer reload', false)
     }
   })
-  win.webContents.on('render-process-gone', () => services?.permissions.denyTarget(id, 'renderer gone'))
+  win.webContents.on('render-process-gone', () => services?.windowReset(id, 'renderer gone', false))
   // 새 창·외부 이동은 막고, 링크는 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
     try { void shell.openExternal(webUrl(url)) } catch { log.warn('app', `window open blocked: ${protocolOf(url)}`) }
@@ -497,10 +530,12 @@ app.whenReady().then(async () => {
     openMain: () => openFromHeader('main'),
     openMini: () => openFromHeader('mini'),
     openSettings: openSettingsWindow,
-    restart: () => {
+    restart: async () => {
       if (exiting) { log.info('app', 'restart ignored: already quitting'); return }
       log.info('app', 'restart requested')
-      app.relaunch({ args: restartArgs(process.argv, app.isPackaged) })
+      if (!await prepareExit()) return
+      try { app.relaunch({ args: restartArgs(process.argv, app.isPackaged) }) }
+      catch (error) { resumeEditing(); throw error }
       app.quit()
     },
     openScheduleDetail,
@@ -560,7 +595,7 @@ app.whenReady().then(async () => {
     return
   }
   try { updateBadge(services.unreadTotal()) } catch (e) { log.warn('notify', `시작 배지: ${errMsg(e)}`) }
-  startUpdates(ICON, id => registry.all().some(w => w.webContents.id === id), db, stagedUpdate)
+  startUpdates(ICON, id => registry.all().some(w => w.webContents.id === id), db, stagedUpdate, prepareExit, resumeEditing)
   log.info('app', 'ready')
   app.on('activate', () => {
     if (appWindows().length === 0) bringWindow(windows.openOnLaunch(), 'activate')
@@ -581,6 +616,13 @@ app.on('before-quit', (event) => {
   if (shutdownComplete) return
   event.preventDefault()
   if (exiting) return
+  if (!prepared) {
+    void prepareExit().then(ok => {
+      if (ok) app.quit()
+      else resumeUpdates()
+    })
+    return
+  }
   const drained = services?.reads.close()
   exiting = true
   closeNotices()

@@ -25,6 +25,7 @@ import { SidePanel } from './components/SidePanel'
 import { readSidebarView, saveSidebarView, SidebarToggle, type SidebarView } from './components/SidebarTabs'
 import { useSidebar } from './useSidebar'
 import { MenuBar, ProjectTitle } from './components/MenuBar'
+import { useClosePreparation } from './workspace/useClosePreparation'
 import { useFileModels } from './workspace/fileModels'
 import { PermissionDialog } from './components/PermissionDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -233,10 +234,11 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     if (rules.asked) return
     if (needsRules(rules) || !(await api.invoke('accounts.list')).some(row => row.login === 'ok')) setFirstRun(rules)
   }).catch(e => setError(errText(e))) }, [])
-  const fileModels = useFileModels(onError, advanced)
+  const fileModels = useFileModels(onError, advanced, roomOnly)
   const revealEditor = useRef<() => void>(() => undefined)
   const workspaceInteraction = useRef<Pick<ReturnType<typeof useFollow>, 'canFollow' | 'enabled'> | null>(null)
-  const advancedTabs = useFileWorkspace(advanced ? draftProject : null, onError, fileModels, () => revealEditor.current(), workspaceInteraction)
+  const advancedTabs = useFileWorkspace(advanced ? draftProject : null, onError, fileModels, () => revealEditor.current(), workspaceInteraction, fileModels.restore)
+  useClosePreparation(fileModels, advancedTabs.closing, advancedTabs.confirm, onError)
   const followProject = advanced && selected && !selected.missing ? selected.id : null
   const sidebar = useSidebar(advanced)
   const [chatOpen, setChatOpen] = useState(() => {
@@ -263,6 +265,15 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     pickGit: follow.enabled ? (request, path, label) => follow.pickGit.current(request, path, label) : undefined
   } : undefined
   const t = advanced ? advancedTabs : fileModels
+  const closeDialog = advancedTabs.pendingClose ? advancedTabs : fileModels
+  useEffect(() => {
+    if (advanced || !draftProject) return
+    let alive = true
+    void fileModels.restore(draftProject, () => alive).then(({ recovered }) => {
+      if (alive && recovered.length) { fileModels.setActiveId(recovered[0].id); setMiniOpen(true) }
+    }).catch(error => onError(errText(error)))
+    return () => { alive = false }
+  }, [advanced, draftProject, fileModels.restore, onError])
   const tabsRef = useRef(t)
   tabsRef.current = t
   const explorerProject = advanced && selected && !selected.missing ? selected : null
@@ -1010,7 +1021,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
           <button className="small" onClick={() => { setError(null); setNotice(null) }}>{translate('common:close')}</button>
         </div>
       )}
-      {t.pendingClose && <CloseDialog tab={t.pendingClose} onChoose={(c) => void t.resolveClose(c)} />}
+      {closeDialog.pendingClose && <CloseDialog tab={closeDialog.pendingClose} onChoose={(c) => void closeDialog.resolveClose(c)} />}
       <PermissionDialog key={advanced ? 'legacy-advanced' : 'legacy-basic'} inline={!advanced && !replyOpen} />
       <ConfirmDialog />
       {screenRendered && <UpdateWindow />}

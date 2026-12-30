@@ -311,6 +311,20 @@ export interface FileContent {
   encoding: 'utf8'
 }
 
+export const EDITOR_CHUNK_BYTES = 1024 * 1024
+export interface CopyHeader {
+  projectId: string
+  copyId: string
+  modelId: string
+  relPath: string
+  outside: boolean
+  role: string
+  baseVersion: string
+  eol: string
+  bom: boolean
+}
+export type PrepareMode = 'ask' | 'backup' | 'resume' | 'session'
+
 export interface EditorFileChunk {
   size: number
   version: string
@@ -399,11 +413,20 @@ export interface IpcChannels {
   'projects.touch': (id: string) => Project
   'fs.tree': (projectId: string, relDir: string) => TreeEntry[]
   'fs.mentions': (projectId: string, query: string) => { path: string; name: string; type: 'file' | 'directory' }[]
+  'copy.list': (project: string, role: string) => CopyHeader[]
+  'copy.begin': (header: CopyHeader) => string
+  'copy.append': (id: string, bytes: Uint8Array) => void
+  'copy.commit': (id: string) => void
+  'copy.remove': (id: string) => void
+  'copy.read': (id: string, offset: number) => Uint8Array
+  'copy.ready': () => void
+  'copy.state': (dirty: boolean, pending: boolean) => void
+  'copy.reply': (token: number, ok: boolean) => void
   'fs.resolve': (projectId: string, file: string, checkPreview?: boolean) => ResolvedFile
   'fs.open': (projectId: string) => { absolutePath: string; outside: boolean; relPath: string } | null
   'fs.read': (projectId: string, relPath: string, outside?: boolean) => FileContent
   'fs.readEditor': (projectId: string, relPath: string, outside: boolean, offset: number, version?: string) => EditorFileChunk
-  'fs.write': (projectId: string, relPath: string, text: string, outside?: boolean) => void
+  'fs.write': (projectId: string, relPath: string, text: string, outside?: boolean) => string
   'fs.create': (projectId: string, relDir: string, name: string, isDir: boolean) => string
   'fs.rename': (projectId: string, relPath: string, name: string) => string
   'fs.move': (projectId: string, relPath: string, targetDir: string) => string
@@ -517,6 +540,7 @@ export interface OpenConversationEvent { projectId: string; conversationId: stri
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string; outsidePath?: string }
 
 type Api0 = {
+  onPrepare(cb: (mode: PrepareMode, token: number) => void): () => void
   displayLanguage(): Promise<import('./i18n/packTypes').ActiveLanguage>
   windowAssignment(): Promise<WindowAssignment>
   windowRendered(): Promise<void>
@@ -787,7 +811,7 @@ export interface IpcChannels {
   'terminal.resize': (terminalId: string, cols: number, rows: number) => void
   /** 프로세스를 끝낸다(CLI 이어서 열기였으면 한울 대화가 그 세션을 다시 이어 쓴다) */
   'terminal.close': (terminalId: string) => void
-  'workspace.state': (projectId: string) => WorkspaceState | null
+  'workspace.state': (projectId: string, recovered?: string[]) => WorkspaceState | null
   'workspace.setState': (projectId: string, state: WorkspaceState) => void
   'terminal.layout': () => TerminalLayout
   'terminal.setLayout': (layout: TerminalLayout) => TerminalLayout
@@ -816,7 +840,7 @@ export interface ActiveInputSession {
 
 export type PreviewFileTarget = { path: string; format: 'markdown' | 'web' | 'mermaid'; outside: boolean }
 export type ResultTarget = { kind: 'browser'; url: string } | ({ kind: 'preview' } & PreviewFileTarget)
-export type ResolvedFile = { absolutePath: string; outside: boolean; relPath: string; isDirectory: boolean; previewFormat?: PreviewFileTarget['format'] }
+export type ResolvedFile = { absolutePath: string; outside: boolean; relPath: string; isDirectory: boolean; missing?: boolean; previewFormat?: PreviewFileTarget['format'] }
 /** source: 사용자가 대화 링크를 눌렀는지, AI가 화면을 열었는지 */
 export type OpenResultRequest = { type: 'openResult'; source: 'user' | 'ai'; requestId: string; projectId: string; expiresAt: number; target: ResultTarget }
 export type Bookmark = { url: string; name: string; icon?: string }
