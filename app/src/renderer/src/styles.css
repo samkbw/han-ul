@@ -312,7 +312,7 @@ label.inline { display: inline-flex; align-items: center; gap: var(--space-2); }
 .segmented.wide > button.on { background: var(--bg); box-shadow: var(--shadow-sm); }
 
 /* ===== 전체 배치 ===== */
-.app { display: flex; flex-direction: column; height: 100%; background: var(--hanji); }
+.app { display: flex; flex-direction: column; height: 100%; }
 .app-header { display: flex; align-items: center; gap: var(--space-3); height: 38px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); background: var(--hanji); flex: none; -webkit-app-region: drag; }
 .app-header button, .app-header .segmented { -webkit-app-region: no-drag; }
 /* 메뉴·고르기 창이 열려 있으면 머리줄도 클릭을 받아 닫히게 한다(끌기 영역의 클릭은 화면에 오지 않는다) */
@@ -339,6 +339,7 @@ body:is(.popup-open, :has(.quick-open-backdrop)) .app-header { -webkit-app-regio
 .win-btn.close:hover { background: var(--danger); color: var(--on-strong); }
 .app-header input, .app-header select, .app-header textarea, .app-header a, .app-header [role="menu"] { -webkit-app-region: no-drag; }
 .app-body { flex: 1; min-height: 0; display: grid; position: relative; }
+.app:is(.advanced, .basic) { background: var(--hanji); }
 .app.advanced { --pane-inset: 4px; }
 .app.advanced .app-body { grid-template-columns: 260px minmax(0, 1fr) 380px; padding-block: 6px 8px; animation: mode-a var(--normal) var(--ease); }
 .app.basic .app-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding: 6px 8px 8px; animation: mode-b var(--normal) var(--ease); }

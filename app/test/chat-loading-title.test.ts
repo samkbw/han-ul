@@ -58,6 +58,7 @@ test('chat controls share the worker tab row and CLI controls share the session 
   assert.match(panel, /\(workerView \|\| selectedSubagent\) && <WorkerTabs[\s\S]*?\{workerView && <div className="worker-view-team" hidden=\{!!transition\}>\{leadStrip\}<\/div>\}\s*\{transition && <LeadTransitionLabel transition=\{transition\} \/>\}\s*\{headerActions\}\s*<\/WorkerTabs>/)
   assert.doesNotMatch(panel, /headerModelName|chat-head-model|\{workerView && chatHeader\}/)
   assert.match(panel, /<MessengerRoomHead[^>]*lead=\{leadStrip\}/)
+  assert.match(panel, /<MessengerRoomHead title=\{mini\.room\.title \?\? title \?\? /, 'a task room keeps the task as its title when reopened')
 })
 
 test('tab close controls share the existing close action and the active conversation menu closes the selected tab', () => {

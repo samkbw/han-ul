@@ -1093,7 +1093,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     </>
   // 제목은 목록과 같은 곳(프로젝트 대화 목록)에서 읽어 함께 바뀐다. 목록에 아직 없는 새 대화만 받은 값을 쓴다
   const title = listedTitle ?? conversation?.title
-  const chatHeader = mini?.room ? <MessengerRoomHead title={title ?? mini.room.title ?? t('ai:newChat')} backDisabled={mini.room.backDisabled} onBack={mini.room.onBack} onComplete={mini.room.onComplete} onReopen={mini.room.onReopen} onNewWindow={mini.room.onNewWindow} lead={leadStrip} />
+  const chatHeader = mini?.room ? <MessengerRoomHead title={mini.room.title ?? title ?? t('ai:newChat')} backDisabled={mini.room.backDisabled} onBack={mini.room.onBack} onComplete={mini.room.onComplete} onReopen={mini.room.onReopen} onNewWindow={mini.room.onNewWindow} lead={leadStrip} />
     : <div className="chat-head">
       <span className="chat-title" title={title}>{title ?? t('ai:chat')}</span>
       {leadStrip}
