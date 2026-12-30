@@ -241,7 +241,7 @@ for (const source of ['codex', 'claude'] as const) for (const enabled of [true, 
 test('remote command visibility is provider-specific and icon is original', () => {
   const chat = readFileSync(path.join(__dirname, '../src/renderer/src/components/ChatPanel.tsx'), 'utf8')
   assert.match(chat, /commandProvider === 'codex' \? \['rc'\] : \['remote-control', 'rc'\]/)
-  assert.match(chat, /'Enable' : 'Disable'/); assert.match(chat, />Add device</)
+  assert.match(chat, /t\('settings:enable'\) : t\('settings:disable'\)/); assert.match(chat, /t\('chat:remoteAddDevice'\)/)
   const icon = readFileSync(path.join(__dirname, '../src/renderer/src/components/RemoteIcon.tsx'), 'utf8')
   assert.match(icon, /Han-ul original/); assert.doesNotMatch(icon, /M8\.5 5C7\.67157/)
 })

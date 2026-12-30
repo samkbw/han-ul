@@ -19,6 +19,19 @@ export function teamStrip(members: readonly TeamMember[], lead: { provider: Prov
   return { count, lead: leadText, leadAccountId: leadMember?.accountId ?? lead?.accountId ?? null }
 }
 
+function resetDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 24) return t('ai:duration', {
+    first: t('ai:days', { count: Math.floor(hours / 24) }),
+    second: t('ai:hours', { count: hours % 24 })
+  })
+  if (hours > 0) return t('ai:duration', {
+    first: t('ai:hours', { count: hours }),
+    second: t('ai:minutes', { count: minutes % 60 })
+  })
+  return t('ai:minutes', { count: minutes })
+}
+
 export function usageWindows(usage: Usage | null | undefined, now: number) {
   const name = (w: Usage['windows'][number]) => { const kind = usageWindowKind(w); return kind === 'five_hour' ? t('ai:fiveHours') : kind === 'seven_day' ? t('ai:sevenDays') : w.label.replaceAll('_', ' ') }
   return (usage?.windows ?? []).filter(w => Number.isFinite(w.percent)).map(w => {
@@ -26,9 +39,7 @@ export function usageWindows(usage: Usage | null | undefined, now: number) {
     const label = `${name(w)} ${formatNumber(Math.round(w.percent))}%`
     if (!reset || !Number.isFinite(reset.getTime())) return { text: label, title: TEAM_LABELS.resetUnknown }
     const minutes = Math.ceil((reset.getTime() - now) / 60_000)
-    const hours = Math.floor(minutes / 60)
-    const remaining = minutes <= 0 ? TEAM_LABELS.resetPassed
-      : TEAM_LABELS.resetIn(hours >= 24 ? t('ai:dayHours', { days: Math.floor(hours / 24), hours: hours % 24 }) : hours > 0 ? t('ai:hourMinutes', { hours: hours, minutes: minutes % 60 }) : t('ai:minutes', { value: minutes }))
+    const remaining = minutes <= 0 ? TEAM_LABELS.resetPassed : TEAM_LABELS.resetIn(resetDuration(minutes))
     return { text: `${label} · ${remaining}`, title: TEAM_LABELS.resetAt(formatDate(reset, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', timeZoneName: 'short' })) }
   })
 }

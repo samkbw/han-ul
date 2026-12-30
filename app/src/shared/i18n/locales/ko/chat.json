@@ -281,7 +281,7 @@
   "sendNow": "지금 보내기",
   "resumeHint": "Codex 리드로 돌아오면 이어서 보낼 수 있습니다.",
   "resumeSending": "이어서 보내기",
-  "deferredTitle": "모델·생각 깊이는 답변이 끝난 뒤 다음 질문부터 바뀝니다.",
+  "deferredTitle": "모델·Effort는 답변이 끝난 뒤 다음 질문부터 바뀝니다.",
   "add": "추가",
   "addContext": "파일 및 컨텍스트 추가",
   "attachHint": "컴퓨터에서 파일 첨부",
@@ -477,6 +477,11 @@
   "copyReply": "답변 복사",
   "copy": "복사",
   "addonRequest": "방금 결과를 애드온으로 만들어 줘",
-  "addonPrompt": "“{{text}}”로 시작하는 답변의 방법을 애드온으로 만들어 줘.",
-  "saveAddon": "이 방법을 애드온으로"
+  "saveAddon": "이 방법을 애드온으로",
+  "remoteLocal": "로컬 세션에만 적용되고 클라우드 세션에는 영향이 없습니다.",
+  "remoteAddDevice": "기기 추가",
+  "remotePairing": "다른 기기에 이 페어링 코드를 입력하세요:",
+  "remoteActive": "Remote Control 켜짐 · 누르면 claude.ai/code 열기 · 끄려면 /remote-control 실행",
+  "remoteConnecting": "claude.ai/code에 연결 중…",
+  "remoteError": "Remote Control 오류: {{error}} · 닫으려면 /remote-control 실행"
 }

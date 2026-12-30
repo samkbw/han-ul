@@ -140,7 +140,7 @@
   "editWithAi": "Edit with AI",
   "resetConfirm": "Restore the teammate rules to their defaults?",
   "resetDefaults": "Restore defaults",
-  "recommended": "(recommended)",
+  "recommended": "(Recommended)",
   "separateHint": "Claude and Codex use separate rules.",
   "addHint": "Rules you add apply to both Claude and Codex.",
   "addAi": "Add with AI",

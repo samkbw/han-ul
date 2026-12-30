@@ -111,7 +111,7 @@
   "removeAccountFailed": "연결을 끊지 못해 계정을 제거하지 않았습니다. {{error}}",
   "removeAccount": "계정 제거",
   "modelUnavailable": "이 계정에서 쓸 수 없는 모델입니다.",
-  "effortUnavailable": "이 계정에서 지원하지 않는 생각 깊이입니다.",
+  "effortUnavailable": "이 계정에서 지원하지 않는 Effort입니다.",
   "loginSubscription": "구독 로그인(claude.ai)",
   "loginConsole": "API 사용(Anthropic Console)",
   "loginApiKey": "API 키",

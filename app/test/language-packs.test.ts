@@ -87,10 +87,17 @@ test('a saved pack that no longer matches this version keeps its usable text', (
   const dir = join(root, 'old')
   mkdirSync(dir)
   writeFileSync(join(dir, 'pack-fr.json'), JSON.stringify({ code: 'fr', name: 'Français', messages: { common: { save: 'Enregistrer', removedKey: 'x' } } }))
+  const old = pack({ common: { save: 'Save it' }, messenger: { continueChat: 'Continue' }, schedule: { pastCount_other: '{{count}} past' }, ai: { minutes: '{{value}}m', dayHours: '{{days}}d {{hours}}h', hourMinutes: '{{hours}}h {{minutes}}m' } }, { code: 'en' })
+  writeFileSync(join(dir, 'pack-en.json'), old)
+  const saved = readPack(dir, 'en')?.messages
+  assert.equal(saved?.common.save, 'Save it')
+  assert.deepEqual(saved?.ai, {})
+  assert.equal(saved?.messenger.continueChat, undefined)
+  assert.deepEqual(checkPack(old).problems, ['모르는 문구: messenger:continueChat', '모르는 문구: schedule:pastCount_other', '모르는 문구: ai:minutes', '모르는 문구: ai:dayHours', '모르는 문구: ai:hourMinutes'])
   writeFileSync(join(dir, 'pack-de.json'), 'broken')
   writeFileSync(join(dir, 'pack-es.json'), JSON.stringify({ code: 'it', name: 'x', messages: {} }))
   assert.deepEqual(readPack(dir, 'fr')?.messages, { common: { save: 'Enregistrer' } })
-  assert.deepEqual(listPacks(dir).map(item => item.code), ['fr'])
+  assert.deepEqual(listPacks(dir).map(item => item.code).sort(), ['en', 'fr'])
 })
 
 test('create, add, replace, choose and remove', async () => {

@@ -5,6 +5,7 @@ import { initI18n, t } from '../src/shared/i18n'
 import { compareText, formatDate, formatNumber } from '../src/shared/i18n/format'
 import { resolveLanguage } from '../src/shared/i18n/language'
 import { resources, type Messages } from '../src/shared/i18n/resources'
+import { usageWindows } from '../src/renderer/src/team'
 import { noticeText } from '../src/shared/schedule'
 
 const plural = /_(zero|one|two|few|many|other)$/
@@ -102,4 +103,19 @@ test('extra packs fall back to English and formatting follows the active languag
   assert.equal(compareText('é', 'e'), 'é'.localeCompare('e', 'fr'))
   await initI18n('not-registered')
   assert.equal(t('update:starting'), resources.en.update.starting)
+})
+
+test('usage reset times pluralize each unit', async () => {
+  const reset = (minutes: number) => usageWindows({ windows: [{ label: 'x', percent: 1, resetsAt: minutes * 60 }], checkedAt: 1 }, 0)[0].text
+  await initI18n('en')
+  assert.match(reset(1), /1 minute$/)
+  assert.match(reset(61), /1 hour 1 minute$/)
+  assert.match(reset(121), /2 hours 1 minute$/)
+  assert.match(reset(1500), /1 day 1 hour$/)
+  assert.match(reset(2880), /2 days 0 hours$/)
+  await initI18n('en', { en: resources.en })
+  assert.match(reset(62), /1 hour 2 minutes$/)
+  await initI18n('ko')
+  assert.match(reset(1500), /1일 1시간 뒤 초기화$/)
+  assert.match(reset(61), /1시간 1분 뒤 초기화$/)
 })

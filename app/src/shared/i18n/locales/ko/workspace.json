@@ -202,7 +202,6 @@
   "openSidebar": "사이드바 열기",
   "sidebarTools": "사이드바 도구",
   "chatTeamRunning": "대화 · 진행 중인 팀원 있음",
-  "schedulePending": "일정 · 처리할 알림 {{total}}건",
   "gitChangeCount": "Git · 변경 {{total}}개",
   "positionBottom": "아래쪽",
   "positionRight": "오른쪽",

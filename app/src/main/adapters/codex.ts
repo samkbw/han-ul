@@ -88,7 +88,7 @@ export function codexUsage(raw: any): Usage {
     : typeof r.rateLimitReachedType === 'string' ? { reason: /credits_depleted$/.test(r.rateLimitReachedType) ? t('ai:credits') : t('ai:usageLimit') } : undefined
   return { ...(!r.primary && !r.secondary && r.credits?.unlimited === true ? { unlimited: true as const } : {}), ...(blocked ? { blocked } : {}), windows: ['primary', 'secondary'].filter(k => r[k]).map(k => {
     const minutes = r[k].windowDurationMins
-    const label = !minutes ? k : minutes % 1440 === 0 ? t('ai:days', { value: minutes / 1440 }) : minutes % 60 === 0 ? t('ai:hours', { value: minutes / 60 }) : t('ai:minutes', { value: minutes })
+    const label = !minutes ? k : minutes % 1440 === 0 ? t('ai:days', { count: minutes / 1440 }) : minutes % 60 === 0 ? t('ai:hours', { count: minutes / 60 }) : t('ai:minutes', { count: minutes })
     return { label, percent: r[k].usedPercent, resetsAt: r[k].resetsAt, ...(typeof minutes === 'number' ? { minutes } : {}) }
   }), plan: r.planType, checkedAt: Date.now() }
 }

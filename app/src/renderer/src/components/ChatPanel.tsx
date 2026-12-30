@@ -655,6 +655,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     return () => { alive = false }
   }, [paletteWanted, commands, commandProvider, commandProject, mentionQuery])
   const rcState = snapshot?.remoteControl ?? { status: 'disconnected' as const }
+  const remoteStatus = rcState.status === 'connecting' ? t('chat:remoteConnecting')
+    : rcState.status === 'error' ? t('chat:remoteError', { error: rcState.error ?? '' }) : undefined
   const rcOffered = (commandProvider === 'claude' || commandProvider === 'codex') && !!conversationId && remoteControlOffered(snapshot?.remoteControlAvailable, rcState)
   const rcCommands: SlashCommand[] = rcOffered ? (commandProvider === 'codex' ? ['rc'] : ['remote-control', 'rc']).map(name => ({ name, source: 'hanul', description: 'Remote Control' })) : []
   const [codexRemoteOpen, setCodexRemoteOpen] = useState(false)
@@ -1285,14 +1287,14 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       }} disabled={!canType} aria-describedby={transitionLocked ? transitionHintId : undefined} placeholder={transitionLocked ? t('chat:changingLead') : suggestion ?? (snapshot?.account || draft ? t('chat:messagePlaceholder') : t('chat:choosePlaceholder'))}
         title={suggestion ? t('chat:acceptSuggestion') : undefined} />
       {codexRemoteOpen && rcOffered && commandProvider === 'codex' && <div className="rc-menu" role="dialog" aria-label="Remote Control">
-        <p>Applies to local sessions; cloud sessions are unaffected.</p>
+        <p>{t('chat:remoteLocal')}</p>
         {rcState.status === 'error' && rcState.error && <p role="alert" className="error-text">{rcState.error}</p>}
         {snapshot?.remoteControlAvailable !== false && <>
-          <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId).catch(e => setError(errText(e))) }}>{rcState.status === 'disconnected' ? 'Enable' : 'Disable'}</button>
-          <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId, 'pair').catch(e => setError(errText(e))) }}>Add device</button>
+          <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId).catch(e => setError(errText(e))) }}>{rcState.status === 'disconnected' ? t('settings:enable') : t('settings:disable')}</button>
+          <button onClick={() => { if (conversationId) void api.invoke('chat.remoteControl', conversationId, 'pair').catch(e => setError(errText(e))) }}>{t('chat:remoteAddDevice')}</button>
         </>}
         <button onClick={() => setCodexRemoteOpen(false)} aria-label={t('common:close')}>×</button>
-        {rcState.pairing && <p>Enter this pairing code on your other device: <strong>{rcState.pairing.code}</strong><br />{formatDate(rcState.pairing.expiresAt * 1000, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}{rcState.pairing.claimed ? ' ✓' : ''}</p>}
+        {rcState.pairing && <p>{t('chat:remotePairing')} <strong>{rcState.pairing.code}</strong><br />{formatDate(rcState.pairing.expiresAt * 1000, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' })}{rcState.pairing.claimed ? ' ✓' : ''}</p>}
       </div>}
       <ComposerBar provider={commandProvider}
         canEdit={canType}
@@ -1313,8 +1315,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
         remote={commandProvider === 'codex' && rcOffered && rcState.status !== 'disconnected'
           ? <button type="button" className={rcState.status === 'error' ? 'rc-pill' : 'rc-pill on'} onClick={() => setCodexRemoteOpen(true)} title={rcState.serverName} aria-label="Remote Control"><RemoteIcon /><span>Remote Control</span></button>
           : commandProvider === 'claude' && rcState.status !== 'disconnected' && (rcState.status === 'connected'
-          ? <a className="rc-pill on link" aria-label="Remote Control" title="Remote Control is active · Click to open claude.ai/code · Run /remote-control to turn off" href={rcState.sessionUrl} onClick={e => { e.preventDefault(); if (rcState.sessionUrl) void api.invoke('links.openWeb', rcState.sessionUrl) }}><RemoteIcon /><span>Remote Control</span></a>
-          : <span className={rcState.status === 'connecting' ? 'rc-pill on' : 'rc-pill'} role="status" title={rcState.status === 'connecting' ? 'Connecting to claude.ai/code…' : `Remote Control error: ${rcState.error} · Run /remote-control to dismiss`} aria-label={rcState.status === 'connecting' ? 'Connecting to claude.ai/code…' : `Remote Control error: ${rcState.error} · Run /remote-control to dismiss`}><RemoteIcon /><span>Remote Control</span></span>)}
+          ? <a className="rc-pill on link" aria-label="Remote Control" title={t('chat:remoteActive')} href={rcState.sessionUrl} onClick={e => { e.preventDefault(); if (rcState.sessionUrl) void api.invoke('links.openWeb', rcState.sessionUrl) }}><RemoteIcon /><span>Remote Control</span></a>
+          : <span className={rcState.status === 'connecting' ? 'rc-pill on' : 'rc-pill'} role="status" title={remoteStatus} aria-label={remoteStatus}><RemoteIcon /><span>Remote Control</span></span>)}
         permission={conversationId && <ChatPermissionPicker state={permissionMode} disabled={!!active || changingPermission || snapshot?.switching}
           onChange={mode => {
             setChangingPermission(true)
