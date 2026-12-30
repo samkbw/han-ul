@@ -730,3 +730,25 @@ test('기간 밖에만 밀린 일정은 한 번 세고 전체 보기에서만 �
     }
   } finally { db.close() }
 })
+
+test('완료한 반복 회차를 바꿔도 완료가 이어지고, 완료하지 않은 회차는 그대로다', () => {
+  const db = openDb(':memory:')
+  try {
+    const repo = new ScheduleRepository(db)
+    const daily = repo.add({ title: '반복', date, repeat: 'daily' })
+    const other = repo.add({ title: '반복 2', date, repeat: 'daily' })
+    repo.mark(daily.id, date, 'complete')
+    const next = repo.change(daily.id, date, { title: '변경', date: '2026-12-11' })
+    const open = repo.change(other.id, date, { title: '변경 2', date: '2026-12-11' })
+    assert.deepEqual(db.prepare('SELECT schedule_id AS id, date, state FROM schedule_occurrence_states WHERE schedule_id IN (?,?,?) ORDER BY state').all(daily.id, next.id, open.id),
+      [{ id: daily.id, date, state: 'cancelled' }, { id: next.id, date: '2026-12-11', state: 'complete' }])
+    // 새 규칙에 그 날짜의 회차가 없어도 수정은 저장된다(2026-12-10은 목요일, 새 규칙은 화요일)
+    for (const repeat of ['daily', 'once'] as const) {
+      const item = repo.add({ title: repeat, date: '2026-12-10', repeat })
+      repo.mark(item.id, '2026-12-10', 'complete')
+      const weekly = repo.change(item.id, '2026-12-10', { title: '화요일', date: '2026-12-10', repeat: 'weekly', weekdays: [2] })
+      assert.equal(weekly.repeat, 'weekly')
+      assert.equal(db.prepare("SELECT 1 FROM schedule_occurrence_states WHERE schedule_id=? AND state='complete'").get(weekly.id), undefined)
+    }
+  } finally { db.close() }
+})

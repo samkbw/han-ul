@@ -139,20 +139,22 @@ export class ScheduleRepository {
       const item = this.schedules().find(row => row.id === id)
       if (!item || !occursOn(item, date) || item.droppedAt) throw new Error(t('schedule:missingEditEvent'))
       const recurring = item.repeat !== 'once'
-      const status = this.states().get(occurrenceKey(id, date))
+      const completed = this.states().get(occurrenceKey(id, date)) === 'complete'
       const next = recurring
         ? this.add(input && typeof input === 'object' ? { notifications: item.notifications, ...input } : input)
         : this.add(input, Date.now(), item)
       this.db.prepare('UPDATE schedule_progress SET schedule_id=?,date=? WHERE schedule_id=? AND date=?').run(next.id, next.date, id, date)
       this.db.prepare(`UPDATE messenger_rooms SET schedule_id=?,schedule_date=?,title=?
         WHERE id=(SELECT room_id FROM schedule_progress WHERE schedule_id=? AND date=?)`).run(next.id, next.date, next.title, next.id, next.date)
+      // 새 반복 규칙에 그 날짜의 회차가 없으면 이어받을 완료도 없다
       if (recurring) {
         this.mark(id, date, 'cancelled')
+        if (completed && occursOn(next, next.date)) this.mark(next.id, next.date, 'complete')
         return next
       }
       this.db.prepare('DELETE FROM schedule_occurrence_states WHERE schedule_id=?').run(id)
       this.db.prepare('DELETE FROM schedule_notices WHERE schedule_id=?').run(id)
-      if (status === 'complete') this.mark(id, next.date, status)
+      if (completed && occursOn(next, next.date)) this.mark(id, next.date, 'complete')
       return next
     })()
   }
