@@ -32,7 +32,7 @@ export function MessengerSettingsFields({ onError }: { onError: (m: string) => v
   const custom = settings.autoTidyDays !== 0 && settings.autoTidyDays !== R.autoTidyDays
   return <>
     <div className="field">
-      <label><input type="checkbox" checked={settings.suggest} onChange={e => save({ suggest: e.target.checked })} /> {t('messenger:suggest')}</label>
+      <label className="switch"><input type="checkbox" role="switch" checked={settings.suggest} onChange={e => save({ suggest: e.target.checked })} /><span className="switch-track" aria-hidden="true" />{t('messenger:suggest')}</label>
       <p className="muted">{t('messenger:cost')}</p>
     </div>
     <div className="field">
@@ -41,7 +41,7 @@ export function MessengerSettingsFields({ onError }: { onError: (m: string) => v
         {!accounts.some(row => row.id === settings.leadAccount) && <option disabled value={settings.leadAccount}>{t('main:chooseChatAccount')}</option>}
         {accounts.map(row => <option key={row.id} value={row.id}>{row.label}</option>)}
       </select></label>
-      <label><input type="checkbox" checked={settings.useLast} onChange={e => save({ useLast: e.target.checked })} /> {t('messenger:useLast')}</label>
+      <label className="switch"><input type="checkbox" role="switch" checked={settings.useLast} onChange={e => save({ useLast: e.target.checked })} /><span className="switch-track" aria-hidden="true" />{t('messenger:useLast')}</label>
     </div>
     <div className="field"><span>{t('messenger:completedChats')}</span>
       {seg(t('messenger:completedChats'), settings.readOnly, [[true, t('messenger:readOnly', { hint: mark(R.readOnly) })], [false, t('messenger:keepWriting', { hint: mark(!R.readOnly) })]], v => save({ readOnly: v }))}

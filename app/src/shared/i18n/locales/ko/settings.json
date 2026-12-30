@@ -1,4 +1,9 @@
 {
+  "hanulGroup": "한울",
+  "aiGroup": "AI",
+  "displayPage": "화면",
+  "miniPage": "한울 미니",
+  "schedulePage": "일정·알림",
   "generalPage": "일반",
   "shortcutsPage": "단축키",
   "accountsPage": "계정",

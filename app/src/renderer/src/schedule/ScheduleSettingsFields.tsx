@@ -21,7 +21,7 @@ export function ScheduleSettingsFields({ onError }: { onError: (message: string)
       .catch(e => onError(errText(e))).finally(() => setSaving(false))
   }
   return <>
-    <h3>{t('schedule:settings')}</h3>
+    <h3>{t('common:schedule')}</h3>
     {error && <p className="error-text" role="alert">{error}</p>}
     {settings && <fieldset className="schedule-settings" disabled={saving}>
       <label className="switch"><input type="checkbox" role="switch" checked={settings.showUpcoming !== false} onChange={e => save({ showUpcoming: e.target.checked })} /><span className="switch-track" aria-hidden="true" />{t('schedule:showUpcoming')}</label>

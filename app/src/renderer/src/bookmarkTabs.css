@@ -1,6 +1,6 @@
 /* 고급 모드 책갈피 공통 모양(가운데·왼쪽·오른쪽).
    선택된 책갈피에만 그라데이션을 넣는다: 윗부분은 조금 밝고(--tab-lit) 아래는 화면색(--bg)으로 이어진다. 줄 배경은 한 가지 색이다. 아래 양쪽 끝은 바깥으로 휘는 곡선으로 화면에 붙는다. */
-.app.advanced, .messenger, .schedule-calendar-panel {
+.app.advanced, .messenger, .schedule-calendar-panel, .settings-panel {
   --tab-lit: color-mix(in srgb, var(--bg-hover) 92%, var(--fg));
   --tab-end: var(--bg);
   --tab-curve: 8px;
@@ -10,6 +10,7 @@
 
 .messenger-tabs > button[aria-selected="true"],
 .schedule-disclosure > .schedule-bookmark,
+.settings-section > h3,
 .app.app.advanced :is(
   .workspace-kind[data-active="true"],
   .activity-kind-tab,
@@ -37,6 +38,7 @@
 
 .messenger-tabs > button[aria-selected="true"]::after,
 .schedule-bookmark::after,
+.settings-section > h3::after,
 .app.advanced :is(
   .workspace-kind[data-active="true"],
   .activity-kind-tab,

@@ -1,4 +1,9 @@
 {
+  "hanulGroup": "Han-ul",
+  "aiGroup": "AI",
+  "displayPage": "Display",
+  "miniPage": "Han-ul Mini",
+  "schedulePage": "Schedule & notifications",
   "generalPage": "General",
   "shortcutsPage": "Shortcuts",
   "accountsPage": "Accounts",

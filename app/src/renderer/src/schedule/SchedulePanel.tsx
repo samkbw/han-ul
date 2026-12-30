@@ -9,9 +9,10 @@ import { api, errText } from '../api'
 import { useScheduleHolidays } from './useScheduleHolidays'
 import { ScheduleDialog, ScheduleEditor, ScheduleRemoval } from './ScheduleDialog'
 import { ScheduleCalendar } from './ScheduleCalendar'
+import { ScheduleHeading } from './ScheduleHeading'
 import { positionSchedulePopover, ScheduleRecord } from './ScheduleRecord'
 
-const sectionLabels = () => ({ selected: t('schedule:selected'), ongoing: t('schedule:ongoing'), upcoming: t('schedule:upcoming'), tasks: t('schedule:unscheduledTasks'), past: t('schedule:incomplete') })
+const sectionLabels = () => ({ selected: t('schedule:selected'), ongoing: t('schedule:ongoing'), upcoming: t('schedule:upcoming'), tasks: t('schedule:tasks'), past: t('schedule:incomplete') })
 type Section = keyof ReturnType<typeof sectionLabels>
 const defaults: Section[] = ['selected', 'ongoing', 'upcoming', 'tasks', 'past']
 const layoutKey = 'hanul.schedule.layout'
@@ -112,7 +113,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     const limit = short && key === 'selected' ? 2 : 4
     const visible = expanded[key] ? items : items.slice(0, limit)
     return <>
-      {visible.map(item => <ScheduleRecord key={item.id + ':' + item.date} item={item} disabled={busy}
+      {visible.map(item => <ScheduleRecord key={item.id + ':' + item.date} item={item} disabled={busy} headingDate={key === 'selected' ? date : undefined}
         run={run} onSeparate={openSeparate} onMark={mark}
         onChange={row => setEditor({ date: row.date, item: row, editing: true })}
         onCopy={row => setEditor({ date: today, item: row })}
@@ -126,9 +127,16 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
   const rows = { selected: (date === data?.today ? data.todayItems : data?.selected) ?? [], ongoing: data?.ongoing ?? [], upcoming: data?.upcoming ?? [], tasks: data?.unscheduled ?? [], past: data?.past ?? [] }
   const nextDate = rows.upcoming[0]?.date
   const monthDate = new Date(month + 'T12:00')
-  const selectedDate = new Date(date + 'T12:00')
-  const fullDate = formatDate(selectedDate, { month: 'long', day: 'numeric', weekday: 'long' })
-  const compactDate = formatDate(selectedDate, { month: 'numeric', day: 'numeric', weekday: 'short' })
+  const dayName = (day: string) => formatDate(new Date(day + 'T12:00'), { month: 'short', day: 'numeric' })
+  const selectedWeekday = `(${formatDate(new Date(date + 'T12:00'), { weekday: 'short' })})`
+  // 칸 제목은 "진한 이름 + 흐린 설명" 하나로 쓴다(ScheduleHeading)
+  const headings: Record<Section, { name: string; detail?: string }> = {
+    selected: { name: dayName(date), detail: date === data?.today ? `${selectedWeekday} ${t('schedule:today')}` : selectedWeekday },
+    ongoing: { name: sectionNames.ongoing },
+    upcoming: { name: sectionNames.upcoming, detail: nextDate && t('schedule:nextDate', { date: dayName(nextDate) }) },
+    tasks: { name: sectionNames.tasks, detail: t('schedule:unscheduled') },
+    past: { name: sectionNames.past }
+  }
   return <section className="schedule-panel schedule-calendar-panel" aria-label={t('schedule:eventList')}>
     <header className="advanced-side-head"><h2>{t('common:schedule')}</h2><div className="schedule-header-actions">
       <button className="small schedule-wide-action" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
@@ -169,16 +177,7 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
       <div className="schedule-section-head" data-dragging={!orderDraft && dragging === key ? true : undefined} draggable onDragStart={event => { moving.current = key; setDragging(key); event.dataTransfer.setData('text/plain', key) }}
         onDragEnd={() => { moving.current = undefined; setDragOver(undefined); setDragging(undefined) }}>
         <button className="schedule-disclosure" aria-expanded={isOpen(key)} onClick={() => toggle(key)}>
-          <span className="schedule-bookmark">
-            {key === 'selected' ? <strong title={fullDate}><span className="schedule-full">{fullDate}{date === data.today && t('schedule:todayMarker')}</span>
-              <span className="schedule-compact">{date === data.today ? t('schedule:today') : compactDate}</span></strong> : key === 'tasks' ? <strong title={sectionNames.tasks}><span className="schedule-full">{sectionNames.tasks}</span><span className="schedule-compact">{t('schedule:tasks')}</span></strong>
-                : <strong>{sectionNames[key]}</strong>}
-            {key === 'upcoming'
-              ? nextDate && <span className="schedule-next">
-                <span className="schedule-full">{t('schedule:nextDate', { date: formatDate(new Date(nextDate + 'T12:00'), { month: 'long', day: 'numeric' }) })}</span>
-                <span className="schedule-compact">{formatDate(new Date(nextDate + 'T12:00'), { month: 'numeric', day: 'numeric' })}</span></span>
-              : <span className="schedule-count">{t('schedule:count', { count: rows[key].length })}</span>}
-          </span>
+          <ScheduleHeading {...headings[key]} open={isOpen(key)} count={key === 'upcoming' ? undefined : t('schedule:count', { count: rows[key].length })} />
         </button>
         {key === 'selected' && isOpen(key) && <button className="small schedule-add-day" aria-label={t('schedule:addDay')} title={t('schedule:addDay')} onClick={() => setEditor({ date })}>＋<span>{t('schedule:addDayText')}</span></button>}
       </div>

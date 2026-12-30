@@ -47,6 +47,7 @@ type BusyWork = 'updating' | 'savingAlias' | 'browserLogin' | 'windowLogin' | 'l
 function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh: () => Promise<void>; autoExcluded?: string }) {
   const exclusion = teamExclusionDisplay(row.account.teamExcluded, autoExcluded)
   const [cliUpdate, setCliUpdate] = useState<CliUpdateResult | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [busy, setBusy] = useState<BusyWork | ''>('')
   const [error, setError] = useState('')
@@ -63,65 +64,67 @@ function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh:
     try { await work() } catch (e) { setError(errText(e)) } finally { setBusy('') }
   }
   return <section className="settings-card fade-in">
-    <div className="card-head"><strong className="account-provider provider-mark" data-provider={row.account.provider}>{row.account.name}</strong>
+    <button className="account-toggle" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><strong className="account-provider provider-mark" data-provider={row.account.provider}>{row.account.name}</strong>
       <span className={`badge ${row.login === 'ok' ? 'ok' : 'warn'}`}>{row.installed ? row.login === 'ok' ? t('settings:loggedIn') : t('settings:loginRequired') : t('settings:notInstalled')}</span>
-      {exclusion.label && <span className="badge">{exclusion.label}</span>}</div>
-    {!row.installed && <p className="muted"><Trans t={t} i18nKey="settings:cliMissing" components={{ guide: <a href={INSTALL_DOCS[row.account.provider]} target="_blank" rel="noreferrer" /> }} /></p>}
-    {row.installed && <div className="card-row">
-      <span>{t('settings:cliVersion', { version: row.version ?? t('settings:versionUnknown') })}</span>
-      {row.cliAutoUpdateDisabled || cliUpdate?.status === 'disabled' ? <span className="muted">{t('settings:autoUpdateOff')}</span> :
-        <button disabled={!!busy} onClick={() => void run('updating', async () => {
-          setCliUpdate(null)
-          const result = await api.invoke('accounts.updateCli', row.account.id)
-          setCliUpdate(result)
-          if (result.status === 'done' || result.status === 'latest') await refresh()
-        })}>{t('settings:update')}</button>}
-      {cliUpdate?.status === 'done' && <span role="status">{t('settings:cliUpdated', { version: cliUpdate.version ?? '' })}</span>}
-      {cliUpdate?.status === 'latest' && <span role="status">{t('settings:latest')}</span>}
-      {cliUpdate?.status === 'error' && <span role="alert" className="error-text">{cliUpdate.message}</span>}
-    </div>}
-    {row.account.provider === 'claude' && row.isDefault && <ClaudeSdkStatus />}
-    {row.installed && <div className="login-info" aria-label={t('settings:loginInfo')}>
-      {!info ? <p className="muted small-text">{t('settings:readingLogin')}</p> : info.loggedIn ? <dl>
-        {info.email && <><dt>{t('settings:account')}</dt><dd>{info.email}</dd></>}
-        {info.plan && <><dt>{t('settings:plan')}</dt><dd>{info.plan}</dd></>}
-        {info.method && <><dt>{t('settings:loginMethod')}</dt><dd>{info.method}</dd></>}
-        {info.org && <><dt>{t('settings:organization')}</dt><dd>{info.org}</dd></>}
-      </dl> : <p className="muted small-text">{t('settings:notLoggedIn')}{info.note ? ` (${info.note})` : ''}</p>}
-      {info && <small className="muted">{row.isDefault ? t('settings:defaultLogin') : ''}{t('settings:checkedAt', { time: formatDate(info.checkedAt, TIME) })} <button className="link small" onClick={() => void loadInfo(true)}>{t('settings:checkAgain')}</button></small>}
-    </div>}
-    <div className="card-row">
-      <label className="inline">{t('settings:alias')}{' '}<input aria-label={t('settings:accountAlias')} value={alias} maxLength={30} disabled={!!busy} onChange={e => setAlias(e.target.value)} /></label>
-      <button disabled={!!busy || alias.trim() === row.account.name} onClick={() => void run('savingAlias', async () => { await api.invoke('accounts.rename', row.account.id, alias); await refresh() })}>{t('settings:saveAlias')}</button>
+      {exclusion.label && <span className="badge">{exclusion.label}</span>}</button>
+    <div hidden={!expanded}>
+      {!row.installed && <p className="muted"><Trans t={t} i18nKey="settings:cliMissing" components={{ guide: <a href={INSTALL_DOCS[row.account.provider]} target="_blank" rel="noreferrer" /> }} /></p>}
+      {row.installed && <div className="card-row">
+        <span>{t('settings:cliVersion', { version: row.version ?? t('settings:versionUnknown') })}</span>
+        {row.cliAutoUpdateDisabled || cliUpdate?.status === 'disabled' ? <span className="muted">{t('settings:autoUpdateOff')}</span> :
+          <button disabled={!!busy} onClick={() => void run('updating', async () => {
+            setCliUpdate(null)
+            const result = await api.invoke('accounts.updateCli', row.account.id)
+            setCliUpdate(result)
+            if (result.status === 'done' || result.status === 'latest') await refresh()
+          })}>{t('settings:update')}</button>}
+        {cliUpdate?.status === 'done' && <span role="status">{t('settings:cliUpdated', { version: cliUpdate.version ?? '' })}</span>}
+        {cliUpdate?.status === 'latest' && <span role="status">{t('settings:latest')}</span>}
+        {cliUpdate?.status === 'error' && <span role="alert" className="error-text">{cliUpdate.message}</span>}
+      </div>}
+      {row.account.provider === 'claude' && row.isDefault && <ClaudeSdkStatus />}
+      {row.installed && <div className="login-info" aria-label={t('settings:loginInfo')}>
+        {!info ? <p className="muted small-text">{t('settings:readingLogin')}</p> : info.loggedIn ? <dl>
+          {info.email && <><dt>{t('settings:account')}</dt><dd>{info.email}</dd></>}
+          {info.plan && <><dt>{t('settings:plan')}</dt><dd>{info.plan}</dd></>}
+          {info.method && <><dt>{t('settings:loginMethod')}</dt><dd>{info.method}</dd></>}
+          {info.org && <><dt>{t('settings:organization')}</dt><dd>{info.org}</dd></>}
+        </dl> : <p className="muted small-text">{t('settings:notLoggedIn')}{info.note ? ` (${info.note})` : ''}</p>}
+        {info && <small className="muted">{row.isDefault ? t('settings:defaultLogin') : ''}{t('settings:checkedAt', { time: formatDate(info.checkedAt, TIME) })} <button className="link small" onClick={() => void loadInfo(true)}>{t('settings:checkAgain')}</button></small>}
+      </div>}
+      <div className="card-row">
+        <label className="inline">{t('settings:alias')}{' '}<input aria-label={t('settings:accountAlias')} value={alias} maxLength={30} disabled={!!busy} onChange={e => setAlias(e.target.value)} /></label>
+        <button disabled={!!busy || alias.trim() === row.account.name} onClick={() => void run('savingAlias', async () => { await api.invoke('accounts.rename', row.account.id, alias); await refresh() })}>{t('settings:saveAlias')}</button>
+      </div>
+      <div className="card-row">
+        <button aria-expanded={showSettings} onClick={() => setShowSettings(show => !show)}>{t('settings:openProviderSettings', { name: row.account.provider === 'claude' ? 'Claude' : 'Codex' })}</button>
+        <button disabled={!!busy || !row.installed} onClick={() => void run(row.account.provider === 'codex' ? 'browserLogin' : 'windowLogin', async () => { await api.invoke('accounts.login', row.account.id); await loadInfo(true); await refresh() })}>{t('settings:login')}</button>
+        {busy === 'browserLogin' && <button onClick={() => void api.invoke('accounts.loginCancel', row.account.id).catch(e => setError(errText(e)))}>{t('settings:cancelLogin')}</button>}
+        <button disabled={!!busy || !row.installed || row.login !== 'ok'} title={row.isDefault ? t('settings:logoutDefaultHint') : t('settings:logoutHint')}
+          onClick={() => void run('loggingOut', async () => { if (await api.invoke('accounts.logout', row.account.id)) { await loadInfo(true); await refresh() } })}>{t('settings:logout')}</button>
+        {!row.isDefault && <button className="danger" disabled={!!busy} onClick={() => void run('removingAccount', async () => { if (await api.invoke('accounts.remove', row.account.id)) await refresh() })}>{t('settings:removeAccount')}</button>}
+        <button disabled={!!busy || row.login !== 'ok'} onClick={() => void run('readingUsage', async () => setUsage(await api.invoke('accounts.usage', row.account.id, undefined, true)))}>{t('settings:checkUsage')}</button>
+      </div>
+      <div className="card-row">
+        <span className="inline">{t('settings:workerModel')}{' '}<ModelSelect provider={row.account.provider} value={row.account.workerModel}
+          disabled={!!busy || row.login !== 'ok'} onChange={model => void run('saving', async () => { await api.invoke('accounts.workerModel', row.account.id, model); await refresh() })} /></span>
+        <label className="inline">{t('settings:workerEffort')}{' '}<EffortSelect provider={row.account.provider} model={row.account.workerModel} value={effort} disabled={!!busy || row.login !== 'ok'}
+          onChange={v => { const before = effort; setEffort(v); void run('saving', async () => { try { await api.invoke('accounts.workerEffort', row.account.id, v) } catch (e) { setEffort(before); throw e } }) }} /></label>
+      </div>
+      <div className="card-row team-exclude">
+        <label className="switch"><input type="checkbox" checked={exclusion.checked} disabled={exclusion.automatic || !!busy}
+          onChange={e => { const v = e.target.checked; void run('saving', async () => { await api.invoke('accounts.teamExclude', row.account.id, v); await refresh() }) }} /><span className="switch-track" />{t('settings:excludeTeammate')}</label>
+        {exclusion.label && <small className="team-excluded-state">{exclusion.label}</small>}
+        <small className="muted">{t('settings:excludeHint')}</small>
+      </div>
+      <div className="card-row"><AccountPrivacySettings id={row.account.id} provider={row.account.provider} installed={row.installed} loggedIn={row.login === 'ok'} /></div>
+      {showSettings && <div className="muted small-text">
+        <p>{t('settings:configHint', { command: row.account.provider })}</p>
+        {!row.isDefault && <p>{t('settings:configFolder', { variable: row.account.provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME', folder: row.account.home })}</p>}
+      </div>}
+      {usage && <div className="usage fade-in">{usage.unlimited && <p>{TEAM_LABELS.usageUnlimited}</p>}{usage.blocked && <p>{TEAM_LABELS.usageBlocked(usage.blocked.reason, usage.blocked.resetsAt ? formatDate(usage.blocked.resetsAt * 1000, DATE_TIME) : undefined)}</p>}{usage.windows.map(w => <p key={w.label}>{usageWindowKind(w) === 'five_hour' ? t('settings:fiveHours') : usageWindowKind(w) === 'seven_day' ? t('settings:weekly') : w.label}: <strong>{formatNumber(Math.round(w.percent * 10) / 10)}%</strong> · {t('settings:resetsAt', { time: w.resetsAt ? formatDate(w.resetsAt * 1000, DATE_TIME) : t('settings:unknown') })}</p>)}<small className="muted">{t('settings:checkedAt', { time: formatDate(usage.checkedAt, DATE_TIME) })}</small></div>}
     </div>
-    <div className="card-row">
-      <button aria-expanded={showSettings} onClick={() => setShowSettings(show => !show)}>{t('settings:openProviderSettings', { name: row.account.provider === 'claude' ? 'Claude' : 'Codex' })}</button>
-      <button disabled={!!busy || !row.installed} onClick={() => void run(row.account.provider === 'codex' ? 'browserLogin' : 'windowLogin', async () => { await api.invoke('accounts.login', row.account.id); await loadInfo(true); await refresh() })}>{t('settings:login')}</button>
-      {busy === 'browserLogin' && <button onClick={() => void api.invoke('accounts.loginCancel', row.account.id).catch(e => setError(errText(e)))}>{t('settings:cancelLogin')}</button>}
-      <button disabled={!!busy || !row.installed || row.login !== 'ok'} title={row.isDefault ? t('settings:logoutDefaultHint') : t('settings:logoutHint')}
-        onClick={() => void run('loggingOut', async () => { if (await api.invoke('accounts.logout', row.account.id)) { await loadInfo(true); await refresh() } })}>{t('settings:logout')}</button>
-      {!row.isDefault && <button className="danger" disabled={!!busy} onClick={() => void run('removingAccount', async () => { if (await api.invoke('accounts.remove', row.account.id)) await refresh() })}>{t('settings:removeAccount')}</button>}
-      <button disabled={!!busy || row.login !== 'ok'} onClick={() => void run('readingUsage', async () => setUsage(await api.invoke('accounts.usage', row.account.id, undefined, true)))}>{t('settings:checkUsage')}</button>
-    </div>
-    <div className="card-row">
-      <span className="inline">{t('settings:workerModel')}{' '}<ModelSelect provider={row.account.provider} value={row.account.workerModel}
-        disabled={!!busy || row.login !== 'ok'} onChange={model => void run('saving', async () => { await api.invoke('accounts.workerModel', row.account.id, model); await refresh() })} /></span>
-      <label className="inline">{t('settings:workerEffort')}{' '}<EffortSelect provider={row.account.provider} model={row.account.workerModel} value={effort} disabled={!!busy || row.login !== 'ok'}
-        onChange={v => { const before = effort; setEffort(v); void run('saving', async () => { try { await api.invoke('accounts.workerEffort', row.account.id, v) } catch (e) { setEffort(before); throw e } }) }} /></label>
-    </div>
-    <div className="card-row team-exclude">
-      <label className="switch"><input type="checkbox" checked={exclusion.checked} disabled={exclusion.automatic || !!busy}
-        onChange={e => { const v = e.target.checked; void run('saving', async () => { await api.invoke('accounts.teamExclude', row.account.id, v); await refresh() }) }} /><span className="switch-track" />{t('settings:excludeTeammate')}</label>
-      {exclusion.label && <small className="team-excluded-state">{exclusion.label}</small>}
-      <small className="muted">{t('settings:excludeHint')}</small>
-    </div>
-    <div className="card-row"><AccountPrivacySettings id={row.account.id} provider={row.account.provider} installed={row.installed} loggedIn={row.login === 'ok'} /></div>
-    {showSettings && <div className="muted small-text">
-      <p>{t('settings:configHint', { command: row.account.provider })}</p>
-      {!row.isDefault && <p>{t('settings:configFolder', { variable: row.account.provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME', folder: row.account.home })}</p>}
-    </div>}
     {busy && <p role="status" className="muted"><span className="spinner" /> {t(`settings:${busy}`)}</p>}
-    {usage && <div className="usage fade-in">{usage.unlimited && <p>{TEAM_LABELS.usageUnlimited}</p>}{usage.blocked && <p>{TEAM_LABELS.usageBlocked(usage.blocked.reason, usage.blocked.resetsAt ? formatDate(usage.blocked.resetsAt * 1000, DATE_TIME) : undefined)}</p>}{usage.windows.map(w => <p key={w.label}>{usageWindowKind(w) === 'five_hour' ? t('settings:fiveHours') : usageWindowKind(w) === 'seven_day' ? t('settings:weekly') : w.label}: <strong>{formatNumber(Math.round(w.percent * 10) / 10)}%</strong> · {t('settings:resetsAt', { time: w.resetsAt ? formatDate(w.resetsAt * 1000, DATE_TIME) : t('settings:unknown') })}</p>)}<small className="muted">{t('settings:checkedAt', { time: formatDate(usage.checkedAt, DATE_TIME) })}</small></div>}
     {error && <p role="alert" className="error-text">{error}</p>}
   </section>
 }
@@ -147,20 +150,20 @@ function ClaudeSdkStatus() {
   </div>
 }
 
-const PAGES = ['general', 'shortcuts', 'accounts', 'connections', 'mcp', 'plugins', 'rules'] as const
-type SettingsPage = typeof PAGES[number]
-const pageLabel = (page: SettingsPage): string => page === 'mcp' ? 'MCP' : t(`settings:${page}Page`)
-/** 모르는 이름은 일반 */
-const sectionPage = (section: string): SettingsPage => PAGES.find(page => page === section) ?? 'general'
+const GROUPS = [
+  { label: 'hanulGroup', pages: ['general', 'display', 'mini', 'schedule', 'shortcuts'] },
+  { label: 'aiGroup', pages: ['accounts', 'rules', 'connections', 'plugins'] }
+] as const
+type SettingsPage = typeof GROUPS[number]['pages'][number]
 
 export function AccountsSettings({ project, firstRun = false, onClose, onWorkspace, initialSection, advanced, mcpProjectId, mcpProvider, teamTarget }: {
   advanced?: boolean; mcpProjectId?: string; mcpProvider?: 'claude' | 'codex'
   /** 자동 제외(자동 단독 전환) 표시에 쓰는 지금 대화·리드. 없으면 직접 제외만 보인다 */
   teamTarget?: Parameters<IpcChannels['team.mode']>[0]
-  initialSection?: string; project: Project | null; firstRun?: boolean; onClose: () => void; onWorkspace?: (w: BasicWorkspace) => void
+  initialSection?: SettingsPage; project: Project | null; firstRun?: boolean; onClose: () => void; onWorkspace?: (w: BasicWorkspace) => void
 }) {
   const win = useWindowState()
-  const [page, setPage] = useState<SettingsPage>(() => sectionPage(initialSection ?? 'general'))
+  const [page, setPage] = useState<SettingsPage>(() => initialSection ?? 'general')
   const rulesSettings = useRef<RulesSettingsHandle>(null)
   const [rows, setRows] = useState<AccountRow[] | null>(null)
   const [items, setItems] = useState<ReturnType<IpcChannels['storage.preview']> | null>(null)
@@ -229,7 +232,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
   }
   const close = () => leaveRules(() => { setClosing(true); window.setTimeout(onClose, 180) })
   const dismiss = useBackdropDismiss(close, { confirmTyped: false }) // 설정은 바꾸는 즉시 저장되는 창이라 닫을 때 묻지 않는다(Windows·VS Code 설정과 같음)
-  useEffect(() => { if (initialSection) pickPage(sectionPage(initialSection)) }, [initialSection])
+  useEffect(() => { if (initialSection) pickPage(initialSection) }, [initialSection])
   useEffect(() => {
     if (firstRun) return
     return api.onChatEvent(({ event }) => { if (event.t === 'refresh') void api.invoke('settings.codexFollowUp').then(setFollowUp).catch(e => setError(errText(e))); if (event.t === 'accountsChanged') void refresh().catch(e => setError(errText(e))) })
@@ -270,19 +273,16 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
     <aside className={`settings-panel ${closing ? 'out' : ''}`} role="dialog" aria-modal="true" aria-label={t('common:settings')}>
       <div className="panel-head"><h2>{t('common:settings')}</h2><button className="icon-btn" aria-label={t('common:close')} title={t('settings:closeEsc')} onClick={close}>×</button></div>
       <div className="settings-layout">
-      <nav className="settings-menu" aria-label={t('settings:pages')}>{PAGES.map(name => <button key={name} aria-current={page === name ? 'page' : undefined} className={page === name ? 'on' : ''} onClick={() => pickPage(name)}>{pageLabel(name)}</button>)}</nav>
+      <nav className="settings-menu" aria-label={t('settings:pages')}>
+        {GROUPS.map(group => <div key={group.label}>
+          <div className="settings-group">{t(`settings:${group.label}`)}</div>
+          {group.pages.map(name => <button key={name} aria-current={page === name ? 'page' : undefined}
+            onClick={() => pickPage(name)}>{t(`settings:${name}Page`)}</button>)}
+        </div>)}
+      </nav>
       <div className="panel-body">
         {status}
         {page === 'general' && <VersionSettings />}
-        {page === 'general' && followUp && followUp.modes.length > 0 && <section className="settings-section">
-          <h3>{t('settings:codexChat')}</h3>
-          <label className="field"><span>{t('settings:followUp')}</span>
-            <select aria-label={t('settings:followUp')} value={followUp.modes.includes(followUp.mode) ? followUp.mode : followUp.modes.includes('steer') ? 'steer' : followUp.modes[0]}
-              onChange={e => void api.invoke('settings.codexFollowUp', e.target.value as FollowUpMode).then(setFollowUp).catch(err => setError(errText(err)))}>
-              {followUp.modes.map(mode => <option key={mode} value={mode}>{t(`settings:followUp_${mode}`)}</option>)}
-            </select><p className="muted">{t('settings:followUpHint')}</p>
-          </label>
-        </section>}
         <section hidden={page !== 'general'} className="settings-section">
           <h3>{t('settings:startupAndExit')}</h3>
           <div className="field">
@@ -301,32 +301,41 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
             </select><p className="muted">{t('settings:closeHint')}</p></label>
         </section>
         <LanguageSettings hidden={page !== 'general'} onError={setError} />
-        <section hidden={page !== 'general'} id="set-display" className="settings-section">
+        <section hidden={page !== 'display'} id="set-display" className="settings-section">
           <h3>{t('settings:display')}</h3>
           <DisplaySettings onError={setError} />
         </section>
-        <section hidden={page !== 'general'} id="set-messenger" className="settings-section">
+        <section hidden={page !== 'mini'} id="set-messenger" className="settings-section">
           <h3>{t('messenger:title')}</h3>
-          {page === 'general' && <MessengerSettingsFields onError={setError} />}
+          {page === 'mini' && <MessengerSettingsFields onError={setError} />}
           <div className="field"><span>{t('settings:miniFolder')}</span>
             <p className="card-row"><span className="mono small-text" title={workspace ?? ''}>{workspace ?? t('settings:reading')}</span>
               <button className="small" onClick={() => void work(async () => { const w = await api.invoke('basic.changeWorkspace'); if (w) { setWorkspace(w.path); onWorkspace?.(w) } })}>{t('settings:change')}</button></p>
             <p className="muted">{t('settings:miniFolderHint')}</p></div>
         </section>
-        {page === 'general' && <section id="set-fonts" className="settings-section"><h3>{t('settings:fonts')}</h3><FontSettings onError={setError} /></section>}
-        {page === 'general' && <section className="settings-section"><ScheduleSettingsFields onError={setError} /></section>}
+        {page === 'display' && <section id="set-fonts" className="settings-section"><h3>{t('settings:fonts')}</h3><FontSettings onError={setError} /></section>}
+        {page === 'schedule' && <section className="settings-section"><ScheduleSettingsFields onError={setError} /></section>}
         {page === 'shortcuts' && <section id="set-shortcuts" className="settings-section"><h3>{t('settings:shortcutsPage')}</h3><ShortcutsSettings onError={setError} /></section>}
         <section hidden={page !== 'plugins'} id="set-plugins" className="settings-section"><h3>{t('settings:pluginsPage')}</h3>{page === 'plugins' && <PluginsPanel projectId={project?.id} />}</section>
+        <section hidden={page !== 'connections'} id="set-mcp" className="settings-section">
+          <h3>MCP</h3>
+          {page === 'connections' && <McpSettings projectId={advanced ? mcpProjectId : project?.id} provider={advanced ? mcpProvider : undefined} />}
+        </section>
         {page === 'connections' && <section id="set-connections" className="settings-section">
           <h3>{t('settings:codexConnection')}</h3>
           {rows === null ? <div className="skeleton-card" />
             : codex?.installed && codex.login === 'ok' ? <CodexConnectionsSettings />
               : <p className="muted">{codex?.installed ? t('settings:codexLoginRequired') : t('settings:codexMissing')}</p>}
         </section>}
-        <section hidden={page !== 'mcp'} id="set-mcp" className="settings-section">
-          <h3>MCP</h3>
-          {page === 'mcp' && <McpSettings projectId={advanced ? mcpProjectId : project?.id} provider={advanced ? mcpProvider : undefined} />}
-        </section>
+        {page === 'connections' && followUp && followUp.modes.length > 0 && <section className="settings-section">
+          <h3>{t('settings:codexChat')}</h3>
+          <label className="field"><span>{t('settings:followUp')}</span>
+            <select aria-label={t('settings:followUp')} value={followUp.modes.includes(followUp.mode) ? followUp.mode : followUp.modes.includes('steer') ? 'steer' : followUp.modes[0]}
+              onChange={e => void api.invoke('settings.codexFollowUp', e.target.value as FollowUpMode).then(setFollowUp).catch(err => setError(errText(err)))}>
+              {followUp.modes.map(mode => <option key={mode} value={mode}>{t(`settings:followUp_${mode}`)}</option>)}
+            </select><p className="muted">{t('settings:followUpHint')}</p>
+          </label>
+        </section>}
         <section hidden={page !== 'accounts'} id="set-accounts" className="settings-section">
           <h3>{t('settings:accountsPage')}</h3>
           {rows === null && <div className="skeleton-card" />}
@@ -352,7 +361,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
           </div>
           {page === 'rules' && <BrowserSites onError={setError} />}
         </section>
-        <section hidden={page !== 'general'} id="set-notifications" className="settings-section">
+        <section hidden={page !== 'schedule'} id="set-notifications" className="settings-section">
           <h3>{t('settings:notifications')}</h3>
           <label className="switch"><input type="checkbox" checked={notify} onChange={e => { const v = e.target.checked; setNotify(v); void api.invoke('settings.setNotifications', v).catch(err => { setNotify(!v); setError(errText(err)) }) }} /><span className="switch-track" />{t('settings:windowsNotifications')}</label>
         </section>

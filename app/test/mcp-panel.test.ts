@@ -21,16 +21,21 @@ test('panel orders the current account then its provider and both providers with
   assert.ok(chat.includes("event.key === 'Escape'"))
 })
 
-test('settings retains its pages and opens the existing MCP screen in advanced mode', () => {
+test('settings groups pages and opens MCP under connections', () => {
  const source = readFileSync(new URL('../src/renderer/src/components/AccountsSettings.tsx', import.meta.url), 'utf8')
- assert.ok(source.includes("const PAGES = ['general', 'shortcuts', 'accounts', 'connections', 'mcp', 'plugins', 'rules']"))
- assert.ok(source.includes("page === 'mcp' ? 'MCP' : t(`settings:${page}Page`)"))
- assert.deepEqual((['general', 'shortcuts', 'accounts', 'connections', 'plugins', 'rules'] as const).map(page => t(`settings:${page}Page`)), ['일반', '단축키', '계정', '연결', '플러그인', '규칙·권한'])
- assert.ok(source.includes("PAGES.find(page => page === section) ?? 'general'"))
+ const groups = [
+   ['general', 'display', 'mini', 'schedule', 'shortcuts'],
+   ['accounts', 'rules', 'connections', 'plugins']
+ ] as const
+ for (const group of groups) assert.ok(source.includes(`pages: ['${group.join("', '")}']`))
+ assert.deepEqual(groups.flat().map(page => t(`settings:${page}Page`)), ['일반', '화면', '한울 미니', '일정·알림', '단축키', '계정', '규칙·권한', '연결', '플러그인'])
  assert.ok(source.includes("initialSection ?? 'general'"))
- assert.match(source, /page === 'mcp' && <McpSettings/)
+ assert.match(source, /page === 'connections' && <McpSettings/)
+ assert.match(source, /page === 'connections' && followUp/)
+ assert.match(source, /page === 'schedule' && <section className="settings-section"><ScheduleSettingsFields/)
+ assert.match(source, /page === 'mini' && <MessengerSettingsFields/)
+ assert.match(source, /page === 'display' && <section id="set-fonts"/)
  assert.ok(source.includes('onClick={() => pickPage(name)}'))
- for (const page of ['general', 'accounts', 'mcp', 'plugins', 'rules']) assert.ok(source.includes(`hidden={page !== '${page}'}`))
  const panel = readFileSync(new URL('../src/renderer/src/components/McpPanel.tsx', import.meta.url), 'utf8')
  assert.equal(panel.match(/manageServers && has\('toggle'\)/g)?.length, 2)
  assert.equal(panel.includes('mcp-changed'), false)

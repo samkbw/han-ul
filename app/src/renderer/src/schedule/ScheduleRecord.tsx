@@ -41,16 +41,20 @@ export function scheduleRecordSummary(item: Occurrence): string {
   return [dateLabel(item) || t('schedule:unscheduled'), timeLabel(item), overdue(item), recurrence(item), recordStatus(item)].filter(Boolean).join(' · ')
 }
 
-export function ScheduleRecord({ run, item, disabled, onSeparate, onMark, onChange, onCopy, onRemove, suggestCompletion }: {
+export function ScheduleRecord({ run, item, disabled, onSeparate, onMark, onChange, onCopy, onRemove, suggestCompletion, headingDate }: {
   item: Occurrence; disabled: boolean; run: (work: () => Promise<void>) => void
   onSeparate: (item: Occurrence) => void
   onMark?: (item: Occurrence, state: 'complete' | 'pending' | 'later' | 'cancelled') => void
   onChange?: (item: Occurrence) => void; onCopy?: (item: Occurrence) => void
   onRemove?: (item: Occurrence, action: 'drop' | 'delete') => void
   suggestCompletion?: boolean
+  /** 칸 제목에 적힌 날짜. 그날 하루 일정은 줄에 날짜를 다시 적지 않는다 */
+  headingDate?: string
 }) {
   const menu = useId()
   const indicator = recordStatus(item)
+  const shownDates = !item.date || item.date === headingDate && (!item.endDate || item.endDate === item.date) ? [] : dates(item)
+  const facts = [timeLabel(item), overdue(item), recurrence(item)].filter(Boolean).join(' · ')
   const inactive = item.status === 'cancelled' || item.status === 'dropped'
   const trigger = useRef<HTMLButtonElement>(null)
   return <div className={'schedule-record' + (inactive ? ' schedule-record-inactive' : '')}>
@@ -65,8 +69,8 @@ export function ScheduleRecord({ run, item, disabled, onSeparate, onMark, onChan
           : <span title={t('schedule:alertsOn')} role="img" aria-label={t('schedule:alertsOn')}>🔔</span>)}
         {indicator && (inactive || !onMark) && <span className="schedule-count">{indicator}</span>}</div>
       {item.notes && <details className="schedule-record-notes"><summary>{t('schedule:content')}</summary><p>{item.notes}</p></details>}
-      <small className="muted">{item.date ? dates(item).map((date, index) => <Fragment key={index}>{index > 0 && ' ~ '}<span className="schedule-record-date">{date}</span></Fragment>) : t('schedule:noDate')}
-        {[timeLabel(item), overdue(item), recurrence(item)].filter(Boolean).map(text => ' · ' + text)}</small>
+      {(shownDates.length > 0 || facts) && <small className="muted">{shownDates.map((date, index) => <Fragment key={index}>{index > 0 && ' ~ '}<span className="schedule-record-date">{date}</span></Fragment>)}
+        {shownDates.length > 0 && facts && ' · '}{facts}</small>}
       {suggestCompletion && onMark && <div className="schedule-actions"><small>{t('schedule:doneQuestion')}</small><button className="small" disabled={disabled} onClick={() => onMark(item, 'later')}>{t('common:notYet')}</button></div>}
     </div>
     {!inactive && !item.completed && onMark && onChange && <WorkActions item={item} disabled={disabled} run={run}

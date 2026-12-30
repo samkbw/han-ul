@@ -30,11 +30,12 @@ export function WorkCard({ item, alert, past, archived, body }: {
       const [record, settings] = await Promise.all([api.invoke('schedule.detail', item.id, item.date), api.invoke('schedule.settings')])
       setEditor({ item: record, settings })
     })} />
+  const facts = [item.date && formatScheduleDate(item.date), overdue(item)].filter(Boolean).join(' · ')
   return <article className="work-card">
     <div className="work-head">
       <button type="button" className="work-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <i data-state={item.waiting ? 'waiting' : item.working ? 'working' : past ? 'past' : undefined} />
-        <span><strong>{item.title}</strong><small>{[item.date ? formatScheduleDate(item.date) : t('schedule:noDate'), overdue(item)].filter(Boolean).join(' · ')}</small></span>
+        <span><strong>{item.title}</strong>{facts && <small>{facts}</small>}</span>
       </button>
       {actions('main')}
     </div>

@@ -33,11 +33,17 @@ export function VersionSettings() {
           <option value="none">{t('settings:updateNone')}</option>
         </select>
       </label>
-      <label className="switch"><input type="checkbox" checked={settings.allowPrerelease} onChange={e => save({ allowPrerelease: e.target.checked })} /><span className="switch-track" />{t('settings:prerelease')}</label>
-      <p className="muted">{t('settings:prereleaseHint')}</p>
-      <label className="switch"><input type="checkbox" checked={settings.enableWindowsBackgroundUpdates} onChange={e => save({ enableWindowsBackgroundUpdates: e.target.checked })} /><span className="switch-track" />{t('settings:backgroundUpdates')}</label>
-      <p className="muted">{t('settings:backgroundUpdatesHint')}</p>
-      <label className="switch"><input type="checkbox" checked={settings.showReleaseNotes} onChange={e => save({ showReleaseNotes: e.target.checked })} /><span className="switch-track" />{t('settings:showReleaseNotes')}</label>
+      <div className="field">
+        <label className="switch"><input type="checkbox" checked={settings.allowPrerelease} onChange={e => save({ allowPrerelease: e.target.checked })} /><span className="switch-track" />{t('settings:prerelease')}</label>
+        <p className="muted">{t('settings:prereleaseHint')}</p>
+      </div>
+      <div className="field">
+        <label className="switch"><input type="checkbox" checked={settings.enableWindowsBackgroundUpdates} onChange={e => save({ enableWindowsBackgroundUpdates: e.target.checked })} /><span className="switch-track" />{t('settings:backgroundUpdates')}</label>
+        <p className="muted">{t('settings:backgroundUpdatesHint')}</p>
+      </div>
+      <div className="field">
+        <label className="switch"><input type="checkbox" checked={settings.showReleaseNotes} onChange={e => save({ showReleaseNotes: e.target.checked })} /><span className="switch-track" />{t('settings:showReleaseNotes')}</label>
+      </div>
     </>}
     {new URLSearchParams(window.location.search).get('view') === 'settings' && <UpdateWindow />}
     {error && <p role="alert" className="error-text">{error}</p>}

@@ -683,13 +683,42 @@ details.chat-activity { cursor: default; }
 /* 설정 판 (오른쪽에서 나옴) */
 .panel-backdrop { position: fixed; inset: 0; z-index: 30; background: var(--overlay-light); animation: fade-in var(--normal) var(--ease); }
 .panel-backdrop.out { animation: fade-out 180ms var(--ease) forwards; }
-.settings-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--bg); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: slide-in-right var(--normal) var(--ease); }
+.settings-panel { position: absolute; top: 0; right: 0; bottom: 0; width: min(880px, 100%); background: var(--hanji); border-left: 1px solid var(--border); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; animation: slide-in-right var(--normal) var(--ease); }
 .settings-panel.out { animation: slide-out-right 180ms var(--ease) forwards; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
 .panel-nav { display: flex; gap: 6px; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .panel-body { flex: 1; overflow-y: auto; padding: 0 var(--space-4) var(--space-5); }
-.settings-section { margin-block: var(--space-3); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); scroll-margin-top: 8px; }
-.settings-section > h3 { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border); }
+.settings-section {
+  --heading-height: 30px;
+  margin-top: calc(var(--heading-height) + var(--space-4));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--page-radius);
+  background: var(--bg);
+}
+.settings-section > h3 {
+  width: fit-content;
+  max-width: calc(100% - var(--tab-inset));
+  min-height: var(--heading-height);
+  margin: calc(-1 * (var(--heading-height) + var(--space-3))) 0 var(--space-3) calc(var(--tab-inset) - var(--space-3));
+  padding: 4px 12px 5px;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.account-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0;
+  border: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.account-toggle::before { content: ""; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.account-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
 .settings-section > button, .settings-section .rule-option + button { margin-top: var(--space-2); }
 .settings-card { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-3) var(--space-4); margin: var(--space-2) 0; background: var(--bg); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
@@ -1008,12 +1037,47 @@ body.row-resizing iframe, body.row-resizing .xterm-host { pointer-events: none; 
 .progress-detail { margin: 8px 0; }
 .progress-todos { list-style: none; padding-left: 0; }
 
-.settings-panel:has(.settings-layout) { width: min(880px, 100%); }
-.settings-layout { display: flex; flex: 1; min-height: 0; }
-.settings-menu { display: flex; flex-direction: column; gap: var(--space-2); width: 140px; flex-shrink: 0; padding: var(--space-3); border-right: 1px solid var(--border); }
-.settings-menu button { cursor: default; text-align: left; }
-.settings-menu button.on { background: var(--bg-soft); font-weight: 600; }
-.settings-layout > .panel-body { min-width: 0; }
+.settings-layout { display: flex; flex: 1; min-height: 0; padding: var(--space-2) var(--space-2) var(--space-2) 0; }
+.settings-menu {
+  flex: 0 0 clamp(96px, 24%, 148px);
+  padding: 0 0 var(--space-2) var(--space-2);
+  overflow-y: auto;
+  direction: rtl; /* 스크롤 막대는 판과 이어지는 쪽을 비운다. */
+  z-index: 1;
+}
+.settings-menu > div { direction: ltr; }
+.settings-group { padding: var(--space-3) var(--space-2) var(--space-1); color: var(--muted); font-size: 12px; }
+.settings-menu button {
+  display: block;
+  width: 100%;
+  padding: var(--space-2);
+  cursor: default;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid transparent;
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+  background: transparent;
+}
+.settings-menu button:hover { background: var(--bg-hover); }
+.settings-menu button[aria-current="page"] {
+  background: linear-gradient(to right, var(--tab-lit), var(--tab-end));
+  border-color: var(--border);
+  font-weight: 600;
+}
+.settings-layout > .panel-body {
+  min-width: 0;
+  margin-left: -1px;
+  border: 1px solid var(--border);
+  border-radius: var(--page-radius);
+  background: var(--bg);
+  overflow-wrap: break-word;
+}
+@media (max-width: 600px) {
+  .settings-layout > .panel-body { padding-inline: var(--space-2); }
+  .settings-layout .settings-card { padding-inline: var(--space-2); }
+}
 .language-pack-steps { display: grid; gap: var(--space-4); margin: var(--space-3) 0; padding-inline-start: 20px; }
 .language-pack-steps p { margin: var(--space-1) 0; }
 .settings-section[hidden] { display: none; }
@@ -1089,5 +1153,5 @@ details.progress-diff { cursor: default; }
 }
 .app.advanced :is(.account-provider, .conversation-lead, .dispatch-title)::before { margin-inline-end: 6px; vertical-align: 1px; }
 /* 설정 창: 설정 판을 창 가득 */
-.settings-window .settings-panel, .settings-window .settings-panel:has(.settings-layout) { top: 44px; width: 100%; border-left: 0; box-shadow: none; animation: none; }
+.settings-window .settings-panel { top: 44px; width: 100%; border-left: 0; box-shadow: none; animation: none; }
 .frame-header .brand { flex: 1; min-width: 0; } .frame-header .brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
