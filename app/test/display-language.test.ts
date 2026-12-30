@@ -89,5 +89,5 @@ test('every window path uses the active language and nothing pins Korean', () =>
 test('restart uses the normal quit path and drops one-time launch arguments', () => {
   assert.deepEqual(restartArgs(['Han-ul.exe', LOGIN_FLAG, '--updated', '--disable-gpu', 'C:\\a.txt'], true), ['--disable-gpu'])
   assert.deepEqual(restartArgs(['electron.exe', '.', 'C:\\a.txt', '--x'], false), ['.', '--x'])
-  assert.match(source('main/index.ts'), /app\.relaunch\(\{ args: restartArgs\(process\.argv, app\.isPackaged\) \}\)\s*app\.quit\(\)/)
+  assert.match(source('main/index.ts'), /app\.relaunch\(\{ args: restartArgs\(process\.argv, app\.isPackaged\) \}\) \}\s*catch \(error\) \{ resumeEditing\(\); throw error \}\s*app\.quit\(\)/)
 })
