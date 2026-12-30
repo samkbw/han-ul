@@ -149,6 +149,7 @@ export class Rules {
       const legacy = this.legacy(), claude = read(p.claude), codex = read(p.codex)
       const a = analyze(claude, codex, p.importLine)
       if (choice === 'delete' && a.actions.includes('merge')) this.writeAll(p, actionTexts(claude, codex, p.importLine, 'merge', legacy))
+      else if (choice === 'delete' && a.state === 'none' && legacy.trim()) this.writeAll(p, saveTexts(claude, codex, p.importLine, joinNew(codex ?? '', legacy), 'merged'))
       else if (choice === 'delete' && legacy.trim()) this.writeAll(p, { claude: null, codex: joinNew(codex ?? '', legacy) })
       else if (choice === 'keep' && legacy.trim()) {
         // 따로 두기: 한울에만 있던 규칙은 두 파일 모두에 넣는다(CLAUDE.md가 import로 이미 읽으면 AGENTS.md에만)

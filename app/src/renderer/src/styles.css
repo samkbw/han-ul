@@ -677,7 +677,17 @@ details.chat-activity { cursor: default; }
 .callout { background: var(--hanji); border: 1px solid var(--callout-line); border-radius: var(--radius); padding: var(--space-3) var(--space-4); }
 .callout button { margin-top: var(--space-2); }
 .clone-log { margin: var(--space-2) 0 0; max-height: 160px; overflow: auto; background: var(--bg-soft); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; animation: slide-down var(--normal) var(--ease); }
-.settings-first { width: min(620px, 100%); }
+.settings-first {
+  width: min(620px, 100%);
+  overflow-wrap: anywhere;
+  --tab-lit: color-mix(in srgb, var(--bg-hover) 92%, var(--fg));
+  --tab-end: var(--bg);
+  --tab-curve: 8px;
+  --page-radius: calc(var(--radius) - 1px);
+  --tab-inset: calc(var(--page-radius) + var(--tab-curve));
+}
+.settings-first > .card-row { justify-content: flex-end; margin-top: var(--space-3); }
+.card-row > .account-toggle { flex: 1; min-width: 0; }
 .settings-first h2 { margin-bottom: var(--space-3); }
 
 /* 설정 판 (오른쪽에서 나옴) */

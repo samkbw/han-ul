@@ -160,7 +160,6 @@
   "install": "Install",
   "sdkHint": "Required to view and edit Claude session history.",
   "completed": "Done.",
-  "globalRules": "Global rules setup",
   "closeEsc": "Close (Esc)",
   "pages": "Settings pages",
   "codexChat": "Codex chat",
@@ -369,5 +368,17 @@
   "packUnknownKey": "Unknown message: {{key}}",
   "packNotText": "Not text: {{key}}",
   "packPlaceholders": "Incorrect placeholders in {{key}}. Expected: {{expected}}",
-  "packTags": "Incorrect tags in {{key}}. Expected: {{expected}}"
+  "packTags": "Incorrect tags in {{key}}. Expected: {{expected}}",
+  "welcome": "Get started with Han-ul",
+  "welcomeRules": "Connect your AI accounts and set up global rules.",
+  "welcomeAccounts": "Connect your AI accounts.",
+  "connectAi": "Connect AI accounts",
+  "signInOne": "Sign in to Claude or Codex. One is enough.",
+  "optionalRules": "Global rules (optional)",
+  "everyChat": "Rules the AI follows in every chat.",
+  "laterHint": "You can also do this later in Settings.",
+  "start": "Get started",
+  "back": "Back",
+  "next": "Next",
+  "skip": "Skip"
 }

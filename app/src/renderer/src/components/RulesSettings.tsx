@@ -12,51 +12,6 @@ import { WorkerRules } from './WorkerRules'
 import { UsageRules } from './UsageRules'
 
 type Snap = ReturnType<IpcChannels['rules.get']>
-type Choice = 'delete' | 'keep' | 'skip'
-
-/** 합치는 방법: 각 방법의 문제를 그대로 적는다 */
-const OPTIONS = [
-  { value: 'delete', title: 'rules:optionMerge', good: 'rules:optionMergeGood', bad: 'rules:optionMergeBad' },
-  { value: 'keep', title: 'rules:optionSeparate', good: 'rules:optionSeparateGood', bad: 'rules:optionSeparateBad' },
-  { value: 'skip', title: 'rules:optionLater', good: 'rules:optionLaterGood', bad: 'rules:optionLaterBad' }
-] as const satisfies readonly { value: Choice; title: string; good: string; bad: string }[]
-
-export function RulesMerge({ firstRun = false, onDone }: { firstRun?: boolean; onDone?: () => void }) {
-  const [rules, setRules] = useState<Snap | null>(null)
-  const [chatOpen, setChatOpen] = useState(false)
-  const [choice, setChoice] = useState<Choice>('delete')
-  const [error, setError] = useState('')
-  const [note, setNote] = useState('')
-  const load = async () => { const r = await api.invoke('rules.get'); setRules(r); if (r.choice) setChoice(r.choice) }
-  useEffect(() => { void load().catch(e => setError(errText(e))) }, [])
-  const work = async (fn: () => Promise<unknown>) => { setError(''); setNote(''); try { await fn(); setNote(t('rules:completed')) } catch (e) { setError(errText(e)) } }
-  if (firstRun && !rules) return <p role={error ? 'alert' : 'status'}>{error || t('rules:checkingGlobal')}</p>
-  if (firstRun && rules?.state === 'none' && !rules.legacy.trim() && !rules.override) return <>
-    <p>{t('rules:setUpLater')}</p>
-    <button onClick={() => setChatOpen(true)}>{t('rules:createWithAi')}</button>
-    <button onClick={() => void work(async () => { await api.invoke('rules.merge', 'skip'); onDone?.() })}>{t('rules:later')}</button>
-    {chatOpen && <RuleChat title={t('rules:globalRules')} projectId={null} aiScope="Global rules" merging={false}
-      onApplied={async () => { await api.invoke('rules.merge', 'skip'); onDone?.() }} onClose={() => setChatOpen(false)} />}
-    {error && <p role="alert">{error}</p>}
-  </>
-  return <>
-    <p className="muted">{t('rules:currentFiles')}</p>
-    {rules?.sources.map(s => <p key={s.file} className="mono small-text">{s.file}</p>)}
-    {rules?.legacy.trim() && <p className="muted">{t('rules:legacyMerge')}</p>}
-    {OPTIONS.map(o => <div key={o.value} className="rule-option">
-      <label className="choice"><input type="radio" checked={choice === o.value} onChange={() => setChoice(o.value)} />{t(o.title)}</label>
-      <p className="muted">{t(o.good)}</p>
-      <p className={choice === o.value && o.value !== 'skip' ? 'permission-warning' : 'muted'}>{t('rules:problem', { text: t(o.bad) })}</p>
-    </div>)}
-    <p className="muted">{t('rules:anyOption')}</p>
-    <button className={firstRun ? 'primary' : ''} onClick={() => void work(async () => {
-      if (choice === 'delete' && !(await confirmDialog({ title: t('rules:mergeFiles'), message: t('rules:mergeFilesConfirm'), confirmLabel: t('rules:continue') }))) return
-      await api.invoke('rules.merge', choice); await load(); onDone?.()
-    })}>{firstRun ? t('rules:finishChoice') : t('rules:useOption')}</button>
-    {note && <p role="status" className="note-text">{note}</p>}{error && <p role="alert" className="error-text">{error}</p>}
-  </>
-}
-
 type Pair = ReturnType<IpcChannels['rules.project']>
 type Target = Pair['targets'][number]
 type Action = Pair['actions'][number]
@@ -82,9 +37,11 @@ function targetLabel(target: Target, p: Pair) {
 const textFor = (t: Target | null, p: Pair) => (t === 'claude' ? p.texts.claude : t === 'both' ? p.texts.codex ?? p.texts.claude : p.texts.codex) ?? ''
 
 /** 규칙 파일 한 쌍(전역 또는 프로젝트): 지금 상태·문제·상태 바꾸기·상태에 맞는 저장·백업 되돌리기 */
-function RulePair({ title, aiScope, pair, save, change, restore, projectId, reload, legacy = '' }: { title: string; aiScope: string; pair: Pair | null
-  projectId: string | null; reload: () => Promise<void>; legacy?: string
-  save: (text: string, target: Target) => Promise<void>; change: (a: Action) => Promise<void>; restore: (id: string) => Promise<void> }) {
+export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change, restore, projectId, reload, legacy = '' }: { title: string; aiScope: string; pair: Pair | null
+  signedIn: boolean; onDone?: () => void; projectId: string | null; reload: () => Promise<void>; legacy?: string
+  save: (text: string, target: Target) => Promise<void>; change?: (a: Action) => Promise<void>; restore?: (id: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [choice, setChoice] = useState<'delete' | 'keep'>('delete')
   const [draft, setDraft] = useState(false)
   const [target, setTarget] = useState<Target | null>(null)
   const [busy, setBusy] = useState(false)
@@ -100,8 +57,16 @@ function RulePair({ title, aiScope, pair, save, change, restore, projectId, relo
     setBusy(true); setError(''); setNote('')
     try { await fn(); setNote(t('rules:completed')) } catch (e) { setError(errText(e)) } finally { setBusy(false) }
   }
-  const merging = (pair.state !== 'none' && pair.state !== 'merged') || !!legacy.trim()
-  const pick = (t: Target) => { setTarget(t); setText(textFor(t, pair)) }
+  const shared = pair.state === 'merged' || pair.state === 'mergedKeep'
+  const otherActions = pair.actions.filter(a => a !== 'merge' || shared)
+  const empty = pair.state === 'none' && !legacy.trim()
+  const merging = !shared && !empty
+  const apply = (value: 'delete' | 'keep') => work(async () => {
+    await api.invoke('rules.merge', value)
+    if (onDone) onDone()
+    else await reload()
+  })
+  const pick = (t: Target | null) => { setTarget(t); setText(textFor(t, pair)) }
   const compare = async () => {
     if (text !== textFor(target, pair) && !(await confirmDialog({
       title: t('rules:compareAgain'), message: t('rules:compareConfirm'), confirmLabel: t('rules:reload')
@@ -109,43 +74,64 @@ function RulePair({ title, aiScope, pair, save, change, restore, projectId, relo
     await work(async () => { await reload(); setTarget(pair.defaultTarget); setText(textFor(pair.defaultTarget, pair)) })
   }
   return <div className="rules-pair">
-    <h4>{title}</h4>
+    {!onDone && <h4>{title}</h4>}
     <p>{t(STATE_LABEL[pair.state])}</p>
-    {legacy.trim() && <p className="muted">{t('rules:legacyExists')}</p>}
-    {pair.override && <p className="permission-warning">{t('rules:overrideExists')}</p>}
-    <button className="primary" disabled={!!pair.override} onClick={() => setDraft(true)}>{merging ? t('rules:mergeRules') : t('rules:editRules')}</button>
-    <button type="button" disabled={busy} onClick={() => void compare()}>{t('rules:compareFiles')}</button>
+    {legacy.trim() && <p className="muted">{t('rules:legacyMerge')}</p>}
+    {pair.override ? <p className="permission-warning">{t('rules:overrideExists')}</p> :
+      (shared && legacy.trim()) || (merging && onDone) ? <>
+        {!shared && <>
+          <label className="choice"><input type="radio" checked={choice === 'delete'} onChange={() => setChoice('delete')} />{t('rules:actionMerge')} {t('rules:recommended')}</label>
+          <p className="muted">{t('rules:optionMergeGood')}</p>
+          <label className="choice"><input type="radio" checked={choice === 'keep'} onChange={() => setChoice('keep')} />{t('rules:optionSeparate')}</label>
+          <p className="muted">{!legacy.trim() && t('rules:optionSeparateGood')} {t('rules:separateHint')}</p>
+        </>}
+        <button className="primary" disabled={busy} onClick={() => void apply(shared ? 'keep' : choice)}>{t('common:apply')}</button>
+      </> : editing ? <>
+        {!empty && <div role="radiogroup" aria-label={t('rules:saveLocation', { title })}>{pair.targets.map(t => <label key={t} className="choice">
+          <input type="radio" checked={target === t} onChange={() => pick(t)} />{targetLabel(t, pair)}</label>)}</div>}
+        {target === null && <p className="muted">{t('rules:chooseFile')}</p>}
+        {target === 'both' && <p className="permission-warning">{t('rules:bothWarning')}</p>}
+        <textarea className="rules-direct-editor" aria-label={title} value={text} disabled={target === null} onChange={e => setText(e.target.value)} />
+        <div className="card-row">
+          <button disabled={busy || target === null} onClick={() => { if (target) void work(async () => { await save(text, target); setEditing(false) }) }}>{t('common:save')}</button>
+          <button disabled={busy} onClick={() => { pick(pair.defaultTarget); setEditing(false) }}>{t('common:cancel')}</button>
+        </div>
+      </> : <>
+        {empty && <p className="muted">{t('rules:addHint')}</p>}
+        <div className="card-row">
+          {merging && change && <button onClick={() => void confirmDialog({ title: t('rules:actionMerge'), message: t('rules:confirmMerge'), confirmLabel: t('rules:continue') })
+            .then(ok => { if (ok) void (pair.state === 'none' ? apply('delete') : work(() => change('merge'))) })}>{t('rules:actionMerge')}</button>}
+          {merging && legacy.trim() && <button disabled={busy} onClick={() => void apply('keep')}>{t('rules:optionSeparate')}</button>}
+          {signedIn && <button className="primary" onClick={() => setDraft(true)}>{empty ? t('rules:addAi') : merging ? t('rules:mergeAi') : t('rules:editWithAi')}</button>}
+          <button onClick={() => setEditing(true)}>{empty ? t('rules:addManual') : t('rules:editManual')}</button>
+          {!onDone && <button type="button" disabled={busy} onClick={() => void compare()}>{t('rules:compareFiles')}</button>}
+        </div>
+      </>}
     {draft && <RuleChat title={title} projectId={projectId} aiScope={aiScope} merging={merging} onApplied={reload} onClose={() => setDraft(false)} />}
-    {merging && <details><summary>{t('rules:viewSaved')}</summary>
+    {!onDone && merging && <details><summary>{t('rules:viewSaved')}</summary>
       <h5>Claude · CLAUDE.md</h5><pre className="rules-file-preview">{pair.texts.claude ?? t('rules:noFile')}</pre>
       <h5>Codex · AGENTS.md</h5><pre className="rules-file-preview">{pair.texts.codex ?? t('rules:noFile')}</pre>
     </details>}
-    <details className="rules-details"><summary>{t('rules:fileDetails')}</summary>
+    {change && restore && <details className="rules-details"><summary>{t('rules:fileDetails')}</summary>
       <p className="mono small-text">{pair.files.claude}{pair.texts.claude === null ? t('rules:missingSuffix') : ''}</p>
       <p className="mono small-text">{pair.files.codex}{pair.texts.codex === null ? t('rules:missingSuffix') : ''}</p>
       {!!pair.problems.length && <ul className="rules-problems">{pair.problems.map(p => <li key={p}>{p}</li>)}</ul>}
       {!!pair.duplicates.length && <details><summary>{t('rules:sharedLines', { count: pair.duplicates.length })}</summary>
         <ul className="mono small-text">{pair.duplicates.map(d => <li key={d}>{d}</li>)}</ul></details>}
-      {!!pair.actions.length && <div className="card-row">{pair.actions.map(a => <button key={a} className="small" onClick={() => void confirmDialog({ title: t(ACTION_LABEL[a]), message: t(ACTION_CONFIRM[a]), confirmLabel: t('rules:continue') })
+      {!pair.override && !editing && !legacy.trim() && otherActions.length > 0 && <div className="card-row">{otherActions.map(a => <button key={a} className="small" onClick={() => void confirmDialog({ title: t(ACTION_LABEL[a]), message: t(ACTION_CONFIRM[a]), confirmLabel: t('rules:continue') })
         .then(ok => { if (ok) void work(() => change(a)) })}>{t(ACTION_LABEL[a])}</button>)}</div>}
-      <div role="radiogroup" aria-label={t('rules:saveLocation', { title })}>{pair.targets.map(t => <label key={t} className="choice">
-        <input type="radio" checked={target === t} onChange={() => pick(t)} />{targetLabel(t, pair)}</label>)}</div>
-      {target === null && <p className="muted">{t('rules:chooseFile')}</p>}
-      {target === 'both' && <p className="permission-warning">{t('rules:bothWarning')}</p>}
-      <textarea className="rules-direct-editor" aria-label={title} value={text} disabled={target === null} onChange={e => setText(e.target.value)} />
-      <button disabled={target === null} onClick={() => { if (target) void work(() => save(text, target)) }}>{t('common:save')}</button>
-      {!!pair.backups.length && <details><summary>{t('rules:backups', { count: pair.backups.length })}</summary>
+      {!editing && !!pair.backups.length && <details><summary>{t('rules:backups', { count: pair.backups.length })}</summary>
         {pair.backups.map(b => <p key={b.id} className="card-row"><span className="mono small-text">{formatDate(b.createdAt, { dateStyle: 'medium', timeStyle: 'medium' })} · {b.original}</span>
           <button className="small" onClick={() => void confirmDialog({ title: t('rules:restoreTitle'), message: t('rules:restoreConfirm', { file: b.original }), confirmLabel: t('rules:restore'), danger: true })
             .then(ok => { if (ok) void work(() => restore(b.id)) })}>{t('rules:restoreThis')}</button></p>)}</details>}
-    </details>
+    </details>}
     {note && <p role="status" className="note-text">{note}</p>}{error && <p role="alert" className="error-text">{error}</p>}
   </div>
 }
 
 export type RulesSettingsHandle = { leave: (proceed: () => void) => void }
 
-export function RulesSettings({ project, leadProvider, ref }: { project: Project | null; leadProvider?: Provider; ref?: Ref<RulesSettingsHandle> }) {
+export function RulesSettings({ signedIn, project, leadProvider, ref }: { signedIn: boolean; project: Project | null; leadProvider?: Provider; ref?: Ref<RulesSettingsHandle> }) {
   const [rules, setRules] = useState<Snap | null>(null)
   const [projectRules, setProjectRules] = useState<Record<string, Pair>>({})
   const [scope, setScope] = useState<'global' | 'project'>('global')
@@ -198,7 +184,7 @@ export function RulesSettings({ project, leadProvider, ref }: { project: Project
     {error && <p role="alert" className="error-text">{error}</p>}
     <div hidden={selectedScope !== 'global'}>
     <p className="muted rule-scope">{t('rules:globalScope')}</p>
-    <RulePair title={t('rules:globalRules')} aiScope="Global rules" pair={rules} restore={restore} projectId={null} reload={load} legacy={rules?.legacy}
+    <RulePair signedIn={signedIn} title={t('rules:globalRules')} aiScope="Global rules" pair={rules} restore={restore} projectId={null} reload={load} legacy={rules?.legacy}
       save={async (text, target) => { await api.invoke('rules.save', text, target); await load() }}
       change={async a => { await api.invoke('rules.change', a); await load() }} />
     <div className="rule-nested">
@@ -209,7 +195,7 @@ export function RulesSettings({ project, leadProvider, ref }: { project: Project
         }} />
     </div>
     </div>
-    {project && <div hidden={selectedScope !== 'project'}><p className="muted rule-scope">{t('rules:projectScope')}</p><RulePair key={project.id} title={t('rules:projectTitle', { name: project.name })} aiScope={`Project rules · ${project.name}`} pair={projectRules[project.id] ?? null} restore={restore} projectId={project.id} reload={loadProject}
+    {project && <div hidden={selectedScope !== 'project'}><p className="muted rule-scope">{t('rules:projectScope')}</p><RulePair signedIn={signedIn} key={project.id} title={t('rules:projectTitle', { name: project.name })} aiScope={`Project rules · ${project.name}`} pair={projectRules[project.id] ?? null} restore={restore} projectId={project.id} reload={loadProject}
       save={async (text, target) => { await api.invoke('rules.saveProject', project.id, text, target); await loadProject() }}
       change={async a => { await api.invoke('rules.changeProject', project.id, a); await loadProject() }} /></div>}
     <WorkerRules key={teamRulesVersion} refreshVersion={teamRulesRefresh} onDirtyChange={setTeamDirty} />

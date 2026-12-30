@@ -21,7 +21,7 @@ import { AccountPrivacySettings } from './AccountPrivacySettings'
 import { CodexConnectionsSettings } from './CodexConnectionsSettings'
 import { ModelSelect } from './ModelSelect'
 import { EffortSelect } from './EffortSelect'
-import { RulesMerge, RulesSettings, type RulesSettingsHandle } from './RulesSettings'
+import { RulesSettings, type RulesSettingsHandle } from './RulesSettings'
 import { OPEN_ON_LAUNCH_OPTIONS } from '../uiLogic'
 import { FontSettings } from '../settings/FontSettings'
 import { LanguageSettings } from '../settings/LanguageSettings'
@@ -44,7 +44,7 @@ const INSTALL_DOCS: Record<'claude' | 'codex', string> = {
 type AccountRow = ReturnType<IpcChannels['accounts.list']>[number]
 type BusyWork = 'updating' | 'savingAlias' | 'browserLogin' | 'windowLogin' | 'loggingOut' | 'removingAccount' | 'readingUsage' | 'saving'
 /** autoExcluded: 지금 대화가 자동 단독으로 바뀌어 이 계정이 빠진 이유(직접 제외 스위치와 따로) */
-function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh: () => Promise<void>; autoExcluded?: string }) {
+export function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh: () => Promise<void>; autoExcluded?: string }) {
   const exclusion = teamExclusionDisplay(row.account.teamExcluded, autoExcluded)
   const [cliUpdate, setCliUpdate] = useState<CliUpdateResult | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -63,12 +63,16 @@ function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh:
     setBusy(kind); setError('')
     try { await work() } catch (e) { setError(errText(e)) } finally { setBusy('') }
   }
+  const loginButton = <button disabled={!!busy || !row.installed} onClick={() => void run(row.account.provider === 'codex' ? 'browserLogin' : 'windowLogin', async () => { await api.invoke('accounts.login', row.account.id); await loadInfo(true); await refresh() })}>{t('settings:login')}</button>
   return <section className="settings-card fade-in">
-    <button className="account-toggle" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><strong className="account-provider provider-mark" data-provider={row.account.provider}>{row.account.name}</strong>
+    <div className="card-row"><button className="account-toggle" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><strong className="account-provider provider-mark" data-provider={row.account.provider}>{row.account.name}</strong>
       <span className={`badge ${row.login === 'ok' ? 'ok' : 'warn'}`}>{row.installed ? row.login === 'ok' ? t('settings:loggedIn') : t('settings:loginRequired') : t('settings:notInstalled')}</span>
       {exclusion.label && <span className="badge">{exclusion.label}</span>}</button>
-    <div hidden={!expanded}>
+      {row.installed && row.login !== 'ok' && loginButton}
+      {busy === 'browserLogin' && <button onClick={() => void api.invoke('accounts.loginCancel', row.account.id).catch(e => setError(errText(e)))}>{t('settings:cancelLogin')}</button>}
+    </div>
       {!row.installed && <p className="muted"><Trans t={t} i18nKey="settings:cliMissing" components={{ guide: <a href={INSTALL_DOCS[row.account.provider]} target="_blank" rel="noreferrer" /> }} /></p>}
+    <div hidden={!expanded}>
       {row.installed && <div className="card-row">
         <span>{t('settings:cliVersion', { version: row.version ?? t('settings:versionUnknown') })}</span>
         {row.cliAutoUpdateDisabled || cliUpdate?.status === 'disabled' ? <span className="muted">{t('settings:autoUpdateOff')}</span> :
@@ -98,8 +102,7 @@ function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; refresh:
       </div>
       <div className="card-row">
         <button aria-expanded={showSettings} onClick={() => setShowSettings(show => !show)}>{t('settings:openProviderSettings', { name: row.account.provider === 'claude' ? 'Claude' : 'Codex' })}</button>
-        <button disabled={!!busy || !row.installed} onClick={() => void run(row.account.provider === 'codex' ? 'browserLogin' : 'windowLogin', async () => { await api.invoke('accounts.login', row.account.id); await loadInfo(true); await refresh() })}>{t('settings:login')}</button>
-        {busy === 'browserLogin' && <button onClick={() => void api.invoke('accounts.loginCancel', row.account.id).catch(e => setError(errText(e)))}>{t('settings:cancelLogin')}</button>}
+        {row.login === 'ok' && loginButton}
         <button disabled={!!busy || !row.installed || row.login !== 'ok'} title={row.isDefault ? t('settings:logoutDefaultHint') : t('settings:logoutHint')}
           onClick={() => void run('loggingOut', async () => { if (await api.invoke('accounts.logout', row.account.id)) { await loadInfo(true); await refresh() } })}>{t('settings:logout')}</button>
         {!row.isDefault && <button className="danger" disabled={!!busy} onClick={() => void run('removingAccount', async () => { if (await api.invoke('accounts.remove', row.account.id)) await refresh() })}>{t('settings:removeAccount')}</button>}
@@ -156,11 +159,11 @@ const GROUPS = [
 ] as const
 type SettingsPage = typeof GROUPS[number]['pages'][number]
 
-export function AccountsSettings({ project, firstRun = false, onClose, onWorkspace, initialSection, advanced, mcpProjectId, mcpProvider, teamTarget }: {
+export function AccountsSettings({ project, onClose, onWorkspace, initialSection, advanced, mcpProjectId, mcpProvider, teamTarget }: {
   advanced?: boolean; mcpProjectId?: string; mcpProvider?: 'claude' | 'codex'
   /** 자동 제외(자동 단독 전환) 표시에 쓰는 지금 대화·리드. 없으면 직접 제외만 보인다 */
   teamTarget?: Parameters<IpcChannels['team.mode']>[0]
-  initialSection?: SettingsPage; project: Project | null; firstRun?: boolean; onClose: () => void; onWorkspace?: (w: BasicWorkspace) => void
+  initialSection?: SettingsPage; project: Project | null; onClose: () => void; onWorkspace?: (w: BasicWorkspace) => void
 }) {
   const win = useWindowState()
   const [page, setPage] = useState<SettingsPage>(() => initialSection ?? 'general')
@@ -234,29 +237,25 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
   const dismiss = useBackdropDismiss(close, { confirmTyped: false }) // 설정은 바꾸는 즉시 저장되는 창이라 닫을 때 묻지 않는다(Windows·VS Code 설정과 같음)
   useEffect(() => { if (initialSection) pickPage(initialSection) }, [initialSection])
   useEffect(() => {
-    if (firstRun) return
     return api.onChatEvent(({ event }) => { if (event.t === 'refresh') void api.invoke('settings.codexFollowUp').then(setFollowUp).catch(e => setError(errText(e))); if (event.t === 'accountsChanged') void refresh().catch(e => setError(errText(e))) })
-  }, [firstRun])
+  }, [])
   useEffect(() => {
-    if (!firstRun) {
-      void refresh().catch(e => { setRows([]); setError(errText(e)) })
-      void api.invoke('settings.codexFollowUp').then(setFollowUp).catch(e => setError(errText(e)))
-      void api.invoke('settings.alwaysAllowAddons').then(setAlwaysAllowAddons).catch(e => setError(errText(e)))
-      void api.invoke('settings.notifications').then(setNotify).catch(e => setError(errText(e)))
-      void api.invoke('basic.workspace').then(w => setWorkspace(w.path)).catch(e => setError(errText(e)))
-      void api.invoke('storage.preview').then(setItems).catch(e => { setItems([]); setError(errText(e)) })
-    }
-  }, [project?.id, firstRun])
+    void refresh().catch(e => { setRows([]); setError(errText(e)) })
+    void api.invoke('settings.codexFollowUp').then(setFollowUp).catch(e => setError(errText(e)))
+    void api.invoke('settings.alwaysAllowAddons').then(setAlwaysAllowAddons).catch(e => setError(errText(e)))
+    void api.invoke('settings.notifications').then(setNotify).catch(e => setError(errText(e)))
+    void api.invoke('basic.workspace').then(w => setWorkspace(w.path)).catch(e => setError(errText(e)))
+    void api.invoke('storage.preview').then(setItems).catch(e => { setItems([]); setError(errText(e)) })
+  }, [project?.id])
   // 본창 안 설정: 열려 있는 동안 제목줄 끌기를 끄고, 제목줄을 눌러도 닫는다(끌기 영역에서는 누르기 이벤트가 오지 않음)
   useEffect(() => {
-    if (firstRun || !advanced) return
+    if (!advanced) return
     const release = holdTitleBar()
     const down = (e: PointerEvent) => { if ((e.target as Element | null)?.closest?.('.app-header')) dismiss.request() }
     window.addEventListener('pointerdown', down, true)
     return () => { release(); window.removeEventListener('pointerdown', down, true) }
   })
   useEffect(() => {
-    if (firstRun) return
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) dismiss.request() }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
@@ -264,10 +263,6 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
 
   const status = <>{note && <p role="status" className="note-text">{note}</p>}{error && <p role="alert" className="error-text">{error}</p>}</>
   const codex = rows?.find(row => row.isDefault && row.account.provider === 'codex')
-
-  if (firstRun) return <div className="modal-backdrop"><div className="modal settings-first" role="dialog" aria-modal="true" aria-label={t('settings:globalRules')}>
-    <h2>{t('settings:globalRules')}</h2><RulesMerge firstRun onDone={onClose} />
-  </div></div>
 
   return <div className={`panel-backdrop ${closing ? 'out' : ''}`} onInput={dismiss.backdrop.onInput} onMouseDown={dismiss.backdrop.onMouseDown} onClick={dismiss.backdrop.onClick}>
     <aside className={`settings-panel ${closing ? 'out' : ''}`} role="dialog" aria-modal="true" aria-label={t('common:settings')}>
@@ -345,7 +340,7 @@ export function AccountsSettings({ project, firstRun = false, onClose, onWorkspa
         </section>
         <section hidden={page !== 'rules'} id="set-rules" className="settings-section">
           <h3>{t('settings:rules')}</h3>
-          <RulesSettings ref={rulesSettings} project={project} leadProvider={mcpProvider} />
+          <RulesSettings signedIn={!!rows?.some(row => row.login === 'ok')} ref={rulesSettings} project={project} leadProvider={mcpProvider} />
         </section>
         <section hidden={page !== 'rules'} id="set-permissions" className="settings-section">
           <h3>{t('settings:permissions')}</h3>

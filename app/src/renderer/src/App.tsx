@@ -30,6 +30,7 @@ import { PermissionDialog } from './components/PermissionDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { SavedAddonPage } from './addons/requests'
 import { UiSlot } from './addons'
+import { FirstRun, needsRules } from './components/FirstRun'
 import { AccountsSettings } from './components/AccountsSettings'
 import { showWindow, useWindowState } from './useScreenMode'
 import { useMiniConversation } from './useMiniConversation'
@@ -192,7 +193,15 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   }, [chatTabs, draftLeads])
   const [settings, setSettings] = useState<'general' | 'shortcuts' | null>(null)
   const openSettings = () => { console.info('[설정] 열기'); setSettings('general') }
-  const [firstRun, setFirstRun] = useState(false)
+  const [firstRun, setFirstRun] = useState<ReturnType<IpcChannels['rules.get']> | null>(null)
+  const closeSettings = () => {
+    setFirstRun(null)
+    setSettings(null)
+    if (conversation || (!advanced && fixedLead !== undefined)) return
+    void Promise.all([api.invoke('ai.status'), advanced ? null : api.invoke('basic.lastLead')])
+      .then(([statuses, last]) => setLead(current => pickLead(statuses, current ?? last)))
+      .catch(e => setError(errText(e)))
+  }
   const [cloning, setCloning] = useState(false)
   const [miniOpen, setMiniOpen] = useState(false)
   const [miniToolPanel, setMiniToolPanel] = useState<MiniToolPanel>(null)
@@ -215,7 +224,10 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   useShortcut('newWindow', () => openWindow('단축키'))
   useShortcut('terminal', () => toggleTerminal('단축키'), advanced && !!selected && !selected.missing)
   const [quickOpen, setQuickOpen] = useState(false)
-  useEffect(() => { void api.invoke('rules.get').then(r => setFirstRun(!r.asked)).catch(e => setError(errText(e))) }, [])
+  useEffect(() => { void api.invoke('rules.get').then(async rules => {
+    if (rules.asked) return
+    if (needsRules(rules) || !(await api.invoke('accounts.list')).some(row => row.login === 'ok')) setFirstRun(rules)
+  }).catch(e => setError(errText(e))) }, [])
   const fileModels = useFileModels(onError, advanced)
   const revealEditor = useRef<() => void>(() => undefined)
   const workspaceInteraction = useRef<Pick<ReturnType<typeof useFollow>, 'canFollow' | 'enabled'> | null>(null)
@@ -995,8 +1007,9 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         if (advanced) select(p)
         else setNotice(translate('workspace:cloned', { path: p.path }))
       }} />}
-      {(settings || firstRun) && <AccountsSettings initialSection={settings ?? undefined} advanced={advanced} mcpProjectId={draftProject ?? undefined} mcpProvider={conversation?.provider ?? lead?.provider}
-        teamTarget={conversation ? { conversationId: conversation.id } : currentLead ? { accountId: currentLead.accountId ?? null, provider: currentLead.provider } : undefined} project={advanced ? selected : null} firstRun={firstRun}
+      {firstRun && <FirstRun rules={firstRun} onClose={closeSettings} />}
+      {settings && <AccountsSettings initialSection={settings ?? undefined} advanced={advanced} mcpProjectId={draftProject ?? undefined} mcpProvider={conversation?.provider ?? lead?.provider}
+        teamTarget={conversation ? { conversationId: conversation.id } : currentLead ? { accountId: currentLead.accountId ?? null, provider: currentLead.provider } : undefined} project={advanced ? selected : null}
         onWorkspace={w => {
           setWorkspace(w)
           if (!advanced) {
@@ -1005,11 +1018,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
             void api.invoke('window.setProject', w.projectId, false).catch(e => console.warn(`[창] 작업 폴더 알리기 실패: ${errText(e)}`))
           }
         }}
-        onClose={() => {
-          setSettings(null); setFirstRun(false)
-          // 계정을 막 연결했을 수 있으니 미니 모드 리드를 다시 고른다
-          if (!advanced && !conversation && fixedLead === undefined) void Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => setLead(l => pickLead(s, l ?? last))).catch(() => undefined)
-        }} />}
+        onClose={closeSettings} />}
     </div>
   )
 }

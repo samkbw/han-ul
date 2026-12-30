@@ -69,6 +69,38 @@ test('global rules refuse to overwrite files changed outside Han-ul', async () =
     rules.snapshot(); rules.save('B'); assert.equal(readFileSync(codex, 'utf8'), 'B')
   } finally { db.close(); await rm(dir, { recursive: true, force: true }) }
 })
+for (const state of ['none', 'claudeOnly', 'codexOnly', 'separate', 'merged', 'mergedKeep']) {
+  for (const choice of (state.startsWith('merged') ? ['keep'] : ['delete', 'keep', 'settings']) as ('delete' | 'keep' | 'settings')[]) {
+    test('legacy migration ' + state + ' ' + choice, async () => {
+      const dir = temp(), db = openDb(':memory:')
+      try {
+        const { home, data, claude, codex } = fakeHome(dir)
+        const shared = state.startsWith('merged')
+        const original = new Map<string, string>()
+        if (shared || state === 'claudeOnly' || state === 'separate') original.set(claude,
+          (shared ? '@~/.codex/AGENTS.md\n' : '') + (state === 'merged' ? '' : 'C\n'))
+        if (state !== 'none' && state !== 'claudeOnly') original.set(codex, 'X\n')
+        for (const [file, text] of original) writeFileSync(file, text)
+        db.prepare("UPDATE rules SET text='Legacy'").run()
+        const rules = new Rules(db, data, home)
+        assert.equal(rules.snapshot().state, state)
+        if (choice === 'settings' && state !== 'none') rules.change('merge')
+        else rules.merge(choice === 'settings' ? 'delete' : choice)
+        const after = rules.snapshot()
+        assert.equal(after.legacy, '')
+        assert.equal(after.state, shared ? state : choice === 'keep' ? 'separate' : 'merged')
+        assert.equal(readFileSync(codex, 'utf8').match(/Legacy/g)?.length, 1)
+        if (shared) assert.equal(readFileSync(claude, 'utf8'), original.get(claude))
+        for (const [file, text] of original) {
+          if (readFileSync(file, 'utf8') === text) continue
+          const backup = after.backups.find(b => b.original === file)
+          assert.ok(backup)
+          assert.equal(readFileSync(backup.backup, 'utf8'), text)
+        }
+      } finally { db.close(); await rm(dir, { recursive: true, force: true }) }
+    })
+  }
+}
 for (const choice of ['keep', 'skip'] as const) test(`global rules ${choice}: originals stay`, async () => {
   const dir = temp(), db = openDb(':memory:')
   try {

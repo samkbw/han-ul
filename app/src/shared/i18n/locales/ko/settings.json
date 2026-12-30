@@ -158,7 +158,6 @@
   "install": "설치",
   "sdkHint": "Claude 세션 기록 보기·편집에 필요합니다.",
   "completed": "완료했습니다.",
-  "globalRules": "전역 규칙 설정",
   "closeEsc": "닫기 (Esc)",
   "pages": "설정 페이지",
   "codexChat": "Codex 대화",
@@ -366,5 +365,17 @@
   "packUnknownKey": "모르는 문구: {{key}}",
   "packNotText": "글자가 아닌 값: {{key}}",
   "packPlaceholders": "자리표시자가 다름: {{key}} (필요한 값: {{expected}})",
-  "packTags": "태그가 다름: {{key}} (필요한 값: {{expected}})"
+  "packTags": "태그가 다름: {{key}} (필요한 값: {{expected}})",
+  "welcome": "한울 시작하기",
+  "welcomeRules": "사용할 AI 계정을 연결하고 전역 규칙을 설정합니다.",
+  "welcomeAccounts": "사용할 AI 계정을 연결합니다.",
+  "connectAi": "AI 계정 연결",
+  "signInOne": "Claude 또는 Codex에 로그인합니다. 하나만 연결해도 됩니다.",
+  "optionalRules": "전역 규칙 (선택)",
+  "everyChat": "모든 대화에서 AI가 따를 규칙입니다.",
+  "laterHint": "나중에 설정에서도 할 수 있습니다.",
+  "start": "시작하기",
+  "back": "이전",
+  "next": "다음",
+  "skip": "건너뛰기"
 }
