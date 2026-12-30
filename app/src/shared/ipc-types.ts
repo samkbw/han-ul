@@ -342,10 +342,12 @@ export interface IpcChannels {
   'help.openLogs': () => void
   'help.openGithub': (page: import('./help').GithubPage) => void
   'help.checkUpdates': () => import('./help').UpdateCheck
+  'codexPlugins.cached': (accountId: string, projectId?: string) => CodexPluginsScreen | null
   'codexPlugins.list': (accountId: string, projectId?: string, forceReload?: boolean) => CodexPluginsScreen
   'codexPlugins.action': (accountId: string, projectId: string | undefined, request: CodexPluginAction) => { screen: CodexPluginsScreen; detail?: unknown }
+  'plugins.cached': (accountId: string, projectId?: string, available?: boolean) => PluginsScreen | null
   'plugins.list': (accountId: string, projectId?: string, available?: boolean) => PluginsScreen
-  'plugins.action': (accountId: string, projectId: string | undefined, request: PluginAction) => void
+  'plugins.action': (accountId: string, projectId: string | undefined, request: PluginAction, available?: boolean) => PluginsScreen
   'plugins.mods': (sessionId: string) => ModSnapshot
   'plugins.render': (sessionId: string, request: ModRender) => unknown
   'plugins.modAction': (sessionId: string, request: ModAction) => void
@@ -859,6 +861,7 @@ export interface McpAdd { name: string; transport: string; target: string; args:
 export interface McpServer { name: string; status: string; tools: string[]; error?: string; auth?: string; enabled?: boolean; scope?: string; config?: Record<string, unknown>; plugin?: string; fromPlugin?: boolean; editable?: boolean }
 export interface McpScreen { servers: McpServer[]; actions: McpAction[]; transports: string[]; scopes: string[]; configFields?: string[] }
 export interface IpcChannels {
+  'mcp.cached': (accountId: string, projectId?: string) => McpScreen | null
   'mcp.status': (accountId: string, projectId?: string) => McpScreen
   'mcp.action': (accountId: string, projectId: string | undefined, action: McpAction, name: string, value?: boolean | McpAdd) => McpScreen
 }

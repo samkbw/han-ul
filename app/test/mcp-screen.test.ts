@@ -176,6 +176,7 @@ test('Codex saves changed fields and uninstalls through official batchWrite foll
   try {
     await h.service.status(h.acc, h.cwd)
     await h.service.action(h.acc, h.cwd, 'save', 'echo', { name: 'echo', transport: 'stdio', target: 'node', args: [], env: [], config: { enabled: true, command: 'node', args: ['server.js'] } })
+    assert.equal(h.sent.filter(m => m.method === 'mcpServerStatus/list' && !m.params.cursor).length, 2)
     const saved = h.sent.find(m => m.method === 'config/batchWrite').params
     assert.deepEqual(saved.edits, [{ keyPath: 'mcp_servers."echo"."command"', value: 'node', mergeStrategy: 'replace' }, { keyPath: 'mcp_servers."echo"."args"', value: ['server.js'], mergeStrategy: 'replace' }])
     await h.service.action(h.acc, h.cwd, 'uninstall', 'echo')
@@ -260,4 +261,17 @@ test('idle MCP processes close and reopen on demand', async () => {
     assert.notEqual(h.children.at(-1), first)
   } finally { await h.service.close() }
   assert.ok(h.children.every(c => c.exitCode === 0))
+})
+
+test('reopening during MCP login reads independently even if the login fails', async () => {
+  const h = harness('codex')
+  h.deferLogin()
+  try {
+    const login = h.service.action(h.acc, h.cwd, 'login', 'echo')
+    await h.browserOpened
+    const status = await h.service.status(h.acc, h.cwd)
+    h.complete(false)
+    await assert.rejects(login, /완료하지 못했습니다/)
+    assert.deepEqual(h.service.screens.peek(h.acc, h.cwd), status)
+  } finally { await h.service.close() }
 })

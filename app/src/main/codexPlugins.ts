@@ -1,3 +1,4 @@
+import { ScreenCache, type ScreenResult } from './screenCache'
 import { t } from '../shared/i18n'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -13,6 +14,7 @@ type Connection = Awaited<ReturnType<CodexAdapter['connectMcp']>>
 interface Entry { connection: Connection; methods: Set<string> }
 const methods = ['plugin/list', 'plugin/installed', 'plugin/read', 'plugin/install', 'plugin/uninstall', 'marketplace/add', 'marketplace/remove', 'marketplace/upgrade', 'skills/list', 'skills/config/write', 'hooks/list']
 export class CodexPlugins {
+  readonly screens = new ScreenCache<CodexPluginsScreen>('CodexPlugins')
   private entries = new Map<string, Promise<Entry>>()
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   constructor(private adapter: Pick<CodexAdapter, 'connectMcp'>, private changed: (accountId: string, cwd: string) => void = () => {}, private schema = async (acc: Account, cwd: string) => {
@@ -52,11 +54,21 @@ export class CodexPlugins {
     if (!entry.methods.has(method)) return undefined
     return logOp('codex-plugins', method, () => entry.connection.call(method, params))
   }
-  async list(acc: Account, cwd: string, forceReload = false): Promise<CodexPluginsScreen> {
+  list(acc: Account, cwd: string, forceReload = false) {
+    return this.screens.read(acc, cwd, previous => this.readList(acc, cwd, forceReload, previous), { force: forceReload })
+  }
+  private async readList(acc: Account, cwd: string, forceReload: boolean, previous?: CodexPluginsScreen): Promise<ScreenResult<CodexPluginsScreen>> {
     const entry = await this.entry(acc, cwd)
     const screen: CodexPluginsScreen = { installed: [], available: [], marketplaces: [], skills: [], hooks: [], methods: [], errors: [] }
+    const failures = new Map<string, string>()
+    let received = false
     const read = async (method: string, params: unknown) => {
-      try { return await this.call(entry, method, params) } catch (e) { screen.errors.push(`${method}: ${String(e)}`); return undefined }
+      if (!entry.methods.has(method)) return undefined
+      try {
+        const result = await this.call(entry, method, params)
+        received = true
+        return result
+      } catch (e) { failures.set(method, `${method}: ${String(e)}`); return undefined }
     }
     const [installed, catalog, skills, hooks] = await Promise.all([
       read('plugin/installed', { cwds: [cwd] }), read('plugin/list', { cwds: [cwd], forceRefetch: forceReload }),
@@ -69,11 +81,25 @@ export class CodexPlugins {
     screen.skills = (skills?.data ?? []).flatMap((d: any) => d.skills)
     screen.hooks = (hooks?.data ?? []).flatMap((d: any) => d.hooks)
     for (const raw of [installed, catalog]) for (const error of raw?.marketplaceLoadErrors ?? []) screen.errors.push(JSON.stringify(error))
-    for (const raw of [skills, hooks]) for (const d of raw?.data ?? []) { for (const error of d.errors ?? []) screen.errors.push(JSON.stringify(error)); screen.errors.push(...(d.warnings ?? [])) }
+    for (const raw of [skills, hooks]) for (const d of raw?.data ?? []) {
+      for (const error of d.errors ?? []) screen.errors.push(JSON.stringify(error))
+      screen.errors.push(...(d.warnings ?? []))
+    }
     screen.methods = [...entry.methods]
-    return screen
+    if (previous) {
+      if (failures.has('plugin/installed')) screen.installed = previous.installed
+      if (failures.has('plugin/list')) {
+        screen.available = previous.available
+        screen.marketplaces = previous.marketplaces
+      }
+      if (failures.has('skills/list')) screen.skills = previous.skills
+      if (failures.has('hooks/list')) screen.hooks = previous.hooks
+    }
+    if (!failures.size) return { view: screen, saved: screen }
+    log.warn('codex-plugins', 'list request failed: ' + [...failures.keys()].join(', '))
+    return { view: { ...screen, errors: [...screen.errors, ...failures.values()] }, saved: received ? screen : null }
   }
-  async action(acc: Account, cwd: string, request: CodexPluginAction): Promise<{ screen: CodexPluginsScreen; detail?: unknown }> {
+  async action(acc: Account, cwd: string, request: CodexPluginAction) {
     const entry = await this.entry(acc, cwd)
     let params: unknown
     switch (request.method) {
@@ -86,7 +112,8 @@ export class CodexPlugins {
     }
     const detail = await this.call(entry, request.method, params)
     const unavailable = !entry.methods.has(request.method)
-    const screen = await this.list(acc, cwd, request.method !== 'plugin/read')
+    const result = await this.list(acc, cwd, request.method !== 'plugin/read')
+    const screen = { ...result, errors: [...result.errors] }
     if (request.method !== 'plugin/read' && unavailable) {
       screen.methods = screen.methods.filter(method => method !== request.method)
       screen.mutationError = t('main:pluginMethod', { method: request.method })
@@ -114,6 +141,6 @@ export class CodexPlugins {
     const results = await Promise.allSettled(keys.map(key => this.closeKey(key)))
     for (const result of results) if (result.status === 'rejected') log.warn('codex-plugins', `close failed: ${String(result.reason)}`)
   }
-  async closeAccount(id: string) { await this.closeKeys([...this.entries.keys()].filter(key => key.startsWith(`${id}:`))) }
+  async closeAccount(id: string) { this.screens.clear(id); await this.closeKeys([...this.entries.keys()].filter(key => key.startsWith(`${id}:`))) }
   async close() { await this.closeKeys([...this.entries.keys()]) }
 }

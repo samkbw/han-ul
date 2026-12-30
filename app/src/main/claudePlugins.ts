@@ -1,3 +1,4 @@
+import { ScreenCache, type ScreenResult } from './screenCache'
 import { t } from '../shared/i18n'
 import { claudeCommands } from './commands'
 import type { Account } from './adapters/types'
@@ -32,6 +33,7 @@ export function pluginArgs(r: PluginAction): string[] {
     ...(r.action === 'uninstall' ? [] : ['--json']), '--', r.target]
 }
 export class ClaudePlugins {
+  readonly screens = new ScreenCache<PluginsScreen>('ClaudePlugins')
   private warned = new Set<string>()
   private approvals = new Map<string, { cwd: string; target: string; scope?: string; sha256: string }>()
   constructor(private adapter: ClaudeAdapter, private spawn: SpawnCli = spawnCli) {}
@@ -46,16 +48,26 @@ export class ClaudePlugins {
       child.once('close', code => { clearTimeout(timer); code === 0 ? resolve(stdout.trim()) : reject(new PluginCliError(stdout.trim(), stderr.trim() || stdout.trim() || `Claude: ${code}`)) })
     }))
   }
-  async list(acc: Account, cwd: string, available = false): Promise<PluginsScreen> {
+  list(acc: Account, cwd: string, available = false, force = false) {
+    return this.screens.read(acc, cwd, previous => this.readList(acc, cwd, available, previous), { available, force })
+  }
+  private async readList(acc: Account, cwd: string, available = false, previous?: PluginsScreen): Promise<ScreenResult<PluginsScreen>> {
     const screen: PluginsScreen = { installed: [], available: [], marketplaces: [], errors: [], scopes: [], actions: [] }
+    const failures: string[] = []
     const [plugins, marketplaces, help, installHelp] = await Promise.allSettled([
       this.run(acc, cwd, ['plugin', 'list', '--json', ...(available ? ['--available'] : []), '--locked-off']),
       this.run(acc, cwd, ['plugin', 'marketplace', 'list', '--json']),
       this.run(acc, cwd, ['plugin', '--help']), this.run(acc, cwd, ['plugin', 'install', '--help'])
     ])
-    if (plugins.status === 'fulfilled') {
+    let output: string | undefined
+    if (plugins.status === 'fulfilled') output = plugins.value
+    else if (/unknown option ['"]--locked-off/.test(String(plugins.reason))) {
+      try { output = await this.run(acc, cwd, ['plugin', 'list', '--json', ...(available ? ['--available'] : [])]) }
+      catch (e) { failures.push(String(e)) }
+    } else failures.push(String(plugins.reason))
+    if (output !== undefined) {
       try {
-        const value = JSON.parse(plugins.value), installed = available ? value.installed : value
+        const value = JSON.parse(output), installed = available ? value.installed : value
         if (!Array.isArray(installed) || !installed.every((p: any) => typeof p.id === 'string' && typeof p.enabled === 'boolean' && typeof p.scope === 'string')) this.warn('plugin list')
         else screen.installed = installed
         if (available) {
@@ -63,18 +75,10 @@ export class ClaudePlugins {
           else this.warn('available plugins')
         }
       } catch { this.warn('plugin list JSON') }
-    } else if (/unknown option ['"]--locked-off/.test(String(plugins.reason))) {
-      try {
-        const value = JSON.parse(await this.run(acc, cwd, ['plugin', 'list', '--json', ...(available ? ['--available'] : [])]))
-        const installed = available ? value.installed : value
-        if (Array.isArray(installed) && installed.every((p: any) => typeof p.id === 'string' && typeof p.enabled === 'boolean' && typeof p.scope === 'string')) screen.installed = installed
-        else this.warn('plugin list')
-        if (available && Array.isArray(value.available)) screen.available = value.available.filter((p: any) => typeof p.name === 'string' && typeof p.pluginId === 'string' && typeof p.marketplaceName === 'string')
-      } catch (e) { screen.errors.push(String(e)) }
-    } else screen.errors.push(String(plugins.reason))
+    }
     if (marketplaces.status === 'fulfilled') {
       try { const value = JSON.parse(marketplaces.value); if (Array.isArray(value) && value.every((m: any) => typeof m.name === 'string' && typeof m.source === 'string')) screen.marketplaces = value; else this.warn('marketplace list') } catch { this.warn('marketplace list JSON') }
-    } else screen.errors.push(String(marketplaces.reason))
+    } else failures.push(String(marketplaces.reason))
     if (help.status === 'fulfilled') for (const verb of ['install', 'uninstall', 'update', 'enable', 'disable']) if (new RegExp(`^\\s*${verb}(?:\\||\\s|$)`, 'm').test(help.value)) screen.actions.push(verb)
     if (help.status === 'fulfilled' && /^\s*marketplace(?:\s|$)/m.test(help.value)) {
       try { const text = await this.run(acc, cwd, ['plugin', 'marketplace', '--help']); for (const verb of ['add', 'remove', 'update']) if (new RegExp(`^\\s*${verb}(?:\\||\\s|$)`, 'm').test(text)) screen.actions.push(`marketplace-${verb}`) } catch { this.warn('marketplace commands') }
@@ -87,13 +91,29 @@ export class ClaudePlugins {
       try { screen.keepDataSupported = /^\s*--keep-data\s/m.test(await this.run(acc, cwd, ['plugin', 'uninstall', '--help'])) }
       catch { this.warn('plugin uninstall options') }
     }
+    if (help.status === 'rejected') this.warn('plugin commands')
+    if (installHelp.status === 'rejected') this.warn('plugin install options')
+    if (previous && output === undefined) {
+      screen.installed = previous.installed
+      screen.available = previous.available
+    }
+    if (previous && marketplaces.status === 'rejected') screen.marketplaces = previous.marketplaces
     for (const entry of this.adapter.pluginSessions) if (entry.account.id === acc.id) screen.errors.push(...entry.mods.pluginErrors)
     screen.errors = [...new Set(screen.errors)]
-    return screen
+    if (!failures.length) return { view: screen, saved: screen }
+    log.warn('plugins', 'list request failed')
+    return { view: { ...screen, errors: [...screen.errors, ...failures] }, saved: output !== undefined || marketplaces.status === 'fulfilled' ? screen : null }
   }
-  async action(acc: Account, cwd: string, r: PluginAction): Promise<void> {
+  async action(acc: Account, cwd: string, r: PluginAction, available = false) {
+    await this.apply(acc, cwd, r)
+    if (this.screens.peek(acc, cwd, !available)) {
+      void this.list(acc, cwd, !available, true).catch(() => log.warn('plugins', 'alternate list failed'))
+    }
+    return this.list(acc, cwd, available, true)
+  }
+  private async apply(acc: Account, cwd: string, r: PluginAction): Promise<void> {
     if (!r.target.trim() || r.target.length > 4096) throw new Error(t('main:enterPlugin'))
-    const screen = await this.list(acc, cwd)
+    const { view: screen } = await this.readList(acc, cwd)
     if (!screen.actions.includes(r.action) || r.scope !== undefined && !screen.scopes.includes(r.scope)) throw new Error(t('main:cliActionUnsupported'))
     if (r.keepData && (r.action !== 'uninstall' || !screen.keepDataSupported)) throw new Error(t('main:keepDataUnsupported'))
     if (r.action === 'install' || r.acceptCommand !== undefined) {

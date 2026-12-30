@@ -25,13 +25,19 @@ function McpAccount({ account, projectId, manageServers, onPlugins }: { account:
   const [filter, setFilter] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [form, setForm] = useState<McpServer | 'add' | null>(null)
-  const load = useCallback(async () => {
+  const load = useCallback(async (initial = false) => {
     setLoading(true); setError('')
-    try { setScreen(await api.invoke('mcp.status', account.id, projectId)) }
+    try {
+      if (initial) {
+        const cached = await api.invoke('mcp.cached', account.id, projectId)
+        if (cached) setScreen(cached)
+      }
+      setScreen(await api.invoke('mcp.status', account.id, projectId))
+    }
     catch (e) { setError(errText(e)) }
     finally { setLoading(false) }
   }, [account.id, projectId])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => { void load(true) }, [load])
   const run = async (action: McpAction, name: string, value?: boolean | McpAdd) => {
     setBusy(true); setError(''); setMessage(action === 'login' ? t('settings:authenticating') : '')
     try {
@@ -57,9 +63,9 @@ function McpAccount({ account, projectId, manageServers, onPlugins }: { account:
       {!!screen?.servers.length && !form && <input className="mcp-filter" aria-label={t('settings:searchServers')} placeholder={t('settings:searchServers')} value={filter} onChange={e => setFilter(e.target.value)} />}
       <button disabled={blocked} onClick={() => void load()}>{t('settings:refresh')}</button>
       {!form && (has('add') || (!claude && has('save'))) && !!screen?.transports.length && <button disabled={blocked} onClick={() => setForm('add')}>{t('settings:addServer')}</button>}
+      {loading && <small className="muted" role="status">{t('settings:checkingMcp')}</small>}
     </div>
     {error && <p role="alert" className="error-text">{error}</p>}{message && <p role="status" className="muted">{message}</p>}
-    {!screen && loading && <p className="muted">{t('settings:checkingMcp')}</p>}
     {form && screen ? <McpServerForm key={form === 'add' ? 'add' : form.name} provider={account.provider} screen={screen} server={form === 'add' ? undefined : form} busy={blocked} onCancel={() => setForm(null)} onSave={async value => { await run(!claude && has('save') ? 'save' : 'add', value.name, value) }} onUninstall={form !== 'add' && has('uninstall') ? () => act('uninstall', form.name) : undefined} /> : <>
       {screen && !filtered.length && <p className="muted">{filter ? t('settings:noMatchingServers') : t('settings:noServers')}</p>}
       {[...groups].map(([group, servers]) => <section className="mcp-group" key={group}>

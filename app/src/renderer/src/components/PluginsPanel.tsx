@@ -14,12 +14,26 @@ function ClaudePluginsPanel({ projectId, accountId }: { projectId?: string; acco
   const [target, setTarget] = useState(''), [scope, setScope] = useState('')
   const [pending, setPending] = useState<{ request: PluginAction; approval: InstallApproval }>()
   useEffect(() => { let alive = true; void api.invoke('accounts.list').then(rows => { if (!alive) return; const items = rows.filter(r => r.account.provider === 'claude' && (!accountId || r.account.id === accountId)).map(r => r.account); setAccounts(items); setSelected(v => v || items[0]?.id || '') }).catch(e => alive && setError(errText(e))); return () => { alive = false } }, [])
-  useEffect(() => { let alive = true; setScreen(null); if (selected) { setBusy(true); void api.invoke('plugins.list', selected, projectId, tab === 'available').then(s => { if (alive) { setScreen(s); setScope(v => s.scopes.includes(v) ? v : s.scopes[0] ?? '') } }).catch(e => alive && setError(errText(e))).finally(() => alive && setBusy(false)) } return () => { alive = false } }, [selected, projectId, tab])
+  const available = tab === 'available'
+  useEffect(() => {
+    if (!selected) return
+    let alive = true
+    setBusy(true); setError(''); setScreen(null)
+    const show = (s: PluginsScreen | null) => {
+      if (!alive || !s) return
+      setScreen(s)
+      setScope(v => s.scopes.includes(v) ? v : s.scopes[0] ?? '')
+    }
+    void api.invoke('plugins.cached', selected, projectId, available).then(cached => {
+      show(cached)
+      return api.invoke('plugins.list', selected, projectId, available)
+    }).then(show).catch(e => alive && setError(errText(e))).finally(() => alive && setBusy(false))
+    return () => { alive = false }
+  }, [selected, projectId, available])
   const act = async (r: PluginAction) => {
     setBusy(true); setError(''); setPending(undefined)
     try {
-      await api.invoke('plugins.action', selected, projectId, r)
-      setScreen(await api.invoke('plugins.list', selected, projectId, tab === 'available')); setTarget('')
+      setScreen(await api.invoke('plugins.action', selected, projectId, r, available)); setTarget('')
     } catch (e) {
       const message = errText(e)
       const approval = r.action === 'install' && readInstallApproval(message)
@@ -30,8 +44,8 @@ function ClaudePluginsPanel({ projectId, accountId }: { projectId?: string; acco
   const has = (action: string) => screen?.actions.includes(action)
   return <div className="plugins-panel">
     {accounts.length > 1 && <label>{t('settings:claudeAccount')}{' '}<select disabled={busy} value={selected} onChange={e => { setPending(undefined); setSelected(e.target.value) }}>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-    <nav className="card-row" aria-label={t('settings:pluginCategories')}>{[['installed', t('settings:installed')], ['available', t('settings:browse')], ['marketplaces', t('settings:marketplaces')]].map(([id, title]) => <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => { setPending(undefined); setTab(id) }}>{title}</button>)}</nav>
-    {busy && <p role="status">{t('settings:reading')}</p>}{error && <p role="alert" className="error-text">{error}</p>}
+    <nav className="card-row" aria-label={t('settings:pluginCategories')}>{[['installed', t('settings:installed')], ['available', t('settings:browse')], ['marketplaces', t('settings:marketplaces')]].map(([id, title]) => <button key={id} disabled={busy} aria-pressed={tab === id} onClick={() => { setPending(undefined); setTab(id) }}>{title}</button>)}<small className="muted" role="status">{busy && t('settings:reading')}</small></nav>
+    {error && <p role="alert" className="error-text">{error}</p>}
     {pending && <section className="account-card" aria-label={t('settings:approveCommand')}>
       <p>{t('settings:approveInstall', { plugin: pending.approval.pluginId })}</p>
       {pending.approval.archiveUrl && <p>{t('settings:archiveHeaders', { url: pending.approval.archiveUrl })}</p>}

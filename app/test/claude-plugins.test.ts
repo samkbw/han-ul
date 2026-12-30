@@ -93,14 +93,41 @@ test('plugin list, errors, exact CLI action arguments and reload order match the
   assert.deepEqual(calls[1], ['plugin', 'marketplace', 'list', '--json'])
   for (const action of ['install', 'uninstall', 'update', 'enable', 'disable', 'marketplace-add', 'marketplace-remove', 'marketplace-update'] as PluginAction['action'][]) {
     const r = { action, target: 'runtime@market', ...(action.startsWith('marketplace-') ? {} : { scope: 'user' }) }
+    const start = calls.length
     await service.action(account, 'C:/project', r)
     const expected = action.startsWith('marketplace-') ? ['plugin', 'marketplace', action.slice(12), '--json', '--', 'runtime@market'] : ['plugin', action, '--scope', 'user', ...(action === 'uninstall' ? [] : ['--json']), '--', 'runtime@market']
-    assert.deepEqual(calls.at(-1), expected)
+    const batch = calls.slice(start)
+    const change = batch.findIndex(args => args.includes('--'))
+    assert.ok(change > 0)
+    assert.deepEqual(batch[0], calls[0])
+    assert.deepEqual(batch[change], expected)
+    assert.deepEqual(batch[change + 1], calls[0])
     assert.deepEqual(controls.slice(-2), [{ subtype: 'get_settings' }, { subtype: 'reload_plugins' }])
   }
   assert.deepEqual(pluginArgs({ action: 'install', target: '--untrusted', scope: 'user' }), ['plugin', 'install', '--scope', 'user', '--json', '--', '--untrusted'])
   assert.deepEqual(pluginArgs({ action: 'uninstall', target: 'p', scope: 'project' }), ['plugin', 'uninstall', '--scope', 'project', '--', 'p'])
   await assert.rejects(service.action(account, 'C:/project', { action: 'enable', target: 'p', scope: 'invented' }), /지원하지/)
+})
+
+test('Claude changes refresh both previously opened views and unsupported list formats disappear silently', async () => {
+  let enabled = false, malformed = false
+  const service = new ClaudePlugins({ pluginSessions: new Set() } as unknown as ClaudeAdapter, (_bin, args) => {
+    if (args[1] === 'enable') enabled = true
+    const installed = [{ id: 'p', scope: 'user', enabled }]
+    const output = args.includes('--help') ? '  enable plugin' : args[1] !== 'list' ? '[]'
+      : malformed ? '{' : JSON.stringify(args.includes('--available') ? { installed, available: [] } : installed)
+    return new Cli(output) as unknown as ChildProcessWithoutNullStreams
+  })
+  const cwd = 'fake'
+  await Promise.all([service.list(account, cwd), service.list(account, cwd, true)])
+  await service.action(account, cwd, { action: 'enable', target: 'p' })
+  assert.equal(service.screens.peek(account, cwd)?.installed[0].enabled, true)
+  assert.equal((await service.list(account, cwd, true)).installed[0].enabled, true)
+  malformed = true
+  const failed = await service.list(account, cwd, true)
+  assert.deepEqual(failed.errors, [])
+  assert.equal(failed.installed.length, 0)
+  assert.deepEqual(service.screens.peek(account, cwd, true)?.errors, [])
 })
 
 test('official /plugin and requested /plugins open the Claude dialog before palette submission', () => { assert.equal(opensPluginsSettings('/plugin', 'claude'), true); assert.equal(opensPluginsSettings('/plugins', 'claude'), true); assert.equal(opensPluginsSettings('/plugins', 'codex'), true); assert.equal(opensPluginsSettings('/plugin install x', 'claude'), false) })
@@ -252,4 +279,22 @@ test('view cleanup detaches on unmount or session switch and late actions cannot
   assert.ok(source.includes('api.onClaudeModsChanged(id => { if (id === sessionId) void pull() })'))
   assert.ok(!source.includes('setInterval('))
   assert.ok(source.includes("liveSession.current === sessionId ? api.invoke('plugins.mods', sessionId) : null"))
+})
+
+test('failed marketplace keeps just that list while plugin changes are saved', async () => {
+  let offline = false
+  const service = new ClaudePlugins({ pluginSessions: new Set() } as unknown as ClaudeAdapter, (_bin, args) => {
+    const market = args.includes('marketplace')
+    const output = args.includes('--help') ? '' : market ? '[{"name":"demo","source":"directory"}]'
+      : offline ? '[]' : '[{"id":"p","enabled":true,"scope":"user"}]'
+    return new Cli(output, market && offline ? 1 : 0, market && offline ? 'offline' : '') as unknown as ChildProcessWithoutNullStreams
+  })
+  await service.list(account, 'fake')
+  offline = true
+  const result = await service.list(account, 'fake')
+  assert.match(result.errors.join(), /offline/)
+  const saved = service.screens.peek(account, 'fake')!
+  assert.deepEqual(saved.installed, [])
+  assert.equal(saved.marketplaces[0].name, 'demo')
+  assert.deepEqual(saved.errors, [])
 })

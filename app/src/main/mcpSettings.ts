@@ -1,3 +1,4 @@
+import { ScreenCache } from './screenCache'
 import { t } from '../shared/i18n'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
@@ -39,6 +40,8 @@ export function mcpAddArgs(provider: Account['provider'], input: McpAdd): string
 
 interface Connection { call(method: string, params: any): Promise<any>; close(): Promise<void> }
 interface Entry {
+  statusRead: boolean
+  revision: number
   connection: Connection
   screen: McpScreen
   unavailable: Set<McpAction | 'status'>
@@ -50,6 +53,7 @@ const requests = { toggle: 'config/value/write', save: 'config/batchWrite', stat
 const missing = (provider: Account['provider'], e: unknown) => provider === 'claude' && /unknown (?:method|request|command|subtype)|unsupported|unrecognized|invalid.*subtype|method not found|-32601/i.test(String(e))
 
 export class McpSettings {
+  readonly screens = new ScreenCache<McpScreen>('McpSettings')
   private entries = new Map<string, Promise<Entry>>()
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   constructor(private adapters: { claude: Pick<ClaudeAdapter, 'open'>; codex: Pick<CodexAdapter, 'connectMcp'> }, private openUrl: (url: string) => Promise<void>, private spawn: SpawnCli = spawnCli, private idleMs = 5 * 60_000) {}
@@ -99,7 +103,7 @@ export class McpSettings {
       const session: Session = await this.adapters.claude.open({ acc, cwd, role: 'lead', instructions: '' })
       if (!session.mcpRequest) { await session.close(); throw new Error('MCP control unavailable') }
       screen.actions.push('reconnect', 'toggle')
-      return { screen, unavailable: new Set(), connection: { call: (subtype, params) => session.mcpRequest!({ subtype, ...params }), close: () => session.close() } }
+      return { screen, statusRead: false, revision: 0, unavailable: new Set(), connection: { call: (subtype, params) => session.mcpRequest!({ subtype, ...params }), close: () => session.close() } }
     }
     screen.transports = [add.includes('-- <COMMAND>') ? 'stdio' : '', add.includes('--url <URL>') ? 'http' : ''].filter(Boolean)
     const dir = mkdtempSync(path.join(tmpdir(), 'hanul-mcp-schema-'))
@@ -126,7 +130,7 @@ export class McpSettings {
         void cached?.then(current => { if (current === entry && this.entries.get(key) === cached) this.forget(key) }, () => undefined)
       }
     }))
-    entry = { screen, unavailable: new Set(schema.includes(`"${requests.status}"`) ? [] : ['status']), connection }
+    entry = { screen, statusRead: false, revision: 0, unavailable: new Set(schema.includes(`"${requests.status}"`) ? [] : ['status']), connection }
     return entry
   }
   private call(acc: Account, entry: Entry, method: string, params: any) {
@@ -167,18 +171,26 @@ export class McpSettings {
       })
     } finally { entry.oauth = undefined }
   }
-  async status(acc: Account, cwd: string): Promise<McpScreen> {
+  status(acc: Account, cwd: string, force = false) {
+    return this.screens.read(acc, cwd, async () => {
+      const view = await this.readStatus(acc, cwd)
+      return { view, saved: view }
+    }, { force })
+  }
+  private async readStatus(acc: Account, cwd: string): Promise<McpScreen> {
     const entry = await this.entry(acc, cwd)
+    const revision = ++entry.revision
+    let servers: McpServer[] = []
     if (entry.unavailable.has('status')) return { ...entry.screen, servers: [], actions: [] }
     try {
-      if (acc.provider === 'claude') entry.screen.servers = claudeMcpStatus(await this.call(acc, entry, 'mcp_status', {}))
+      if (acc.provider === 'claude') servers = claudeMcpStatus(await this.call(acc, entry, 'mcp_status', {}))
       else {
         const data: any[] = []; let cursor: string | undefined
         do { const page = await this.call(acc, entry, requests.status, { ...(cursor ? { cursor } : {}) }); data.push(...page.data); cursor = page.nextCursor ?? undefined } while (cursor)
         const config = await this.call(acc, entry, 'config/read', { includeLayers: true })
         const configured = config.config?.mcp_servers ?? {}
-        entry.screen.servers = codexMcpStatus(data, configured)
-        for (const server of entry.screen.servers) {
+        servers = codexMcpStatus(data, configured)
+        for (const server of servers) {
           const runtime = data.find(s => s.name === server.name)
           if (runtime?.pluginId) { server.plugin = runtime.pluginId; server.fromPlugin = true }
           if (configured[server.name]) {
@@ -190,13 +202,22 @@ export class McpSettings {
     } catch (e) {
       if (!missing(acc.provider, e)) throw e
       log.warn('mcp', `${acc.provider} status unavailable`)
-      entry.unavailable.add('status'); entry.screen.actions = []; entry.screen.servers = []
+      entry.unavailable.add('status'); entry.screen.actions = []; servers = []
     }
-    return { ...entry.screen, actions: entry.screen.actions.filter(a => !entry.unavailable.has(a)) }
+    if (revision === entry.revision) {
+      entry.screen.servers = servers
+      entry.statusRead = true
+    }
+    return { ...entry.screen, servers, actions: entry.screen.actions.filter(a => !entry.unavailable.has(a)) }
   }
-  async action(acc: Account, cwd: string, action: McpAction, name: string, value?: boolean | McpAdd): Promise<McpScreen> {
+  async action(acc: Account, cwd: string, action: McpAction, name: string, value?: boolean | McpAdd) {
+    await this.apply(acc, cwd, action, name, value)
+    return this.status(acc, cwd, true)
+  }
+  private async apply(acc: Account, cwd: string, action: McpAction, name: string, value?: boolean | McpAdd): Promise<void> {
     const entry = await this.entry(acc, cwd)
-    if (!entry.screen.actions.includes(action) || entry.unavailable.has(action)) return this.status(acc, cwd)
+    if (!entry.screen.actions.includes(action) || entry.unavailable.has(action)) return
+    if (!entry.statusRead && (action === 'save' || (action === 'remove' && acc.provider === 'claude'))) await this.readStatus(acc, cwd)
     const server = entry.screen.servers.find(s => s.name === name)
     try {
       if (acc.provider === 'codex' && (action === 'save' || action === 'uninstall')) {
@@ -227,9 +248,9 @@ export class McpSettings {
       } else if (acc.provider === 'codex' && action === 'logout') await this.call(acc, entry, requests.reconnect, null)
       else if (acc.provider === 'claude' && (action === 'login' || action === 'logout')) await this.call(acc, entry, 'mcp_reconnect', { serverName: name })
     } catch (e) { if (missing(acc.provider, e)) { log.warn('mcp', `${acc.provider} ${action} hidden: ${String(e)}`); entry.unavailable.add(action); if (action === 'save' || action === 'uninstall') { entry.unavailable.add('save'); entry.unavailable.add('uninstall') } } else throw e }
-    return this.status(acc, cwd)
   }
   async closeAccount(accountId: string): Promise<void> {
+    this.screens.clear(accountId)
     for (const [key, entry] of this.entries) if (key.startsWith(`${accountId}:`)) {
       this.forget(key)
       await (await entry).connection.close()

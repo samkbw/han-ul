@@ -15,7 +15,14 @@ export function CodexPluginsPanel({ accountId, projectId }: { accountId: string;
   const load = useCallback(async (force = false) => {
     const current = requests.begin()
     setBusy(true); setError('')
-    try { const result = await api.invoke('codexPlugins.list', accountId, projectId, force); if (current()) setScreen(result) }
+    try {
+      if (!force) {
+        const cached = await api.invoke('codexPlugins.cached', accountId, projectId)
+        if (cached && current()) setScreen(cached)
+      }
+      const result = await api.invoke('codexPlugins.list', accountId, projectId, force)
+      if (current()) setScreen(result)
+    }
     catch (e) { if (current()) setError(errText(e)) } finally { if (current()) setBusy(false) }
   }, [accountId, projectId, requests])
   useLayoutEffect(() => {
@@ -48,8 +55,8 @@ export function CodexPluginsPanel({ accountId, projectId }: { accountId: string;
       {p.installed ? has('plugin/uninstall') && <button disabled={busy || p.installPolicy === 'INSTALLED_BY_DEFAULT'} onClick={() => void act({ method: 'plugin/uninstall', pluginId: p.id })}>{t('settings:remove')}</button> : has('plugin/install') && <button disabled={busy || p.installPolicy === 'NOT_AVAILABLE' || p.availability === 'DISABLED_BY_ADMIN'} onClick={() => void act({ method: 'plugin/install', plugin: p })}>{t('settings:install')}</button>}</div>
   </section>
   return <div aria-label={t('settings:codexPlugins')}>
-    <nav className="card-row" aria-label={t('settings:codexPluginCategories')}>{tabs.map(([id, title]) => <button key={id} aria-pressed={active === id} onClick={() => { setTab(id); setDetail(undefined) }}>{title}</button>)}<button disabled={busy} onClick={() => void load(true)}>{t('settings:refresh')}</button></nav>
-    {busy && <p role="status">{t('settings:reading')}</p>}{error && <p role="alert" className="error-text">{error}</p>}{mutationError && <p role="alert" className="error-text">{mutationError}</p>}{screen?.errors.map((e, i) => <p role="alert" className="error-text" key={i}>{e}</p>)}
+    <nav className="card-row" aria-label={t('settings:codexPluginCategories')}>{tabs.map(([id, title]) => <button key={id} aria-pressed={active === id} onClick={() => { setTab(id); setDetail(undefined) }}>{title}</button>)}<button disabled={busy} onClick={() => void load(true)}>{t('settings:refresh')}</button><small className="muted" role="status">{busy && t('settings:reading')}</small></nav>
+    {error && <p role="alert" className="error-text">{error}</p>}{mutationError && <p role="alert" className="error-text">{mutationError}</p>}{screen?.errors.map((e, i) => <p role="alert" className="error-text" key={i}>{e}</p>)}
     {active === 'plugin/installed' && (screen?.installed.length ? screen.installed.map(plugin) : <p className="muted">{t('settings:noPlugins')}</p>)}
     {active === 'plugin/list' && screen?.available.map(plugin)}
     {active === 'marketplaces' && <>{screen?.marketplaces.map(m => <section className="account-card" key={m.name}><strong>{m.name}</strong><p>{m.path}</p><div className="card-row">{has('marketplace/upgrade') && <button disabled={busy} onClick={() => void act({ method: 'marketplace/upgrade', marketplaceName: m.name })}>{t('settings:update')}</button>}{has('marketplace/remove') && <button disabled={busy} onClick={() => void act({ method: 'marketplace/remove', marketplaceName: m.name })}>{t('settings:remove')}</button>}</div></section>)}

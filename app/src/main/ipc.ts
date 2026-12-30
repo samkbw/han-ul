@@ -541,7 +541,15 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   const windowShown = new Promise<void>(resolve => { shown = resolve })
   conversations.onStatusChanged = status => registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'statusChanged', status }, version: 0 })
   // 계정 추가·이름 바꾸기·연결 끊기·지우기: 설정 목록·대화창 팀 줄 등 모든 화면이 바로 다시 읽게 알린다
-  events.on('account.changed', ({ accountId }) => registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'accountsChanged', accountId }, version: 0 }))
+  const clearScreens = (accountId: string) => {
+    mcp.screens.clear(accountId)
+    plugins.screens.clear(accountId)
+    codexPlugins.screens.clear(accountId)
+  }
+  events.on('account.changed', ({ accountId }) => {
+    clearScreens(accountId)
+    registry.broadcast(CHAT_EVENT, { conversationId: '', event: { t: 'accountsChanged', accountId }, version: 0 })
+  })
   const sendTurnState = (conversationId: string, active: boolean) =>
     sendChatEvent({ conversationId, event: { t: 'turnState', active }, version: 0 })
   events.on('turn.started', ({ conversationId }) => sendTurnState(conversationId, true))
@@ -761,13 +769,16 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'help.openLogs': openLogs,
     'help.openGithub': openGithub,
     'help.checkUpdates': () => checkForUpdates(readUpdateSettings(db).mode !== 'none'),
+    'codexPlugins.cached': (id, projectId) => codexPlugins.screens.peek(accounts.get(id), mcpCwd(projectId)),
     'codexPlugins.list': (id, projectId, forceReload) => codexPlugins.list(accounts.get(id), mcpCwd(projectId), forceReload),
     'codexPlugins.action': (id, projectId, request) => codexPlugins.action(accounts.get(id), mcpCwd(projectId), request),
+    'plugins.cached': (id, projectId, available) => plugins.screens.peek(accounts.get(id), mcpCwd(projectId), available),
     'plugins.list': (id, projectId, available) => plugins.list(accounts.get(id), mcpCwd(projectId), available),
-    'plugins.action': (id, projectId, request) => plugins.action(accounts.get(id), mcpCwd(projectId), request),
+    'plugins.action': (id, projectId, request, available) => plugins.action(accounts.get(id), mcpCwd(projectId), request, available),
     'plugins.mods': id => plugins.snapshot(id),
     'plugins.render': (id, request) => plugins.render(id, request),
     'plugins.modAction': (id, request) => plugins.modAction(id, request),
+    'mcp.cached': (id, projectId) => mcp.screens.peek(accounts.get(id), mcpCwd(projectId)),
     'mcp.status': (id, projectId) => mcp.status(accounts.get(id), mcpCwd(projectId)),
     'mcp.action': (id, projectId, action, name, value) => mcp.action(accounts.get(id), mcpCwd(projectId), action, name, value),
     'ai.startChecks': async () => {
@@ -987,7 +998,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'accounts.updateCli': id => updateCli(accounts.get(id).provider),
     'accounts.add': (provider, alias) => accounts.add(provider, alias),
     'accounts.rename': (id, alias) => accounts.rename(id, alias),
-    'accounts.login': async id => { const result = await accounts.login(id); if (accounts.get(id).provider === 'codex') await Promise.all([mcp.closeAccount(id), codexPlugins.closeAccount(id)]); await conversations.refreshStatus(accounts.get(id).provider); return result },
+    'accounts.login': async id => { const result = await accounts.login(id); clearScreens(id); if (accounts.get(id).provider === 'codex') await Promise.all([mcp.closeAccount(id), codexPlugins.closeAccount(id)]); await conversations.refreshStatus(accounts.get(id).provider); return result },
     'accounts.workerModel': (id, model) => accounts.workerModel(id, model),
     'accounts.usage': async (id, conversationId, recheck) => {
       if (recheck === true) accounts.unblock(id)
