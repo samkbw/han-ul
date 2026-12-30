@@ -289,3 +289,25 @@ test('Git 목록 줄 수: 스테이징됨은 HEAD↔인덱스, 변경 사항은 
     changes: { 'a.txt': [1, 0], 'b.txt': [0, 1], 'new.txt': [3, 0] }
   })
 })
+
+test('확인 창이 떠 있는 동안 파일 내용이 바뀌면 되돌리기와 커밋을 멈춘다', async t => {
+  const dir = temp(t)
+  init(dir)
+  seed(dir, 'tracked.txt', 'HEAD\n')
+  const tracked = path.join(dir, 'tracked.txt'), fresh = path.join(dir, 'new.txt')
+  writeFileSync(tracked, 'first\n')
+  writeFileSync(fresh, 'first\n')
+  const during = (file: string) => ({
+    confirm: async () => { writeFileSync(file, 'changed later\n'); return true },
+    trash: async () => assert.fail('must not trash')
+  })
+  const head = git(dir, 'rev-parse', 'HEAD')
+  await assert.rejects(gitOperate(dir, '.', { action: 'revert', paths: ['tracked.txt'] }, during(tracked)), /Git 상태가 바뀌었습니다/)
+  assert.equal(readFileSync(tracked, 'utf8'), 'changed later\n')
+  await assert.rejects(gitOperate(dir, '.', { action: 'revert', paths: ['new.txt'] }, during(fresh)), /Git 상태가 바뀌었습니다/)
+  assert.equal(readFileSync(fresh, 'utf8'), 'changed later\n')
+  writeFileSync(fresh, 'x\n')
+  await assert.rejects(gitOperate(dir, '.', { action: 'commit', message: 'm' }, during(fresh)), /Git 상태가 바뀌었습니다/)
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), head)
+  assert.deepEqual((await gitRepoStatus(dir, '.')).marks, [['tracked.txt', ' M'], ['new.txt', '??']])
+})

@@ -244,8 +244,9 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
           const files = [...worktree.keys()]
           if (!files.length) throw new Error(t('main:nothingToCommit'))
           const pathspecs = operationPaths(repo, files, worktree, sources, 1)
+          const before = await worktreeVersions(repo, pathspecs)
           if (!(await options.confirm('commit', files))) return false
-          await verifyStatus(repo, status)
+          await verifyUnchanged(repo, status, pathspecs, before)
           for (const file of pathspecs) safePath(repo, file)
           await gitPaths(repo, ['add'], pathspecs)
         }
@@ -264,8 +265,9 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
       else if (action === 'unstage') {
         await gitPaths(repo, status.branch?.unborn ? ['rm', '--cached', '-f'] : ['restore', '--staged'], pathspecs)
       } else {
+        const before = await worktreeVersions(repo, pathspecs)
         if (!(await options.confirm('revert', files))) return false
-        await verifyStatus(repo, status)
+        await verifyUnchanged(repo, status, pathspecs, before)
         for (const file of pathspecs) safePath(repo, file)
         const tracked = pathspecs.filter(file => worktree.get(file) !== '??')
         if (tracked.length) await gitPaths(repo, ['restore', '--no-recurse-submodules'], tracked)
@@ -283,8 +285,17 @@ export function gitOperate(project: string, rel: string, operation: GitOperation
   })
 }
 
-async function verifyStatus(repo: string, before: GitStatusResult): Promise<void> {
-  if (JSON.stringify(await readStatus(repo)) !== JSON.stringify(before)) {
+/** 상태 글자는 같아도 내용이 바뀐 것을 알 수 있게 파일마다 크기와 수정 시각을 적는다 */
+async function worktreeVersions(repo: string, files: string[]): Promise<string> {
+  return JSON.stringify(await Promise.all(files.map(async file => {
+    const info = await fileInfo(safePath(repo, file))
+    return info ? [info.size, info.mtimeMs] : null
+  })))
+}
+
+/** 확인 창을 띄운 사이 Git 상태나 대상 파일이 바뀌었으면 멈춘다 */
+async function verifyUnchanged(repo: string, status: GitStatusResult, files: string[], versions: string): Promise<void> {
+  if (JSON.stringify(await readStatus(repo)) !== JSON.stringify(status) || await worktreeVersions(repo, files) !== versions) {
     throw new Error(t('main:gitChanged'))
   }
 }
