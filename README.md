@@ -35,6 +35,17 @@ There are no fixed roles like "Claude codes, Codex reviews". Either one can lead
 
 Storing passwords in add-ons is not recommended, as they can leak. If you still need to, always encrypt them before saving.
 
+## Han-ul Mini, when you want it small
+
+Chat with your AI and keep up with your schedule in a small messenger-style window.
+
+![Han-ul Mini with the chat list on the left and a reminder's chat, ready to start a task, on the right](.github/images/mini.en.png)
+
+- **Just ask**: Start a chat without opening a project.
+- **Reminders**: Click a reminder to open its chat and start the work with your AI right there.
+- **All in one place**: Switch between chats, your schedule and add-ons with tabs.
+- **Tidy up**: Mark finished chats as done to move them out of the way.
+
 ## Features
 
 - **AI team**: The lead hands out work and shows progress and results in the chat. The **AI task** tab shows the files, pages and add-ons the AI is working with.
@@ -44,7 +55,7 @@ Storing passwords in add-ons is not recommended, as they can leak. If you still 
 - **Account management**: Connect your own Claude and Codex accounts and see how much usage each has left.
 - **Schedule**: Say "add a meeting tomorrow at 3" and it goes on the calendar, with a reminder. If you turn on suggestions, the AI also suggests what to do when you open the reminder's chat in Han-ul Mini.
 - **Add-ons**: Describe what you need, and the AI [turns it into your own button](#make-your-own-add-ons).
-- **Han-ul Mini**: Keep your chats and schedule in a small messenger-style window. You can choose which AI leads there.
+- **Han-ul Mini**: Keep your chats and schedule in a [small messenger-style window](#han-ul-mini-when-you-want-it-small). You can choose which AI leads there.
 - **Languages**: English and Korean are built in. Use [language packs](TRANSLATING.md) to add more or to change the built-in text.
 
 ![Han-ul with the calendar and upcoming events open on the left](.github/images/schedule.en.png)
