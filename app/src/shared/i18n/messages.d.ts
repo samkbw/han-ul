@@ -1354,6 +1354,8 @@ declare module 'i18next' {
         "windowTitle": "Han-ul Notifications"
       },
       "rules": {
+        "changedOutside": "Not saved because the rules file changed outside Han-ul.",
+        "confirmReload": "Discard what you typed and reload from disk?",
         "globalRules": "Global rules",
         "projectRules": "This project’s rules",
         "teammateRules": "Teammate rules",

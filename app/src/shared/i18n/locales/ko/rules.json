@@ -1,4 +1,6 @@
 {
+  "changedOutside": "규칙 파일이 밖에서 바뀌어 저장하지 않았습니다.",
+  "confirmReload": "입력한 글을 버리고 디스크 내용을 불러올까요?",
   "globalRules": "전역 규칙",
   "projectRules": "이 프로젝트 규칙",
   "teammateRules": "팀원 규칙",

@@ -398,12 +398,12 @@ export interface IpcChannels {
   'rules.reviewUsage': (projectId: string | null, provider: Provider, draft: string | null) => UsageReview
   'rules.applyUsage': (reviewId: string) => UsageRules
   'rules.reviewPair': (projectId: string | null) => ReturnType<Rules['reviewPair']>
-  'rules.save': (text: string, target: RuleTarget, expected: RuleTexts) => void
+  'rules.save': (text: string, target: RuleTarget, expected: RuleTexts | null) => boolean
   'rules.change': (action: RuleAction) => void
   'rules.merge': (choice: MergeChoice) => void
   'rules.restore': (id: string) => void
   'rules.project': (projectId: string) => ReturnType<Rules['project']>
-  'rules.saveProject': (projectId: string, text: string, target: RuleTarget, expected: RuleTexts) => void
+  'rules.saveProject': (projectId: string, text: string, target: RuleTarget, expected: RuleTexts | null) => boolean
   'rules.changeProject': (projectId: string, action: RuleAction) => void
   'storage.preview': () => CleanupItem[]
   'storage.clean': (sessionIds: string[]) => boolean

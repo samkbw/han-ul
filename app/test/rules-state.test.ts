@@ -165,10 +165,19 @@ test('a save compares with what the editing window showed even after another win
     const shown = t.rules.project(t.proj).texts, globalShown = t.rules.snapshot().texts
     writeFileSync(t.f.pa, 'outside\n'); writeFileSync(t.f.ga, 'outside\n')
     const latest = t.rules.project(t.proj).texts, globalLatest = t.rules.snapshot().texts
-    assert.throws(() => t.rules.saveProject(t.proj, 'mine\n', 'codex', shown), /밖에서 바뀌었/)
-    assert.throws(() => t.rules.save('mine\n', 'codex', globalShown), /밖에서 바뀌었/)
+    assert.equal(t.rules.saveProject(t.proj, 'mine\n', 'codex', shown), false)
+    assert.equal(t.rules.save('mine\n', 'codex', globalShown), false)
     assert.equal(t.r(t.f.pa), 'outside\n'); assert.equal(t.r(t.f.ga), 'outside\n')
     t.rules.saveProject(t.proj, 'mine\n', 'codex', latest); t.rules.save('mine\n', 'codex', globalLatest)
     assert.equal(t.r(t.f.pa), 'mine\n'); assert.equal(t.r(t.f.ga), 'mine\n')
+    // 덮어쓰기는 읽은 뒤 또 바뀐 파일도 백업하고 쓴다
+    writeFileSync(t.f.pa, 'newest\n')
+    assert.equal(t.rules.saveProject(t.proj, 'forced\n', 'codex', null), true)
+    assert.equal(t.r(t.f.pa), 'forced\n')
+    assert.ok(t.rules.project(t.proj).backups.some(b => b.original === t.f.pa && readFileSync(b.backup, 'utf8') === 'newest\n'))
+    // 밖에서 하나로 합쳐졌으면 CLAUDE.md에 덮어써 연결을 끊지 않는다
+    writeFileSync(t.f.pc, `${P}\n`)
+    assert.throws(() => t.rules.saveProject(t.proj, 'x\n', 'claude', null), /저장할 수 없습니다/)
+    assert.equal(t.r(t.f.pc), `${P}\n`)
   } finally { await t.done() }
 })

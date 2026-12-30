@@ -12,10 +12,11 @@ function stub(path: string, exports: object) {
   const id = require.resolve(path)
   require.cache[id] = { ...module, id, loaded: true, exports } as NodeModule
 }
-stub('../src/renderer/src/api', { api: { invoke: async (...args: unknown[]) => { if (args[0] === 'accounts.list') return rows; calls.push(args) } }, errText: String })
+stub('../src/renderer/src/api', { api: { invoke: async (...args: unknown[]) => { if (args[0] === 'accounts.list') return rows; calls.push(args); return true } }, errText: String })
 stub('../src/renderer/src/confirm', {})
 for (const name of ['WorkerRules', 'UsageRules', 'RuleChat', 'AccountsSettings']) stub(component + name, { [name]: name, AccountCard: 'AccountCard' })
 stub(component + 'rulesSettings.css', {})
+stub('../src/renderer/src/workspace/DiffTab', { ComparisonEditor: 'ComparisonEditor' })
 const { FirstRun, needsRules } = require(component + 'FirstRun')
 const { RulePair } = require(component + 'RulesSettings')
 

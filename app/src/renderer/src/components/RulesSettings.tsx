@@ -7,6 +7,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref
 import type { IpcChannels, Project, Provider } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { confirmDialog } from '../confirm'
+import { ComparisonEditor } from '../workspace/DiffTab'
 import { RuleChat } from './RuleChat'
 import { WorkerRules } from './WorkerRules'
 import { UsageRules } from './UsageRules'
@@ -39,10 +40,13 @@ const textFor = (t: Target | null, p: Pair) => (t === 'claude' ? p.texts.claude 
 /** 규칙 파일 한 쌍(전역 또는 프로젝트): 지금 상태·문제·상태 바꾸기·상태에 맞는 저장·백업 되돌리기 */
 export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change, restore, projectId, reload, legacy = '' }: { title: string; aiScope: string; pair: Pair | null
   signedIn: boolean; onDone?: () => void; projectId: string | null; reload: () => Promise<void>; legacy?: string
-  save: (text: string, target: Target, expected: Pair['texts']) => Promise<void>; change?: (a: Action) => Promise<void>; restore?: (id: string) => Promise<void> }) {
+  save: (text: string, target: Target, expected: Pair['texts'] | null) => Promise<boolean>; change?: (a: Action) => Promise<void>; restore?: (id: string) => Promise<void> }) {
   /** 편집을 시작할 때의 내용. 편집 중에 다시 읽어도 입력한 글과 이 기준은 그대로 둔다 */
   const [edited, setEdited] = useState<Pair | null>(null)
   const editing = !!edited
+  /** 저장이 멈춘 뒤 다시 읽은 지금 파일 내용 */
+  const [conflict, setConflict] = useState<Pair | null>(null)
+  const [comparing, setComparing] = useState(false)
   const [choice, setChoice] = useState<'delete' | 'keep'>('delete')
   const [draft, setDraft] = useState(false)
   const [target, setTarget] = useState<Target | null>(null)
@@ -53,11 +57,19 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
   useEffect(() => {
     if (pair && !editing) { setTarget(pair.defaultTarget); setText(textFor(pair.defaultTarget, pair)) }
   }, [editing, pair?.defaultTarget, pair?.texts.claude, pair?.texts.codex])
+  const readNow = (): Promise<Pair> => projectId ? api.invoke('rules.project', projectId) : api.invoke('rules.get')
+  useEffect(() => {
+    if (!comparing || !projectId) return
+    return api.onFsChanged(event => {
+      if (event.projectId !== projectId || !['AGENTS.md', 'CLAUDE.md'].includes(event.relPath)) return
+      void readNow().then(setConflict).catch(e => setError(errText(e)))
+    })
+  }, [comparing, projectId])
   if (!pair) return <p className="muted">{t('rules:reading')}</p>
   const work = async (fn: () => Promise<unknown>) => {
     if (busy) return
     setBusy(true); setError(''); setNote('')
-    try { await fn(); setNote(t('rules:completed')) } catch (e) { setError(errText(e)) } finally { setBusy(false) }
+    try { if (await fn() !== false) setNote(t('rules:completed')) } catch (e) { setError(errText(e)) } finally { setBusy(false) }
   }
   const shared = pair.state === 'merged' || pair.state === 'mergedKeep'
   const otherActions = pair.actions.filter(a => a !== 'merge' || shared)
@@ -69,6 +81,26 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
     else await reload()
   })
   const pick = (t: Target | null) => { setTarget(t); setText(textFor(t, edited ?? pair)) }
+  const endEdit = () => { setEdited(null); setConflict(null); setComparing(false) }
+  const saveEdit = (from: Pair, overwrite = false) => work(async () => {
+    if (!target) return false
+    if (await save(text, target, overwrite ? null : from.texts)) { endEdit(); return true }
+    setConflict(await readNow())
+    return false
+  })
+  const compareEdit = () => comparing ? setComparing(false) : void work(async () => { setConflict(await readNow()); setComparing(true); return false })
+  const loadFile = async (from: Pair) => {
+    if (text !== textFor(target, from) && !(await confirmDialog({ title: t('workspace:unsavedChanges'), message: t('rules:confirmReload'),
+      confirmLabel: t('workspace:reloadFromDisk'), danger: true }))) return
+    await work(async () => {
+      const now = await readNow(), next = target && now.targets.includes(target) ? target : now.defaultTarget
+      setEdited(now); setTarget(next); setText(textFor(next, now)); setConflict(null); setComparing(false)
+      return false
+    })
+  }
+  // 덮어쓸 파일과 밖에서 바뀐 파일을 보여 준다
+  const compared = edited && conflict && comparing ? (['codex', 'claude'] as const).filter(key =>
+    target === 'both' || key === (target === 'claude' ? 'claude' : 'codex') || conflict.texts[key] !== edited.texts[key]) : []
   const compare = async () => {
     if (text !== textFor(target, pair) && !(await confirmDialog({
       title: t('rules:compareAgain'), message: t('rules:compareConfirm'), confirmLabel: t('rules:reload')
@@ -93,10 +125,19 @@ export function RulePair({ signedIn, onDone, title, aiScope, pair, save, change,
           <input type="radio" checked={target === t} onChange={() => pick(t)} />{targetLabel(t, edited)}</label>)}</div>}
         {target === null && <p className="muted">{t('rules:chooseFile')}</p>}
         {target === 'both' && <p className="permission-warning">{t('rules:bothWarning')}</p>}
+        {conflict && <div className="notice" role="alert">{t('rules:changedOutside')}
+          <button type="button" aria-pressed={comparing} disabled={busy} onClick={compareEdit}>{t('workspace:compare')}</button>
+          <button type="button" disabled={busy} onClick={() => void saveEdit(edited, true)}>{t('workspace:overwrite')}</button>
+          <button type="button" disabled={busy} onClick={() => void loadFile(edited)}>{t('workspace:reloadFromDisk')}</button>
+        </div>}
+        {conflict && compared.map(key => { const name = key === 'codex' ? 'AGENTS.md' : 'CLAUDE.md'; return <div key={key} className="rules-comparison">
+          <p className="git-diff-path">{name} · {t('workspace:diskComparison')}</p>
+          <ComparisonEditor path={name} result={{ original: conflict.texts[key] ?? '', modified: text }} />
+        </div> })}
         <textarea className="rules-direct-editor" aria-label={title} value={text} disabled={target === null} onChange={e => setText(e.target.value)} />
         <div className="card-row">
-          <button disabled={busy || target === null} onClick={() => { if (target) void work(async () => { await save(text, target, edited.texts); setEdited(null) }) }}>{t('common:save')}</button>
-          <button disabled={busy} onClick={() => setEdited(null)}>{t('common:cancel')}</button>
+          <button disabled={busy || target === null} onClick={() => void saveEdit(edited)}>{t('common:save')}</button>
+          <button disabled={busy} onClick={endEdit}>{t('common:cancel')}</button>
         </div>
       </> : <>
         {empty && <p className="muted">{t('rules:addHint')}</p>}
@@ -187,7 +228,7 @@ export function RulesSettings({ signedIn, project, leadProvider, ref }: { signed
     <div hidden={selectedScope !== 'global'}>
     <p className="muted rule-scope">{t('rules:globalScope')}</p>
     <RulePair signedIn={signedIn} title={t('rules:globalRules')} aiScope="Global rules" pair={rules} restore={restore} projectId={null} reload={load} legacy={rules?.legacy}
-      save={async (text, target, expected) => { try { await api.invoke('rules.save', text, target, expected) } finally { await load() } }}
+      save={async (text, target, expected) => { try { return await api.invoke('rules.save', text, target, expected) } finally { await load() } }}
       change={async a => { await api.invoke('rules.change', a); await load() }} />
     <div className="rule-nested">
       <UsageRules key={`${project?.id ?? 'global'}:${usageRulesVersion}`} projectId={project?.id ?? null} leadProvider={leadProvider} onDirtyChange={setUsageDirty}
@@ -198,7 +239,7 @@ export function RulesSettings({ signedIn, project, leadProvider, ref }: { signed
     </div>
     </div>
     {project && <div hidden={selectedScope !== 'project'}><p className="muted rule-scope">{t('rules:projectScope')}</p><RulePair signedIn={signedIn} key={project.id} title={t('rules:projectTitle', { name: project.name })} aiScope={`Project rules · ${project.name}`} pair={projectRules[project.id] ?? null} restore={restore} projectId={project.id} reload={loadProject}
-      save={async (text, target, expected) => { try { await api.invoke('rules.saveProject', project.id, text, target, expected) } finally { await loadProject() } }}
+      save={async (text, target, expected) => { try { return await api.invoke('rules.saveProject', project.id, text, target, expected) } finally { await loadProject() } }}
       change={async a => { await api.invoke('rules.changeProject', project.id, a); await loadProject() }} /></div>}
     <WorkerRules key={teamRulesVersion} refreshVersion={teamRulesRefresh} onDirtyChange={setTeamDirty} />
     <details className="rule-option"><summary>{t('rules:howItWorks')}</summary>

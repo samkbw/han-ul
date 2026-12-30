@@ -116,20 +116,27 @@ export class Rules {
     events.emit('rules.changed', { scope: pair.scope })
   }
   /** 전역 규칙 저장. 저장할 곳은 지금 파일 상태에서 고를 수 있는 곳만 된다(state.ts) */
-  save(text: string, target: RuleTarget = 'codex', expected?: RuleTexts): void { this.saveTo(this.globalPair(), text, target, expected) }
-  saveProject(root: string, text: string, target: RuleTarget = 'codex', expected?: RuleTexts): void { this.saveTo(this.projectPair(root), text, target, expected) }
-  /** expected: 편집을 시작할 때 보여 준 내용. seen은 다른 창이 다시 읽어도 바뀌므로 편집한 창의 원본과 직접 비교한다 */
-  private saveTo(p: Pair, text: string, target: RuleTarget, expected?: RuleTexts): void {
+  save(text: string, target: RuleTarget = 'codex', expected?: RuleTexts | null): boolean { return this.saveTo(this.globalPair(), text, target, expected) }
+  saveProject(root: string, text: string, target: RuleTarget = 'codex', expected?: RuleTexts | null): boolean { return this.saveTo(this.projectPair(root), text, target, expected) }
+  /** expected: 편집을 시작할 때 보여 준 내용. 지금 파일과 다르면 쓰지 않고 false를 준다(seen은 다른 창이 다시 읽어도 바뀌어 쓰지 않음). null이면 사용자가 고른 덮어쓰기 */
+  private saveTo(p: Pair, text: string, target: RuleTarget, expected?: RuleTexts | null): boolean {
     if (typeof text !== 'string') throw new Error(t('ai:enterRules'))
     if (!RULE_TARGETS.includes(target)) throw new Error(t('ai:chooseRules'))
-    logOpSync('rules', `save ${p.scope} ${target}`, () => {
-      this.check(p.claude); this.check(p.codex)
-      if (expected) for (const key of ['claude', 'codex'] as const) {
-        if (read(p[key]) !== expected[key]) throw new Error(t('ai:externalChange', { file: p[key] }))
+    const saved = logOpSync('rules', `save ${p.scope} ${target}`, () => {
+      const now = this.pairTexts(p)
+      if (expected === undefined) { this.check(p.claude); this.check(p.codex) }
+      else {
+        if (expected && (now.claude !== expected.claude || now.codex !== expected.codex)) {
+          log.info('rules', `save ${p.scope} ${target} stopped: changed outside`)
+          return false
+        }
+        this.seen.set(p.claude, now.claude); this.seen.set(p.codex, now.codex)
       }
-      this.writeAll(p, saveTexts(read(p.claude), read(p.codex), p.importLine, text, target))
+      this.writeAll(p, saveTexts(now.claude, now.codex, p.importLine, text, target))
+      return true
     })
-    events.emit('rules.changed', { scope: p.scope })
+    if (saved) events.emit('rules.changed', { scope: p.scope })
+    return saved
   }
   /** 상태 바꾸기(합치기·원본 남김·따로 두기·겹친 줄 지우기). 쓰기 전 백업한다 */
   change(action: RuleAction): void { this.changePair(this.globalPair(), action) }
