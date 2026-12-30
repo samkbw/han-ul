@@ -1,4 +1,5 @@
 import './helpers/i18n'
+import { ChatComposerBuffer } from '../src/renderer/src/chatComposerBuffer'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
@@ -14,7 +15,11 @@ for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps 
   let current: { id: string } | undefined
   let nextDraft = 0
   const aliases = new Map([['created', 'provisional']])
+  const composerBuffer = new ChatComposerBuffer()
+  const composerKey = 'draft'
+  const composerBuffers = { current: new Map([[composerKey, composerBuffer]]) }
   const context = {
+    composerBuffer, composerKey, composerBuffers, conversationKey: (_: string, id: string) => aliases.get(id) ?? id,
     advanced, draftPanelKey: 'empty-0', draftPanelKeys: { current: new Map<string, string>() },
     selectedChatTab: { id: 'tab-1' },
     changeChatTabs: ({ conversation }: { conversation: { id: string } }) => { current = conversation },
@@ -36,6 +41,8 @@ for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps 
   onCreated({ id: 'created' })
   await Promise.resolve()
   assert.equal(current?.id, 'created')
+  assert.equal(composerBuffers.current.size, 1)
+  assert.equal(composerBuffers.current.get(advanced ? composerKey : 'provisional'), composerBuffer)
   assert.equal(chatPanelKey(current?.id), context.draftPanelKey)
   aliases.set('official', 'provisional')
   assert.equal(chatPanelKey('official'), context.draftPanelKey)
@@ -97,4 +104,33 @@ test('rekey after the first draft snapshot keeps the transcript while reading th
   assert.equal(context.snapshot, null)
   requests.shift()!.resolve({ version: 0, messages: [] })
   await switched
+})
+
+test('messenger buffers follow the view across rekeys and isolate projects, rooms and new drafts', () => {
+  const source = app.slice(app.indexOf('  const conversationKey ='), app.indexOf('  }, [composerKey])') + '  }, [composerKey])'.length)
+  const buffers = new Map<string, ChatComposerBuffer>()
+  const aliases = new Map<string, string>()
+  const open = new Function('context', `with (context) { return (draftProject, id, messengerRoom) => {
+    const conversation = id && { projectId: draftProject, id }
+    ${stripTypeScriptTypes(source)}
+    return composerBuffer
+  } }`)({
+    advanced: false, ChatComposerBuffer, composerBuffers: { current: buffers },
+    useMemo: (read: () => unknown) => read(), viewKey: (id: string) => aliases.get(id) ?? id
+  })
+  const original = open('p', 'first')
+  original.write('input', 'unsent')
+  original.write('attachments', [{ name: 'image.png' }])
+  aliases.set('official', 'first')
+  aliases.set('remote', 'first')
+  aliases.set('lead', 'first')
+  aliases.set('remote', 'former-session-1')
+  assert.equal(open('p', 'lead'), original)
+  assert.equal(open('p', 'official').read().attachments[0].name, 'image.png')
+  assert.equal(open('p', 'remote').read().input, '')
+  assert.equal(open('other', 'lead').read().input, '')
+  assert.equal(open('p', 'other').read().input, '')
+  open('p', null).write('input', 'new')
+  assert.equal(open('p', null, { id: 'schedule' }).read().input, '')
+  assert.equal(open('p', null).read().input, 'new')
 })

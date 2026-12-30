@@ -121,15 +121,6 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const waitingPermissions = useMemo(() => new Set(tabPermissions?.waiting), [tabPermissions?.waiting])
   const selectedPermission = conversation && tabPermissions?.conversationId === conversation.id ? tabPermissions.request : null
   const composerBuffers = useRef(new Map<string, ChatComposerBuffer>())
-  const composerBuffer = useMemo(() => {
-    if (!advanced || selectedChatTab === emptyChatTab) return undefined
-    const id = selectedChatTab.id
-    const existing = composerBuffers.current.get(id)
-    if (existing) return existing
-    const buffer = new ChatComposerBuffer()
-    composerBuffers.current.set(id, buffer)
-    return buffer
-  }, [advanced, selectedChatTab.id])
   const mini = useMiniConversation()
   // 이 창이 보이는 대화를 메인에 알린다(그 대화를 보고 있으면 알림을 띄우지 않음)
   useEffect(() => { api.invoke('window.viewing', conversation?.id ?? null).catch(e => console.error('[알림] 보는 대화 알리기 실패', errText(e))) }, [conversation?.id])
@@ -208,6 +199,20 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const [room, setRoom] = useState<MessengerView>('list')
   const [scheduleStart, setScheduleStart] = useState<{ roomId: string; conversationId: string; text: string }>()
   const [messengerRoom, setMessengerRoom] = useState<MessengerRoom | null>(null)
+  // 첫 답장 전에는 방별로, 이후에는 번호가 바뀌어도 유지되는 화면 키로 구분한다.
+  const conversationKey = (project: string, id: string) => JSON.stringify([project, 'chat', viewKey(id)])
+  const composerKey = advanced ? (selectedChatTab === emptyChatTab ? null : selectedChatTab.id)
+    : conversation ? conversationKey(conversation.projectId, conversation.id)
+    : draftProject && JSON.stringify([draftProject, 'draft', messengerRoom?.id ?? null])
+  const composerBuffer = useMemo(() => {
+    const id = composerKey
+    if (!id) return undefined
+    const existing = composerBuffers.current.get(id)
+    if (existing) return existing
+    const buffer = new ChatComposerBuffer()
+    composerBuffers.current.set(id, buffer)
+    return buffer
+  }, [composerKey])
   const [messengerTab, setMessengerTab] = useState<MessengerTab>('chat')
   const [requestedScheduleNotice, setRequestedScheduleNotice] = useState<{ key: string }>()
   useEffect(() => api.onOpenScheduleNotice(key => {
@@ -678,6 +683,10 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
       }
       else {
         keepDraftPanel()
+        if (composerKey && composerBuffer) {
+          composerBuffers.current.delete(composerKey)
+          composerBuffers.current.set(conversationKey(c.projectId, c.id), composerBuffer)
+        }
         setConversation(c); mini.open(); void pick(c)
         if (draftProject) void roomForCreated(messengerRoom, draftProject, c.id).then(setMessengerRoom).catch(e => onError(errText(e)))
       }
@@ -980,7 +989,12 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               : room === 'list'
               ? <MessengerList tab={messengerTab} onTab={setMessengerTab} projectId={workspace?.projectId ?? null} currentRoom={messengerRoom?.id ?? null}
                   onOpen={openMessengerRoom} onNew={newMiniConversation} onSend={text => startWith(text, true)}
-                  onDeleted={id => { mini.forget(id); if (messengerRoom?.conversationId === id) setMessengerRoom(null); if (id === conversation?.id) void pick(null) }} onError={onError}
+                  onDeleted={id => {
+                    if (workspace) composerBuffers.current.delete(conversationKey(workspace.projectId, id))
+                    mini.forget(id)
+                    if (messengerRoom?.conversationId === id) setMessengerRoom(null)
+                    if (id === conversation?.id) void pick(null)
+                  }} onError={onError}
                   tools={{ onAddonInput: (text, make) => startWith(text, false, make), provider: conversation?.provider ?? lead?.provider, accountId: conversation?.leadAccountId ?? undefined }} />
               : <div className="messenger-room-view">{miniSending && !conversation && <div role="status" className="muted">{translate('workspace:preparingSend')}</div>}{chat()}</div>}</StartWork.Provider>}</OpenCodePreview.Provider>
         })()}

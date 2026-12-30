@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore, type SetStateAction } from 'react'
-import type { Attachment } from '@shared/ipc-types'
-import type { LeadUsageNotice } from '@shared/leadUsage'
+import type { Attachment } from '../../shared/ipc-types'
+import type { LeadUsageNotice } from '../../shared/leadUsage'
 
 type ComposerFields = {
   making: string | null
