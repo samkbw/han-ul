@@ -1338,9 +1338,9 @@ declare module 'i18next' {
         "completedCount_other": "Completed {{count}}"
       },
       "notify": {
-        "reply": "New reply",
+        "reply": "{{name}} replied",
         "team": "AI team",
-        "taskDone": "{{worker}} finished: {{task}}",
+        "taskDone": "{{worker}} finished a task",
         "taskFailed": "{{worker}} failed: {{task}}",
         "question": "Question from teammate: {{question}}",
         "permission": "Permission request · {{requester}} · {{tool}}",
@@ -1353,7 +1353,6 @@ declare module 'i18next' {
         "attention": "Action required",
         "attentionIcon": "❗ Action required",
         "failedIcon": "⚠️ Task failed",
-        "doneIcon": "✅ All done",
         "leadAccount": "Lead ({{account}})",
         "workerAccount": "Teammate ({{account}}) · {{task}}",
         "windowTitle": "Han-ul Notifications"

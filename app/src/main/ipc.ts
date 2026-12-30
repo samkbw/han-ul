@@ -611,7 +611,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       if (!roomId) return undefined
       return {
         title: messenger.room(roomId).title ?? conversations.title(current) ?? t('ai:chat'),
-        preview: () => conversations.snapshot(current).messages.filter(m => m.role === 'lead' && m.text.trim()).pop()?.text,
+        preview: () => conversations.lastAnswer(current),
         open: () => opener.openMessengerRoom(roomId)
       }
     }, {

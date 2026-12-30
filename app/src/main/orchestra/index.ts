@@ -934,7 +934,7 @@ export class Orchestra {
       if (!exec) worker.busy = false
       await finish('status', () => this.setStatus(worker, status))
       await finish('idle', () => this.progress(worker, { t: 'idle', status: status === 'error' ? 'error' : status === 'done' ? 'done' : status === 'question' ? 'question' : 'stopped' }))
-      await finish('event', () => events.emit('task.finished', { conversationId: task.conversation_id, taskId: worker.task.id, status, title: worker.task.title, provider: worker.account?.provider, question: worker.question }))
+      await finish('event', () => events.emit('task.finished', { conversationId: task.conversation_id, taskId: worker.task.id, status, title: worker.task.title, accountId: worker.account?.id, question: worker.question }))
       // 도구로 이미 받았어도 대화에 넘긴다: 받은 턴이 취소·오류로 끝나면 대화가 자동 전달로 다시 보낸다
       if (!this.stopped) await finish('result', () => this.result(message))
       worker.busy = false

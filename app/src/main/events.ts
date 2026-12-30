@@ -4,7 +4,7 @@ import type { PermissionRequest } from './adapters/types'
 
 export interface AppEvents {
   'task.started': { conversationId: string; taskId: string }
-  'task.finished': { conversationId: string; taskId: string; status: string; title?: string; provider?: string; question?: string }
+  'task.finished': { conversationId: string; taskId: string; status: string; title?: string; accountId?: string; question?: string }
   'account.changed': { accountId: string }
   'rules.changed': { scope: 'global' | 'project' }
   'sessions.cleaned': { sessionIds: string[] }

@@ -1,7 +1,7 @@
 {
-  "reply": "답이 왔습니다",
+  "reply": "{{name}}의 답변이 왔습니다",
   "team": "AI 팀",
-  "taskDone": "{{worker}} 작업 끝: {{task}}",
+  "taskDone": "{{worker}}의 작업이 끝났습니다",
   "taskFailed": "{{worker}} 작업 실패: {{task}}",
   "question": "팀원 질문: {{question}}",
   "permission": "권한 요청 · {{requester}} · {{tool}}",
@@ -14,7 +14,6 @@
   "attention": "확인이 필요합니다",
   "attentionIcon": "❗ 확인 필요",
   "failedIcon": "⚠️ 작업 실패",
-  "doneIcon": "✅ 모두 끝남",
   "leadAccount": "리드({{account}})",
   "workerAccount": "팀원({{account}}) · {{task}}",
   "windowTitle": "한울 알림"

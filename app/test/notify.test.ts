@@ -19,7 +19,7 @@ function setup(over: Partial<NotifyDeps> = {}) {
     enabled: () => state.enabled, seen: () => state.active,
     activity: () => activity,
     show: (n, click) => { shown.push({ ...n, click }); return true },
-    conversationTitle: id => `대화-${id}`, conversationOfSession: s => (s === 's1' ? 'c1' : undefined),
+    conversationTitle: id => `대화-${id}`, accountName: id => ({ w1: '정리 담당', w2: 'Claude' })[id], leadName: () => '내 비서', lastAnswer: () => '**끝났습니다.**\n\n- 하나\n- 둘', conversationOfSession: s => (s === 's1' ? 'c1' : undefined),
     open: id => { opened.push(id) }, now: () => clock.t,
     later: (fn, ms) => { const t = { fn, at: clock.t + ms, dead: false }; timers.push(t); return () => { t.dead = true } },
     ...over
@@ -53,25 +53,26 @@ test('팀원 사용량에 따른 선택 대기은 창이 앞에 있어도 알리
 })
 test('총괄 답, 워커 끝·실패·질문, 권한 확인 문구', () => {
   const s = setup()
-  turn('c1'); s.advance(0); assert.deepEqual([s.shown[0].title, s.shown[0].body], ['✅ 모두 끝남', '대화-c1: 답이 왔습니다'])
-  events.emit('task.finished', { conversationId: 'c2', taskId: 't', status: 'done', title: '정리', provider: 'codex' })
-  events.emit('task.finished', { conversationId: 'c3', taskId: 't', status: 'error', title: '정리', provider: 'claude' })
+  turn('c1'); s.advance(0); assert.deepEqual([s.shown[0].title, s.shown[0].body], ['내 비서의 답변이 왔습니다', '끝났습니다. 하나 둘'])
+  events.emit('task.finished', { conversationId: 'c2', taskId: 't', status: 'done', title: '정리', accountId: 'w1' })
+  events.emit('task.finished', { conversationId: 'c3', taskId: 't', status: 'error', title: '정리', accountId: 'w2' })
   s.activity.questions = 1 // 답하지 않은 질문이 남아 있다
-  events.emit('task.finished', { conversationId: 'c4', taskId: 't', status: 'question', title: '정리', provider: 'claude', question: '어느 폴더에 둘까요?' })
-  events.emit('task.finished', { conversationId: 'c5', taskId: 't', status: 'cancelled', title: '정리', provider: 'claude' })
+  events.emit('task.finished', { conversationId: 'c4', taskId: 't', status: 'question', title: '정리', question: '어느 폴더에 둘까요?' })
+  events.emit('task.finished', { conversationId: 'c5', taskId: 't', status: 'cancelled', title: '정리' })
   permission('p')
   s.advance(0)
-  assert.deepEqual(s.shown.slice(1).map(n => n.body), ['대화-c2: Codex 작업 끝: 정리', '대화-c3: Claude 작업 실패: 정리', '대화-c4: 팀원 질문: 어느 폴더에 둘까요?', '권한 요청 · 리드(a) · Bash'])
+  assert.deepEqual(s.shown.slice(1).map(n => n.body), ['대화-c2: 정리 담당의 작업이 끝났습니다: 정리', '대화-c3: Claude 작업 실패: 정리', '대화-c4: 팀원 질문: 어느 폴더에 둘까요?', '권한 요청 · 리드(a) · Bash'])
 })
 test('같은 대화는 5초에 한 번, 마지막 것만 남는다', () => {
   const s = setup()
   turn('c1'); s.advance(0)
-  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'done', title: 'A', provider: 'codex' })
-  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'done', title: 'B', provider: 'codex' })
+  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'done', title: 'A' })
+  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'done', title: 'B', accountId: 'w1' })
   assert.equal(s.shown.length, 1)
   s.advance(4999); assert.equal(s.shown.length, 1)
-  s.advance(1); assert.deepEqual(s.shown.map(n => n.body), ['대화-c1: 답이 왔습니다', '대화-c1: Codex 작업 끝: B'])
-  events.emit('task.finished', { conversationId: 'c2', taskId: 't', status: 'done', title: 'C', provider: 'codex' })
+  s.advance(1); assert.deepEqual(s.shown.map(n => n.body), ['끝났습니다. 하나 둘', 'B'])
+  assert.equal(s.shown[1].title, '정리 담당의 작업이 끝났습니다')
+  events.emit('task.finished', { conversationId: 'c2', taskId: 't', status: 'done', title: 'C' })
   s.advance(0)
   assert.equal(s.shown.length, 3) // 다른 대화는 따로 센다
 })
@@ -91,13 +92,13 @@ test('진행 중인 중간 완료는 알리지 않고 모두 끝나면 알린다
   turn('c1')
   Object.assign(s.activity, { leads: 0, workers: 0 })
   s.advance(5000)
-  assert.equal(s.shown[0].title, '✅ 모두 끝남')
+  assert.equal(s.shown[0].title, '내 비서의 답변이 왔습니다')
 })
 test('고급 모드 탭의 완료 알림은 다른 탭에서 진행 중인 작업과 무관하다', () => {
   const s = setup({ tabRunning: id => id === 'finished' ? false : id === 'working' ? true : undefined })
   s.activity.workers = 1
   turn('working'); turn('basic'); turn('finished'); s.advance(0)
-  assert.deepEqual(s.shown.map(note => note.body), ['대화-finished: 답이 왔습니다'])
+  assert.deepEqual(s.shown.map(note => note.body), ['끝났습니다. 하나 둘'])
   s.shown[0].click()
   assert.deepEqual(s.opened, ['finished'])
 })
@@ -197,7 +198,7 @@ test('본문은 80자를 넘지 않는다', () => {
 test('실패는 다른 작업이 남아 있어도 바로 알리고, 보고 있는 대화는 알리지 않는다', () => {
   const s = setup({ seen: id => id === 'seen' })
   Object.assign(s.activity, { leads: 1 })
-  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'error', title: '정리', provider: 'codex' })
+  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'error', title: '정리' })
   s.advance(0)
   assert.equal(s.shown[0].title, '⚠️ 작업 실패')
   Object.assign(s.activity, { leads: 0 })
@@ -208,7 +209,7 @@ test('급한 알림은 묶음 대기 없이 바로 보내고, 보내기 전에 �
   const s = setup()
   turn('c1'); s.advance(0); assert.equal(s.shown.length, 1)
   s.advance(1000)
-  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'error', title: '정리', provider: 'codex' })
+  events.emit('task.finished', { conversationId: 'c1', taskId: 't', status: 'error', title: '정리' })
   s.advance(0); assert.equal(s.shown[1].title, '⚠️ 작업 실패')
   permission('p9', 's1')
   events.emit('permission.answered', { id: 'p9', answer: 'allow', reason: 'user' })
@@ -225,7 +226,7 @@ test('메신저 방 대화는 메시지 카드(방 제목·답 미리보기)로 
   s.shown[0].click(); assert.deepEqual(rooms, ['m1']); assert.deepEqual(s.opened, [])
   s.state.active = true; turn('m1'); s.advance(10000); assert.equal(s.shown.length, 1) // 보고 있으면 없음
   s.state.active = false; s.activity.leads = 0
-  turn('c1'); s.advance(10000); assert.equal(s.shown[1].title, '✅ 모두 끝남') // 본창 대화는 작업 카드
+  turn('c1'); s.advance(10000); assert.equal(s.shown[1].title, '내 비서의 답변이 왔습니다') // 본창 대화는 작업 카드
 })
 
 test('알림 창 충돌이나 닫힘 뒤 새 창에는 새 카드만 보낸다', () => {

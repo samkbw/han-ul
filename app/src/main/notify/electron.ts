@@ -11,6 +11,8 @@ import { showNotice } from './popup'
 /** conversations: 열린 대화의 제목·프로젝트(대화 표가 없다: 대화 = 공식 리드 세션) */
 export interface NotifyConversations {
   title(id: string): string | undefined
+  leadAccount(id: string): { id: string } | undefined
+  lastAnswer(id: string): string | undefined
   projectOf(id: string): string | undefined
   currentId(id: string): string
   openConversation(id: string): Conversation | undefined
@@ -19,6 +21,7 @@ export interface NotifyConversations {
 /** getWindow: 포커스된(마지막 포커스) 창, windowFor: 그 프로젝트를 보이는 창(여러 창), viewing: 그 창이 지금 보이는 대화 */
 export function startNotifier(db: DB, getWindow: () => BrowserWindow | null, conversations: NotifyConversations, windowFor: (projectId: string) => BrowserWindow | undefined = () => undefined, viewing: (win: BrowserWindow) => string | null = () => null, room?: NotifyDeps['room'], tabs?: { open(conversationId: string): boolean; running(conversationId: string): boolean | undefined; seen(conversationId: string): boolean }): Notifier {
   const live = (): BrowserWindow | null => { const w = getWindow(); return w && !w.isDestroyed() ? w : null }
+  const accountName = (id: string) => (db.prepare('SELECT name FROM accounts WHERE id=?').get(id) as { name: string } | undefined)?.name
   const notifier = new Notifier({
     enabled: () => getNotificationsEnabled(db),
     seen: conversationId => {
@@ -34,6 +37,9 @@ export function startNotifier(db: DB, getWindow: () => BrowserWindow | null, con
     tabSeen: id => tabs?.seen(id) ?? false,
     show: (note, onClick) => showNotice(note, onClick),
     conversationTitle: id => conversations.title(id) ?? t('common:chat'),
+    accountName,
+    leadName: id => { const lead = conversations.leadAccount(id); return lead && accountName(lead.id) },
+    lastAnswer: id => conversations.lastAnswer(id),
     // 리드 세션 번호 = 대화 번호. 워커 세션은 DB의 워커 줄에서 대화를 찾는다
     conversationOfSession: sessionId => conversations.title(sessionId) !== undefined ? conversations.currentId(sessionId)
       : (db.prepare('SELECT conversation_id AS id FROM sessions WHERE id=? OR provider_session_id=?').get(sessionId, sessionId) as { id: string } | undefined)?.id,

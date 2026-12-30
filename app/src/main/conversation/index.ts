@@ -891,6 +891,8 @@ export class Conversations {
   startedAt(id: string): number | undefined { return this.runningFor(id)?.startedAt }
   isTurnActive(id: string): boolean { return this.runningFor(id)?.active ?? false }
   /** 목록용으로 이미 메모리에 있는 공식 메시지만 사용한다. */
+  /** 마지막 리드 답변(알림에 쓴다) */
+  lastAnswer(id: string): string | undefined { return this.chatMessages(id).findLast(m => m.role === 'lead' && m.text.trim())?.text }
   latestMessagePreview(id: string): string | undefined {
     const visibleText = (message: Message) => (message.role === 'lead' || message.role === 'user') && !!message.text.trim()
     const live = this.runningFor(id)?.items.findLast(visibleText)
