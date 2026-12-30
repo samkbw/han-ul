@@ -256,7 +256,7 @@ declare module 'i18next' {
         "blockedAccount": "{{name}} reached a limit ({{reason}}). {{message}}",
         "overlap": "Two tasks edited the same files: {{files}} (tasks: {{first}}, {{second}})",
         "cleanupTasks": "Finish or stop assigned tasks before clearing.",
-        "keepTeam": "Continue team mode when all teammates reach {{percent}}%",
+        "keepTeam": "Keep team mode if all teammates reach {{percent}}%",
         "keepOn": "on. Han-ul will keep assigning tasks to teammates past the usage limit.",
         "keepOff": "off. Han-ul will again stop assigning tasks to teammates at the set usage limit.",
         "connected": "Team: {{total}} AI",

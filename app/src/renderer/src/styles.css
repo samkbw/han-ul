@@ -555,7 +555,7 @@ details.chat-activity { cursor: default; }
   flex-wrap: wrap;
   reading-flow: flex-visual;
 }
-.composer-bar[data-provider="claude"][data-fit-stage="2"] > .composer-models { order: 1; flex: 0 0 100%; }
+.composer-bar[data-provider="claude"][data-fit-stage="2"] > .composer-models { order: 1; flex: 0 0 100%; min-width: 0; }
 .composer-bar[data-provider="claude"][data-fit-stage="2"] > .composer-permission:has(select):not([data-icon-only]) {
   flex: 1 1 0;
   min-width: 0;
@@ -564,8 +564,10 @@ details.chat-activity { cursor: default; }
 .composer-bar[data-provider="claude"][data-fit-stage="2"] .composer-permission :is(.select-label, select) { min-width: 0; }
 .composer-bar[data-provider="claude"][data-fit-stage="2"] .composer-models .composer-select { flex-shrink: 1; min-width: 0; }
 .composer-bar[data-provider="claude"][data-fit-stage="2"] .composer-models :is(.select-label, select, .model-trigger) { min-width: 0; }
+.composer-bar[data-provider="claude"][data-fit-stage="2"] :is(.composer-select, .model-select):has(> .muted, > .model-select > .muted) { flex-grow: 1; }
 .composer-bar[data-provider="claude"][data-fit-stage="2"] .model-select > .muted {
-  min-width: 0;
+  flex-grow: 1;
+  width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
