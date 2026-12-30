@@ -324,3 +324,32 @@ test('the selected tab alone shows permissions, and closed tabs leave requests i
   assert.deepEqual(await Promise.all([visible, withoutTab]), ['deny', 'deny'])
   assert.deepEqual(win.permissions?.waiting, [])
 })
+
+test('a new chat left for another conversation comes back in the same tab until it becomes a conversation', async () => {
+  const { tabs, first, official, create } = fixture()
+  const a = conversation('a'), b = conversation('b'), sent = conversation('sent')
+  official.set('a', a); official.set('b', b)
+  const draft = (await tabs.restore(first, 'project', true, false))!.selectedTabId
+  const open = (value: Conversation | null) => tabs.change(first, 'project', { type: 'open', conversation: value })!
+  assert.equal(open(null).selectedTabId, draft)
+  const left = open(a)
+  assert.notEqual(left.selectedTabId, draft)
+  assert.equal(left.tabs[0].draftId, draft)
+  open(b)
+  tabs.remove(first.id)
+  const restored = (await create().restore(first, 'project', true, false))!
+  assert.equal(restored.tabs[0].draftId, draft)
+  await tabs.restore(first, 'project', true, false)
+  assert.equal(open(null).selectedTabId, draft)
+
+  const created = tabs.change(first, 'project', { type: 'open', conversation: sent, origin: { tabId: draft, conversationId: null, created: true } })!
+  assert.equal(created.selectedTabId, draft)
+  assert.equal(created.tabs[0].draftId, undefined)
+  const next = open(null).selectedTabId
+  assert.notEqual(next, draft)
+
+  open(a)
+  const late = tabs.change(first, 'project', { type: 'open', conversation: conversation('late'), origin: { tabId: next, conversationId: null, created: true } })!
+  assert.equal(late.tabs[0].conversation?.id, 'a')
+  assert.equal(late.tabs[0].draftId, undefined)
+})

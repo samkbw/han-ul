@@ -175,11 +175,13 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     const previous = previousChatTabs.current
     previousChatTabs.current = chatTabs
     if (!previous || !chatTabs || previous.projectId !== chatTabs.projectId) return
-    const closed = previous.tabs.filter(tab => !chatTabs.tabs.some(current => current.id === tab.id))
-    closed.forEach(tab => composerBuffers.current.delete(tab.id))
-    if (closed.some(tab => draftLeads.has(tab.id))) setDraftLeads(current => {
+    const draftIds = (tabs: ChatTab[]) => tabs.flatMap(tab => tab.draftId ? [tab.id, tab.draftId] : [tab.id])
+    const kept = new Set(draftIds(chatTabs.tabs))
+    const closed = draftIds(previous.tabs).filter(id => !kept.has(id))
+    closed.forEach(id => composerBuffers.current.delete(id))
+    if (closed.some(id => draftLeads.has(id))) setDraftLeads(current => {
       const remaining = new Map(current)
-      closed.forEach(tab => remaining.delete(tab.id))
+      closed.forEach(id => remaining.delete(id))
       return remaining
     })
   }, [chatTabs, draftLeads])
@@ -202,8 +204,16 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   const [messengerRoom, setMessengerRoom] = useState<MessengerRoom | null>(null)
   // 첫 답장 전에는 방별로, 이후에는 번호가 바뀌어도 유지되는 화면 키로 구분한다.
   const conversationKey = (project: string, id: string) => JSON.stringify([project, 'chat', viewKey(id)])
-  const composerKey = advanced ? (selectedChatTab === emptyChatTab ? null : selectedChatTab.id)
-    : conversation ? conversationKey(conversation.projectId, conversation.id)
+  // 새 대화가 실제 대화가 되면 쓰던 글도 그 대화로 옮긴다. 그 대화를 이미 열어 글 자리가 있으면 덮지 않고 새 대화에 남긴다
+  const moveDraft = (key: string, c: Conversation): boolean => {
+    const target = conversationKey(c.projectId, c.id)
+    if (composerBuffers.current.has(target)) return false
+    const buffer = composerBuffers.current.get(key)
+    if (buffer) { composerBuffers.current.delete(key); composerBuffers.current.set(target, buffer) }
+    return true
+  }
+  const composerKey = conversation ? conversationKey(conversation.projectId, conversation.id)
+    : advanced ? (selectedChatTab === emptyChatTab ? null : selectedChatTab.id)
     : draftProject && JSON.stringify([draftProject, 'draft', messengerRoom?.id ?? null])
   const composerBuffer = useMemo(() => {
     const id = composerKey
@@ -380,6 +390,11 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     }
   }, [advanced, changeChatTabs, onError])
 
+  /** 첫 메시지까지 되돌린 글로 새 대화를 연다. 이 탭에 쓰다 만 새 대화 글이 있으면 덮지 않게 새 탭에 연다 */
+  const openRewound = () => {
+    const kept = selectedChatTab.draftId ? composerBuffers.current.get(selectedChatTab.draftId)?.read() : undefined
+    void changeChatTabs({ type: 'open', conversation: null, ...((kept?.input || kept?.attachments.length) && { newTab: true }) })
+  }
   const openMiniConversation = async (c: Conversation, target?: MessengerRoom) => {
     const started = performance.now()
     const seq = ++restoreSeq.current
@@ -684,20 +699,16 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         if (!advanced) setDraftPanelNumber(number => number + 1)
         console.info(`[대화] ${advanced ? '본창' : '미니'} 초안에서 대화로 전환 ${c.id} (화면 유지)`)
       }
+      const moved = !!composerKey && moveDraft(composerKey, c)
+      if (moved) keepDraftPanel()
       if (advanced) {
-        keepDraftPanel()
-        void changeChatTabs({ type: 'open', conversation: c, origin: { tabId: selectedChatTab.id, conversationId: null } }, draftProject)
+        void changeChatTabs({ type: 'open', conversation: c, origin: { tabId: selectedChatTab.id, conversationId: null, ...(moved && { created: true }) } }, draftProject)
         setDraftLeads(previous => {
           const next = new Map(previous); next.delete(selectedChatTab.id); return next
         })
         setListVersion(v => v + 1)
       }
       else {
-        keepDraftPanel()
-        if (composerKey && composerBuffer) {
-          composerBuffers.current.delete(composerKey)
-          composerBuffers.current.set(conversationKey(c.projectId, c.id), composerBuffer)
-        }
         setConversation(c); mini.open(); void pick(c)
         if (draftProject) void roomForCreated(messengerRoom, draftProject, c.id).then(setMessengerRoom).catch(e => onError(errText(e)))
       }
@@ -968,7 +979,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         </FollowGit.Provider>
         {(() => {
           const chat = (headerActions?: React.ReactNode) => <ConversationLinkScope.Provider value={linkScope}><ChatPanel sendText={sendText} key={conversation ? chatPanelKey(conversation.id) : draftPanelKey} conversation={conversation} conversationViewKey={conversation && viewKey(conversation.id)} onFile={openFile} draft={draft} composerBuffer={composerBuffer} headerActions={headerActions} empty={!advanced && messengerRoom?.kind === 'schedule' && lead ? <div className="chat-empty"><p className="muted">{translate('workspace:scheduleReplyHint')}</p></div> : basicEmpty}
-            onNew={advanced ? () => void pick(null) : newMiniConversation} onOpen={advanced ? pick : c => { void openMiniConversation(c).catch(e => onError(errText(e))) }} getIdeContext={fileModels.getCodexIdeContext}
+            onNew={advanced ? openRewound : newMiniConversation} onOpen={advanced ? pick : c => { void openMiniConversation(c).catch(e => onError(errText(e))) }} getIdeContext={fileModels.getCodexIdeContext}
             mini={advanced ? undefined : {
               replyOpen, onDraftSending: setMiniSending,
               toolPanel: miniToolPanel, onToolPanel: setMiniToolPanel, projectId: conversation?.projectId ?? draftProject,
@@ -994,7 +1005,10 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
               onNewTab={() => { void changeChatTabs({ type: 'open', conversation: null, newTab: true }) }}
               onCloseTab={tabId => draftProject ? changeChatTabs({ type: 'close', tabId }, draftProject) : Promise.resolve(false)}
               onComplete={completeConversation}
-              onCliResume={(c, tabId, previousConversationId) => { void changeChatTabs({ type: 'open', conversation: c, origin: { tabId, conversationId: previousConversationId ?? null } }, c.projectId) }}>{chat}</ChatColumn>
+              onCliResume={(c, tabId, previousConversationId) => {
+                const created = !previousConversationId && moveDraft(tabId, c)
+                void changeChatTabs({ type: 'open', conversation: c, origin: { tabId, conversationId: previousConversationId ?? null, ...(created && { created }) } }, c.projectId)
+              }}>{chat}</ChatColumn>
           </ResultDiff.Provider></SavedAddonPage.Provider>
             : <StartWork.Provider value={startSchedule}>{room === 'list' && roomOnly ? <div className="skeleton-lines chat-skeleton"><span /><span /></div>
               : room === 'list'

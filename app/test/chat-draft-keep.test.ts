@@ -12,6 +12,7 @@ const panel = readFileSync(new URL(renderer + 'components/ChatPanel.tsx', import
 for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps the draft panel key only for the created conversation`, async () => {
   const panelKey = app.match(/  const chatPanelKey = .*$/m)![0]
   const onCreatedSource = app.slice(app.indexOf('    onCreated: c => {'), app.indexOf('\n  } : null\n  const basicEmpty'))
+  const moveDraft = app.slice(app.indexOf('  const moveDraft ='), app.indexOf('  const composerKey ='))
   let current: { id: string } | undefined
   let nextDraft = 0
   const aliases = new Map([['created', 'provisional']])
@@ -34,7 +35,7 @@ for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps 
     })
   }
   const create = new Function('context', `with (context) {
-    ${stripTypeScriptTypes(panelKey)}
+    ${stripTypeScriptTypes(panelKey + '\n' + moveDraft)}
     return { chatPanelKey, ${onCreatedSource} }
   }`)
   const { chatPanelKey, onCreated } = create(context)
@@ -42,12 +43,18 @@ for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps 
   await Promise.resolve()
   assert.equal(current?.id, 'created')
   assert.equal(composerBuffers.current.size, 1)
-  assert.equal(composerBuffers.current.get(advanced ? composerKey : 'provisional'), composerBuffer)
+  assert.equal(composerBuffers.current.get('provisional'), composerBuffer)
   assert.equal(chatPanelKey(current?.id), context.draftPanelKey)
   aliases.set('official', 'provisional')
   assert.equal(chatPanelKey('official'), context.draftPanelKey)
   assert.equal(chatPanelKey('other'), 'other')
   assert.equal(nextDraft, advanced ? 0 : 1)
+  const opened = new ChatComposerBuffer(), draft = new ChatComposerBuffer()
+  composerBuffers.current.set('opened', opened).set(composerKey, draft)
+  onCreated({ id: 'opened' })
+  assert.equal(composerBuffers.current.get('opened'), opened)
+  assert.equal(composerBuffers.current.get(composerKey), draft)
+  assert.equal(chatPanelKey('opened'), 'opened')
   assert.match(app, /key=\{conversation \? chatPanelKey\(conversation.id\) : draftPanelKey\}/)
 })
 
@@ -133,4 +140,25 @@ test('messenger buffers follow the view across rekeys and isolate projects, room
   open('p', null).write('input', 'new')
   assert.equal(open('p', null, { id: 'schedule' }).read().input, '')
   assert.equal(open('p', null).read().input, 'new')
+})
+
+test('main window drafts belong to the conversation, and to the tab only before a conversation exists', () => {
+  const source = app.slice(app.indexOf('  const conversationKey ='), app.indexOf('  }, [composerKey])') + '  }, [composerKey])'.length)
+  const buffers = new Map<string, ChatComposerBuffer>()
+  const emptyChatTab = { id: 'empty' }
+  const open = new Function('context', `with (context) { return (selectedChatTab, id) => {
+    const conversation = id && { projectId: 'p', id }
+    ${stripTypeScriptTypes(source)}
+    return composerBuffer
+  } }`)({
+    advanced: true, draftProject: 'p', messengerRoom: null, emptyChatTab, ChatComposerBuffer, composerBuffers: { current: buffers },
+    useMemo: (read: () => unknown) => read(), viewKey: (id: string) => id
+  })
+  open({ id: 'tab-1' }, 'a').write('input', 'unsent')
+  assert.equal(open({ id: 'tab-2' }, 'b').read().input, '')
+  assert.equal(open({ id: 'tab-3' }, 'a').read().input, 'unsent')
+  open({ id: 'tab-1' }, null).write('input', 'new')
+  assert.equal(open({ id: 'tab-2' }, null).read().input, '')
+  assert.equal(open({ id: 'tab-1' }, null).read().input, 'new')
+  assert.equal(open(emptyChatTab, null), undefined)
 })

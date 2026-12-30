@@ -6,15 +6,18 @@ type ComposerFields = {
   making: string | null
   input: string
   attachments: Attachment[]
+  sending: boolean
   leadUsagePrompt: { notice: LeadUsageNotice; submitted?: { text: string; attachments: Attachment[] } } | null
 }
 
-const empty: ComposerFields = { making: null, input: '', attachments: [], leadUsagePrompt: null }
+const empty: ComposerFields = { making: null, input: '', attachments: [], sending: false, leadUsagePrompt: null }
 const emptyRead = () => empty
 const emptySubscribe = () => () => undefined
 
-/** 탭이 화면에서 잠시 빠져도 작성 중인 입력과 전송 선택은 그 탭에 남는다. */
+/** 탭이 화면에서 잠시 빠져도 작성 중인 입력과 전송 선택은 그 대화(새 대화는 그 탭)에 남는다. */
 export class ChatComposerBuffer {
+  /** 보내는 중에 다른 대화에 다녀와도 같은 글을 두 번 보내지 않게 글과 함께 둔다 */
+  readonly sendInFlight = { current: false }
   private state = empty
   private readonly listeners = new Set<() => void>()
 

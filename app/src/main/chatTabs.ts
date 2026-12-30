@@ -5,7 +5,7 @@ import { combineWorkActivity, workActivityLabel, type Conversation, type WorkAct
 import { log, logOp, logOpSync } from './log'
 import type { RoutedWindow, WindowRegistry } from './windowRegistry'
 
-type SavedTab = { id: string; session: ChatSession | null }
+type SavedTab = { id: string; session: ChatSession | null; draftId?: string }
 export type SavedChatTabs = { selectedTabId: string; tabs: SavedTab[] }
 type Workspace<W> = { window: W; state: ChatTabsState; persist: boolean }
 type Restoration = { projectId: string; result?: Promise<ChatTabsState | null> }
@@ -98,12 +98,12 @@ export class ChatTabs<W extends RoutedWindow> {
       const last = !saved && useLast ? await this.store.last(projectId) : null
       if (win.isDestroyed() || this.registry.projectOf(win) !== projectId || this.restoring.get(win.id) !== attempt) return null
       const keys = new Set<string>()
-      const tabs = entries?.flatMap(({ id, session, conversation }) => {
+      const tabs = entries?.flatMap(({ id, session, conversation, draftId }) => {
         if (!conversation) return session ? [] : [{ ...newTab(), id }]
         const key = sessionKey(conversation)
         if (keys.has(key) || this.owner(key)) return []
         keys.add(key)
-        return [{ ...this.toTab(conversation), id }]
+        return [{ ...this.toTab(conversation), id, draftId }]
       }) ?? (last && !this.owner(last.id) ? [this.toTab(last)] : [])
       if (!tabs.length) tabs.push(newTab())
       const selected = tabs.find(tab => tab.id === saved?.selectedTabId) ?? tabs[0]
@@ -138,6 +138,8 @@ export class ChatTabs<W extends RoutedWindow> {
       const { conversation, origin } = action
       if (conversation && conversation.projectId !== projectId) throw new Error(t('main:wrongProject'))
       const target = tabs.find(tab => tab.id === (origin?.tabId ?? selectedTabId))
+      if (origin?.created && (!target || target.conversation)) return this.commit(workspace,
+        tabs.map(tab => tab.draftId === origin.tabId ? { ...tab, draftId: undefined } : tab), selectedTabId, true, false)
       if (!target || (origin && (target.conversation?.id ?? null) !== origin.conversationId)) return workspace.state
       const owner = conversation ? this.owner(conversation.id) : undefined
       if (owner) {
@@ -147,7 +149,8 @@ export class ChatTabs<W extends RoutedWindow> {
       }
       const newValue = this.toTab(conversation)
       if (action.newTab) return this.commit(workspace, [...tabs, newValue], newValue.id)
-      const replacement = origin ? { ...newValue, id: target.id } : newValue
+      const draftId = origin?.created ? undefined : target.conversation ? target.draftId : target.id
+      const replacement = conversation ? { ...newValue, id: origin ? target.id : newValue.id, draftId } : { ...newValue, id: draftId ?? newValue.id }
       const selected = selectedTabId === target.id ? replacement.id : selectedTabId
       return this.commit(workspace, tabs.map(tab => tab === target ? replacement : tab), selected)
     })
@@ -223,8 +226,8 @@ export class ChatTabs<W extends RoutedWindow> {
     if (acknowledge) tabs = tabs.map(tab => tab.id === selectedTabId && tab.unread ? { ...tab, unread: 0 } : tab)
     if (save && workspace.persist) this.store.write(projectId, {
       selectedTabId,
-      tabs: tabs.map(({ id, conversation }) => ({
-        id, session: conversation ? { id: conversation.id, provider: conversation.provider, leadAccountId: conversation.leadAccountId } : null
+      tabs: tabs.map(({ id, conversation, draftId }) => ({
+        id, draftId, session: conversation ? { id: conversation.id, provider: conversation.provider, leadAccountId: conversation.leadAccountId } : null
       }))
     })
     const state = { projectId, revision: ++this.revision, tabs, selectedTabId }

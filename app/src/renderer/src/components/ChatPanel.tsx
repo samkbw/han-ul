@@ -246,8 +246,9 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     if (paths.length) attach(() => api.invoke('attachments.paths', paths))
   }
   const [error, setError] = useState('')
-  const [sending, setSending] = useState(false)
-  const sendInFlight = useRef(false)
+  const [sending, setSending] = useComposerField(composerBuffer, 'sending')
+  const localSendInFlight = useRef(false)
+  const sendInFlight = composerBuffer?.sendInFlight ?? localSendInFlight
   // 본체가 대기 내용을 알리기 전까지 입력창 위에 제출한 글을 보인다.
   const [pendingSend, setPendingSend] = useState<string | null>(null)
   const [draftSubmission, setDraftSubmission] = useState<string | null>(null)
@@ -386,7 +387,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
       setTeamMode(null); setSnapshot(null); setError(''); setSwitchTo(null); setCodexRemoteOpen(false); setCommandMenuOpen(false)
       if (!switchingSend.current) {
         if (!composerBuffer || appliedPrefill.current.text) setInput(appliedPrefill.current.text)
-        setSending(false)
+        if (!composerBuffer) setSending(false)
       }
       if (!switchingSend.current && externalSend.current?.waiting) closeLeadUsage()
       else if (!composerBuffer) setLeadUsagePrompt(null)
@@ -949,7 +950,7 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     } finally {
       miniDraft?.onDraftSending(false)
       onDraftSending?.(false)
-      if (isSendingView()) setSending(false)
+      if (composerBuffer || isSendingView()) setSending(false)
       switchingSend.current = false
       sendInFlight.current = false
     }

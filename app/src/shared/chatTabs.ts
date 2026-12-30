@@ -8,6 +8,8 @@ export const sessionKey = (session: ChatSession): string => session.id
 export interface ChatTab {
   id: string
   conversation: Conversation | null
+  /** 이 탭에서 쓰다 만 새 대화의 탭 번호. 다시 새 대화를 열면 이 번호로 돌아간다 */
+  draftId?: string
   active: boolean
   workActivity?: WorkActivity
   unread: number
@@ -21,6 +23,6 @@ export interface ChatTabsState {
 }
 
 export type ChatTabAction =
-  | { type: 'open'; conversation: Conversation | null; newTab?: true; origin?: { tabId: string; conversationId: string | null } }
+  | { type: 'open'; conversation: Conversation | null; newTab?: true; origin?: { tabId: string; conversationId: string | null; created?: true } }
   | { type: 'select'; tabId: string }
   | { type: 'close'; tabId: string }
