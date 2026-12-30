@@ -818,7 +818,8 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
     if (!conversationId) return
     try {
       const restored = await api.invoke('chat.cancelFollowup', conversationId, id, edit, sessionId)
-      if (restored && inputSession.current.conversationId === conversationId && inputSession.current.sessionId === sessionId && (mounted.current || composerBuffer)) {
+      // 이미 대기에서 빠졌으므로 그 사이 리드나 보는 대화가 바뀌었어도 이 대화의 입력칸에 돌려놓는다
+      if (restored && (composerBuffer || (mounted.current && inputSession.current.conversationId === conversationId))) {
         restoreSubmittedInput(restored.text, restored.attachments)
       }
     } catch (error) {

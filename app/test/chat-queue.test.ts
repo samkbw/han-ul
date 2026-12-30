@@ -267,3 +267,23 @@ for (const ending of ['answered', 'cancelled'] as const) test(`a message sent du
     assert.equal(users().length, 2)
   } finally { await f.cleanup() }
 })
+
+test('a queued message taken back for editing is returned even if the lead changes meanwhile', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService()
+    const { id } = service.create(f.project.id, '', 'codex')
+    await service.send(id, '첫 말')
+    await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+    const session = f.adapters.codex.sessions[0]
+    session.emit({ t: 'done', text: '답' })
+    await waitFor(() => !service.snapshot(id).active)
+    const draft = { text: '대기 글', attachments: [{ path: f.project.path, name: 'folder', kind: 'folder' as const, size: 0 }] }
+    let deleted!: (value: typeof draft) => void
+    Object.assign(session, { deleteFollowup: () => new Promise(resolve => { deleted = resolve }) })
+    const edit = service.cancelFollowup(id, 'item', true, service.snapshot(id).sessionId)
+    await service.switchLead(id, 'claude', 'default', undefined, true)
+    deleted(draft)
+    assert.deepEqual(await edit, draft)
+  } finally { await f.cleanup() }
+})

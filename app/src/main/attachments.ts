@@ -34,6 +34,28 @@ export function outsideRoot(file: string, root: string): boolean {
 export function attachmentBlock(text: string, items: Attachment[], _root: string): string {
   return [text, items.length ? '[HANUL:attachments]' + JSON.stringify(items.map(a => a.path)) : ''].filter(Boolean).join('\n\n')
 }
+/** 그림으로 보낼 수 있는 파일인지. 기록의 첨부는 이름만으로 그림이라 적혀 있어 보낼 때와 같은 기준으로 다시 본다 */
+export function sendableImage(file: string): boolean {
+  const stat = statSync(file, { throwIfNoEntry: false })
+  return !!stat?.isFile() && path.extname(file).toLowerCase() in mime && stat.size <= MAX_IMAGE_BYTES
+}
+/** 지시에 경로 전체가 적힌 첨부만 고른다. 다른 파일 경로의 앞부분으로만 나온 것은 뺀다 */
+export function mentionedAttachments<T extends { path: string }>(text: string, items: T[]): T[] {
+  const spans = items.flatMap(item => {
+    // JSON으로 적은 경로는 역슬래시가 두 개다
+    const forms = new Set([item.path, JSON.stringify(item.path).slice(1, -1)])
+    return [...forms].flatMap(form => {
+      const found: { item: T; start: number; end: number }[] = []
+      for (let start = text.indexOf(form); start >= 0; start = text.indexOf(form, start + 1)) {
+        const end = start + form.length
+        if (!/^(?:\w|[-.\\/]\w)/.test(text.slice(end, end + 2))) found.push({ item, start, end })
+      }
+      return found
+    })
+  })
+  return items.filter(item => spans.some(span => span.item === item &&
+    !spans.some(other => other.start === span.start && other.end > span.end)))
+}
 export function prepareAttachments(items: Attachment[], userData: string, thumbnail: (data: string) => string = () => '', conversationId?: string) {
   checkLimits(items)
   const temporary: string[] = []

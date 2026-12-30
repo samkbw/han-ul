@@ -5,7 +5,7 @@ import { MessengerRooms } from '../messenger/rooms'
 import { echoMessages } from '../transcript'
 import { withCodexAgentStates } from '../adapters/types'
 import { splitScheduleReply } from '../../shared/messenger'
-import { attachmentBlock, outsideRoot, prepareAttachments, imageDelivery, type ImageInput } from '../attachments'
+import { attachmentBlock, mentionedAttachments, outsideRoot, prepareAttachments, sendableImage, imageDelivery, type ImageInput } from '../attachments'
 import type { Attachment, Conversation, LeadTransition, LeadTransitionEvent, WorkActivity, WorkActivityEvent } from '../../shared/ipc-types'
 import { applyEchoMessages, applyTranscriptEvent, combineWorkActivity, mergeTranscript, noticeLine, workActivityLabel } from '../../shared/ipc-types'
 import { TurnTiming, turnTiming } from '../adapters/timing'
@@ -194,8 +194,14 @@ export class Conversations {
       return 'The lead will switch after this turn. Finish your current reply.'
     }
     this.orchestra.requestId = id => this.requestId(id)
-    this.orchestra.workerImages = (id, prompt) => [...this.runningFor(id)?.workerImageAttachments?.values() ?? []]
-      .filter(image => prompt.includes(JSON.stringify(image.path)) || prompt.includes(image.path))
+    this.orchestra.workerImages = (id, prompt) => {
+      // 앱을 다시 켜기 전에 붙인 그림은 공식 기록의 사용자 메시지에서 찾는다
+      const images = new Map<string, Attachment>()
+      for (const message of this.chatMessages(id)) if (message.role === 'user')
+        for (const file of message.attachments ?? []) if (file.kind === 'image') images.set(file.path, file)
+      for (const [file, image] of this.runningFor(id)?.workerImageAttachments ?? []) images.set(file, image)
+      return mentionedAttachments(prompt, [...images.values()]).filter(image => sendableImage(image.path))
+    }
     this.orchestra.resolve = id => this.aliases.resolve(id)
     this.accounts.cancelQuestions = id => this.orchestra.cancelAccountQuestions(id)
     this.orchestra.lookup = id => { const ref = this.refs.get(id); return ref ? { cwd: ref.cwd, leadId: ref.account.id, projectId: ref.projectId, sessionId: ref.sessionId } : undefined }
@@ -1056,7 +1062,8 @@ export class Conversations {
     } else {
       restored = await session.deleteFollowup?.(itemId, edit)
     }
-    if (this.runningFor(id)?.session === session && this.refs.get(id)?.sessionId === sessionId) return restored
+    // 이미 대기에서 뺐으므로 그 사이 리드가 바뀌었어도 돌려준다
+    return restored
   }
   async sendNow(id: string, itemId: string, sessionId?: string | null) {
     const session = this.runningFor(id)?.session

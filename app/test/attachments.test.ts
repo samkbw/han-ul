@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { attachmentBlock, checkLimits, claudeContent, codexInput, fileAttachment, imageDelivery, MAX_IMAGE_BYTES, prepareAttachments } from '../src/main/attachments'
+import { attachmentBlock, checkLimits, claudeContent, codexInput, fileAttachment, imageDelivery, MAX_IMAGE_BYTES, mentionedAttachments, prepareAttachments, sendableImage } from '../src/main/attachments'
 import { readAttachmentImage } from '../src/main/attachments/preview'
 import { fixture, waitFor } from './fakes'
 import type { Attachment } from '../src/shared/ipc-types'
@@ -129,5 +129,54 @@ test('cancelling an image turn preserves the owned PNG and its session path', as
     await service.cancel(conv.id)
     await waitFor(() => !service.snapshot(conv.id).active && existsSync(attachment.path))
     assert.equal(service.snapshot(conv.id).messages[0].attachments![0].path, attachment.path)
+  } finally { await f.cleanup() }
+})
+
+test('only attachments whose whole path is mentioned are chosen', () => {
+  const at = (name: string) => ({ path: 'C:\\그림 폴더\\' + name })
+  const a = at('a.png'), backup = at('a.png.backup.png'), spaced = at('a.png (2).png')
+  const items = [a, backup, spaced]
+  const pick = (text: string) => mentionedAttachments(text, items)
+  assert.deepEqual(pick(`${backup.path} 만 봐 줘`), [backup])
+  assert.deepEqual(pick(`${spaced.path} 만 봐 줘`), [spaced])
+  assert.deepEqual(pick(`${a.path}를 봐 줘`), [a])
+  assert.deepEqual(pick(`See ${a.path}.`), [a])
+  assert.deepEqual(pick(`[HANUL:attachments]${JSON.stringify([a.path, backup.path])}`), [a, backup])
+  assert.deepEqual(mentionedAttachments(backup.path, [a]), [])
+  assert.deepEqual(pick(`${a.path}->설명`), [a])
+  assert.deepEqual(pick(`${a.path}-2.png`), [])
+  assert.deepEqual(pick('그림 없음'), [])
+})
+
+test('only files that can be sent as images count as images', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'hanul-sendable-'))
+  try {
+    const make = (name: string, size: number) => { const file = path.join(dir, name); writeFileSync(file, Buffer.alloc(size)); return file }
+    assert.equal(sendableImage(make('ok.png', 10)), true)
+    assert.equal(sendableImage(make('large.png', MAX_IMAGE_BYTES + 1)), false)
+    assert.equal(sendableImage(make('old.bmp', 10)), false)
+    mkdirSync(path.join(dir, 'folder.png'))
+    assert.equal(sendableImage(path.join(dir, 'folder.png')), false)
+    assert.equal(sendableImage(path.join(dir, 'missing.png')), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('images attached before a restart still reach a Codex teammate', async () => {
+  const f = fixture()
+  try {
+    const service = f.createService(), conv = service.create(f.project.id, '사진', 'claude')
+    service.attachmentThumbnail = () => ''
+    service.send(conv.id, '', [pasted])
+    await waitFor(() => !!service.snapshot(conv.id).messages[0]?.attachments?.length)
+    const { path: file } = service.snapshot(conv.id).messages[0].attachments![0]
+    f.adapters.claude.sessions[0].emit({ t: 'done', text: '흰색' })
+    await waitFor(() => !service.snapshot(conv.id).active)
+    await service.close(); f.reopenDatabase()
+    const id = service.currentId(conv.id)
+    const reopened = f.createService(); await reopened.list(f.project.id); await reopened.refreshHistory(id)
+    assert.deepEqual(reopened.orchestra.workerImages(id, `${file} 확인`).map(image => image.path), [file])
+    assert.deepEqual(reopened.orchestra.workerImages(id, '다른 일'), [])
+    rmSync(file)
+    assert.deepEqual(reopened.orchestra.workerImages(id, `${file} 확인`), [], '지워진 그림은 보낼 수 없다')
   } finally { await f.cleanup() }
 })
