@@ -1157,14 +1157,14 @@ export function ChatPanel({ conversation, conversationViewKey, onFile, draft = n
           setError(snapshot.account!.provider === 'codex' ? t('chat:finishInBrowser') : t('chat:finishInWindow'))
           void api.invoke('accounts.login', snapshot.account!.id).then(status => {
             if (status === 'ok') { setLoginNeeded(false); setError(t('chat:signedInResend')) }
-            else setError(t('chat:stillSignedOut'))
+            else setError(status === 'unknown' ? t('ai:loginUnknown') : t('chat:stillSignedOut'))
           }).catch(e => setError(errText(e)))
         }}>{t('chat:signInAgain')}</button>}
       </div>
     </div>
     {latestButton}
     {transition && <LeadTransitionStatus transition={transition} />}
-    {leadStatus && !leadStatus.checking && (!leadStatus.installed || leadStatus.login !== 'ok') && <p className="error-text" role="alert">{!leadStatus.installed ? t('chat:notInstalled') : t('chat:notSignedIn')}</p>}
+    {leadStatus && !leadStatus.checking && (!leadStatus.installed || leadStatus.login !== 'ok') && <p className="error-text" role="alert">{!leadStatus.installed ? t('chat:notInstalled') : leadStatus.login === 'unknown' ? t('ai:loginUnknown') : t('chat:notSignedIn')}</p>}
     <ActiveChatProgress key={conversationId} conversationId={conversationId} cards={cards} leadActivity={leadActivity} leadStartedAt={leadActivity.lead || leadActivity.preparing ? snapshot?.startedAt : undefined} workers={workerTasks}
       onView={workerView ? onViewWorker : undefined} subagents={subagents} onViewSubagent={setSubagentId} />
     {conversationId && (snapshot?.followups || canQueueCodex) && <CodexFollowups

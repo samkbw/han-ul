@@ -24,6 +24,7 @@ declare module 'i18next' {
         "dispatched": "Assigned to team · {{title}}",
         "modelsMissing": "Could not load models. Only the default model is available.",
         "installMissing": "{{provider}} is not installed. See Settings › Accounts for installation instructions.",
+        "loginUnknown": "Couldn’t verify sign-in.",
         "loginExpired": "Sign in again and resend your message.",
         "chooseModel": "Choose a model.",
         "modelUnavailable": "This account cannot use {{model}}.",

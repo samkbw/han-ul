@@ -20,7 +20,7 @@ import { claudeSubagentEnd, claudeSubagentStart, claudeTaskState, isClaudeSubage
 import { aiError, command, EventQueue, killChild, lines, onChildShutdown, spawnCli, visibleLogin, write, type SpawnCli } from './process'
 import { claudeCommands } from '../commands'
 import { parseClaudeStatus } from '../accounts/loginInfo'
-import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, LoginInfo, ModelInfo, SlashCommand } from '../../shared/ipc-types'
+import type { ActiveInputSession, ProgramSettings, ProgramSettingsSession, LoginStatus, LoginInfo, ModelInfo, SlashCommand } from '../../shared/ipc-types'
 import { claudeModelInfo, unionEfforts } from './modelInfo'
 import { cancelPermissionRequest } from '../permission'
 import { claudeActivity, claudeActivityResult, claudeQuestionResult, claudeQuestions, claudeRecordTextId, claudeTextId, claudeThinking, claudeThinkingId, contextUsage, elicitationCard, officialFields, type SubagentState } from './types'
@@ -144,7 +144,7 @@ export class ClaudeAdapter implements Adapter {
       // 프로그램이 없으면 설치 안 됨. 시작 정보를 못 받았을 때만(느림·오류) 공식 상태 명령으로 로그인을 확인한다. 정상 경로는 실행 1번.
       if ((e as NodeJS.ErrnoException)?.code === 'ENOENT') return { installed: false, login: 'logged_out' }
       const status = await this.loginStatus(acc)
-      installed = { installed: !!child.pid || status === 'ok' }
+      installed = { installed: !!child.pid || status !== 'logged_out' }
       return { ...installed, login: status }
     } finally { await killChild(child) }
   }
@@ -187,16 +187,22 @@ export class ClaudeAdapter implements Adapter {
     catch { return { installed: false } }
   }
   async login(acc: Account): Promise<void> { await visibleLogin(acc) }
-  async loginStatus(acc: Account): Promise<'ok' | 'logged_out'> {
-    // Claude가 "로그인 안 됨"이라고 분명히 답할 때만 logged_out. 시간 초과·느린 시작 같은 오류는 한 번 더 묻는다.
-    const loggedOut = (text: string) => /"loggedIn"\s*:\s*false|not logged/i.test(text)
+  async loginStatus(acc: Account): Promise<LoginStatus> {
     for (let attempt = 1; ; attempt++) {
-      try { return loggedOut(await command(this.spawnFn, 'claude', ['auth', 'status'], acc)) ? 'logged_out' : 'ok' }
-      catch (e) {
-        const text = e instanceof Error ? e.message : String(e)
-        if (loggedOut(text) || (e as NodeJS.ErrnoException)?.code === 'ENOENT' || attempt >= 2) { log.warn('claude', `login status attempt ${attempt}: ${text.slice(0, 200)}`); return 'logged_out' }
-        log.warn('claude', `login status attempt ${attempt} unclear, retry: ${text.slice(0, 200)}`)
+      let output: string
+      try { output = await command(this.spawnFn, 'claude', ['auth', 'status'], acc) }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return 'logged_out'
+        output = errMsg(error)
+        if (parseClaudeStatus(output).loggedIn === false) return 'logged_out'
+        log.warn('claude', `login status attempt ${attempt} failed`)
+        if (attempt < 2) continue
+        return 'unknown'
       }
+      const { loggedIn } = parseClaudeStatus(output)
+      if (loggedIn !== null) return loggedIn ? 'ok' : 'logged_out'
+      log.warn('claude', 'login status missing loggedIn')
+      return 'unknown'
     }
   }
   async loginInfo(acc: Account): Promise<LoginInfo> {
@@ -791,6 +797,8 @@ export class ClaudeAdapter implements Adapter {
       for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error(message)) }
       pending.clear()
       dead = true; remote.reset(); failReady(new Error(message))
+      // 답을 받을 프로세스가 없으므로 기다리던 요청도 거둔다(늦은 답은 보내지 않는다)
+      for (const id of [...asking]) if (endAsking(id)) cancelPermissionRequest(id)
       const hadBackground = backgroundActive()
       if (backgroundTasks.size) log.info('claude', `background work ended (process exit) tasks=${[...backgroundTasks.keys()].join(',')}`)
       backgroundTasks.clear()

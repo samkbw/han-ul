@@ -66,9 +66,9 @@ export function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; r
   const loginButton = <button disabled={!!busy || !row.installed} onClick={() => void run(row.account.provider === 'codex' ? 'browserLogin' : 'windowLogin', async () => { await api.invoke('accounts.login', row.account.id); await loadInfo(true); await refresh() })}>{t('settings:login')}</button>
   return <section className="settings-card fade-in">
     <div className="card-row"><button className="account-toggle" aria-expanded={expanded} onClick={() => setExpanded(open => !open)}><strong className="account-provider provider-mark" data-provider={row.account.provider}>{row.account.name}</strong>
-      <span className={`badge ${row.login === 'ok' ? 'ok' : 'warn'}`}>{row.installed ? row.login === 'ok' ? t('settings:loggedIn') : t('settings:loginRequired') : t('settings:notInstalled')}</span>
+      <span className={`badge ${row.login === 'ok' ? 'ok' : 'warn'}`}>{row.installed ? row.login === 'ok' ? t('settings:loggedIn') : row.login === 'unknown' ? t('ai:loginUnknown') : t('settings:loginRequired') : t('settings:notInstalled')}</span>
       {exclusion.label && <span className="badge">{exclusion.label}</span>}</button>
-      {row.installed && row.login !== 'ok' && loginButton}
+      {row.installed && row.login === 'logged_out' && loginButton}
       {busy === 'browserLogin' && <button onClick={() => void api.invoke('accounts.loginCancel', row.account.id).catch(e => setError(errText(e)))}>{t('settings:cancelLogin')}</button>}
     </div>
       {!row.installed && <p className="muted"><Trans t={t} i18nKey="settings:cliMissing" components={{ guide: <a href={INSTALL_DOCS[row.account.provider]} target="_blank" rel="noreferrer" /> }} /></p>}
@@ -93,7 +93,7 @@ export function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; r
           {info.plan && <><dt>{t('settings:plan')}</dt><dd>{info.plan}</dd></>}
           {info.method && <><dt>{t('settings:loginMethod')}</dt><dd>{info.method}</dd></>}
           {info.org && <><dt>{t('settings:organization')}</dt><dd>{info.org}</dd></>}
-        </dl> : <p className="muted small-text">{t('settings:notLoggedIn')}{info.note ? ` (${info.note})` : ''}</p>}
+        </dl> : <p className="muted small-text">{info.loggedIn === null ? t('ai:loginUnknown') : t('settings:notLoggedIn')}{info.note ? ` (${info.note})` : ''}</p>}
         {info && <small className="muted">{row.isDefault ? t('settings:defaultLogin') : ''}{t('settings:checkedAt', { time: formatDate(info.checkedAt, TIME) })} <button className="link small" onClick={() => void loadInfo(true)}>{t('settings:checkAgain')}</button></small>}
       </div>}
       <div className="card-row">
@@ -102,7 +102,7 @@ export function AccountCard({ row, refresh, autoExcluded }: { row: AccountRow; r
       </div>
       <div className="card-row">
         <button aria-expanded={showSettings} onClick={() => setShowSettings(show => !show)}>{t('settings:openProviderSettings', { name: row.account.provider === 'claude' ? 'Claude' : 'Codex' })}</button>
-        {row.login === 'ok' && loginButton}
+        {row.installed && row.login !== 'logged_out' && loginButton}
         <button disabled={!!busy || !row.installed || row.login !== 'ok'} title={row.isDefault ? t('settings:logoutDefaultHint') : t('settings:logoutHint')}
           onClick={() => void run('loggingOut', async () => { if (await api.invoke('accounts.logout', row.account.id)) { await loadInfo(true); await refresh() } })}>{t('settings:logout')}</button>
         {!row.isDefault && <button className="danger" disabled={!!busy} onClick={() => void run('removingAccount', async () => { if (await api.invoke('accounts.remove', row.account.id)) await refresh() })}>{t('settings:removeAccount')}</button>}

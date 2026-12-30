@@ -121,3 +121,15 @@ test('a window across two displays returns to the display Electron says it mostl
     assert.deepEqual(b.bounds, { x: 1920, y: 50, width: 1200, height: 800 })
   } finally { await f.cleanup() }
 })
+
+test('작업 관리자에서 끄면 화면만 꺼지고 내부 설정은 유지된다', async () => {
+  const f = fixture()
+  try {
+    let reads = 0
+    const roles = new WindowRoles(f.db, displays, undefined, () => { reads++; return false })
+    assert.equal(roles.state().launchAtLogin, true)
+    assert.equal(reads, 0)
+    assert.equal(roles.forDisplay(roles.state()).launchAtLogin, false)
+    assert.equal(reads, 1)
+  } finally { await f.cleanup() }
+})

@@ -82,3 +82,11 @@ test('selected tab permission uses its inline card without subscribing to the wi
   assert.match(dialog, /useEffect\(\(\) => \{\s*if \(tabControlled\) return[\s\S]*?api\.onPermission/)
   assert.match(app, /tabPermissions\?\.conversationId === conversation\.id \? tabPermissions\.request : null/)
 })
+
+test('recent remove is keyboard reachable and transfers focus', () => {
+  const css = readFileSync('src/renderer/src/styles.css', 'utf8')
+  assert.doesNotMatch(css.match(/^button\.icon .*$/m)![0], /visibility/)
+  assert.ok(css.includes('.project-row:focus-within button.icon'))
+  const menu = readFileSync('src/renderer/src/components/MenuBar.tsx', 'utf8')
+  assert.ok(menu.includes('nextElementSibling') && menu.includes('previousElementSibling'))
+})

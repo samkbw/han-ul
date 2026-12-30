@@ -269,7 +269,7 @@ button.small { padding: 2px 9px; font-size: 12px; }
 button.ghost { border-color: transparent; background: transparent; }
 button.ghost:hover { background: var(--bg-hover); }
 button:disabled { opacity: 0.45; cursor: default; }
-button.icon { border: none; background: transparent; padding: 0 6px; visibility: hidden; }
+button.icon { border: none; background: transparent; padding: 0 6px; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: none; background: transparent; border-radius: var(--radius-sm); color: var(--muted); font-size: 18px; }
 .icon-btn:hover { background: var(--bg-hover); color: var(--fg); }
 .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
@@ -356,7 +356,9 @@ body:is(.popup-open, :has(.quick-open-backdrop)) .app-header { -webkit-app-regio
 .head-actions { display: inline-flex; gap: 2px; }
 .project-row, .tree-row { display: flex; align-items: center; gap: 4px; padding: calc(4px * var(--density-scale)) 10px; margin: 0 6px; border-radius: var(--radius-sm); cursor: default; white-space: nowrap; transition: background var(--fast) var(--ease); }
 .project-row:hover, .tree-row:hover { background: var(--bg-hover); }
-.project-row:hover button.icon { visibility: visible; }
+.project-recent-list .project-row button.icon { opacity: 0; }
+.project-recent-list .project-row:hover button.icon,
+.project-recent-list .project-row:focus-within button.icon { opacity: 1; }
 .project-row.active, .tree-row.active { background: var(--bg-active); color: var(--accent); }
 .project-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .twisty { width: 12px; display: inline-block; color: var(--muted); }
@@ -811,7 +813,7 @@ details.dispatch-card { cursor: default; }
 .multi-notice { display: flex; align-items: flex-start; gap: 6px; margin: 6px 8px; padding: 6px 8px; font-size: 12px; background: var(--bg-active); border-radius: var(--radius-sm); animation: pop-in var(--fast) var(--ease); }
 .multi-notice span { flex: 1; }
 .side-pane > .section { max-height: none; border-bottom: none; flex: 1; }
-.multi-notice button.icon { visibility: visible; color: var(--muted); }
+.multi-notice button.icon { color: var(--muted); }
 .chat { position: relative; }
 .chat-drop-overlay { position: absolute; inset: 8px; z-index: 20; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: var(--accent-soft); display: grid; place-items: center; color: var(--accent); font-weight: 600; pointer-events: none; }
 .attachment-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
@@ -898,8 +900,6 @@ body.pane-resizing { cursor: col-resize; user-select: none; }
 .terminal-tab { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: var(--radius-sm); font-size: 12px; color: var(--muted); cursor: default; white-space: nowrap; }
 .terminal-tab.on { background: var(--bg); color: var(--fg, inherit); box-shadow: inset 0 -2px 0 var(--accent); }
 .terminal-tab .icon, .terminal-add, .terminal-menu .icon { padding: 0 5px; font-size: 12px; }
-/* 공통 button.icon은 숨김(마우스 올릴 때만)이라 터미널 머리줄 버튼(탭 닫기 ✕·새 터미널 ＋·숨기기)은 늘 보이게 한다 */
-.terminal-head button.icon { visibility: visible; }
 .terminal-menu { position: relative; display: flex; align-items: center; gap: 4px; flex: none; }
 .terminal-position-menu { position: absolute; right: 0; top: 100%; z-index: 30; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 4px; min-width: 120px; }
 .terminal-position-menu button { cursor: default; text-align: left; border: none; background: transparent; padding: 5px 10px; }

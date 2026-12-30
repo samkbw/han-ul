@@ -9,6 +9,10 @@ export const codexClientCommands: SlashCommand[] = [
   { name: 'fork', source: 'codex-command', get title() { return t('ai:fork') }, get description() { return t('main:forkDescription') } }
 ]
 
+export function codexCommandAvailable(method: string, methods?: string[]): boolean {
+  return methods?.includes(method) !== false
+}
+
 export function codexSlash(text: string): { name: string; method: string; args: string } | undefined {
   const match = /^\/(review|compact|mcp|fork)(?:\s+([\s\S]*))?$/.exec(text.trim())
   if (!match) return

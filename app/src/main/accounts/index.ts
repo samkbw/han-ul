@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { isDefaultHome } from './loginInfo'
-import type { LoginInfo, ProviderStatus } from '../../shared/ipc-types'
+import type { LoginInfo, ProviderStatus, LoginStatus } from '../../shared/ipc-types'
 import path from 'node:path'
 import type { Account, Adapter, Provider, Usage, UsageBlock } from '../adapters/types'
 import { usageKnown } from '../../shared/usageWindows'
@@ -23,14 +23,15 @@ export class Accounts {
   private blocks = new Map<string, UsageBlock>()
   private usageReads = new Map<string, Promise<Usage | null>>()
   private infos = new Map<string, Promise<LoginInfo>>()
-  /** 로그인 상태(공식 상태 명령). 로그인·연결 끊기·지우기·"다시 확인" 때만 다시 읽는다 */
-  private statuses = new Map<string, Promise<'ok' | 'logged_out'>>()
-  private loginStatus(account: Account): Promise<'ok' | 'logged_out'> {
+  /** 로그인 상태(공식 상태 명령). 로그인·연결 끊기·지우기·"다시 확인" 때만 다시 읽는다. 확인하지 못한 결과는 기억하지 않는다 */
+  private statuses = new Map<string, Promise<LoginStatus>>()
+  private loginStatus(account: Account): Promise<LoginStatus> {
     let status = this.statuses.get(account.id)
     if (!status) {
       status = this.adapters[account.provider].loginStatus(account)
       this.statuses.set(account.id, status)
-      status.catch(() => this.statuses.delete(account.id))
+      const forget = () => { if (this.statuses.get(account.id) === status) this.statuses.delete(account.id) }
+      status.then(login => { if (login === 'unknown') forget() }, forget)
       log.info('accounts', `login status ${account.id} read`)
     }
     return status
@@ -148,7 +149,9 @@ export class Accounts {
     if (!info) {
       info = logOp('accounts', `login info ${id}`, async () => {
         if (!(await adapter.checkInstalled()).installed) return { loggedIn: false, note: t('main:toolMissing'), checkedAt: Date.now() }
-        return adapter.loginInfo ? adapter.loginInfo(account) : { loggedIn: (await adapter.loginStatus(account)) === 'ok', checkedAt: Date.now() }
+        if (adapter.loginInfo) return adapter.loginInfo(account)
+        const login = await adapter.loginStatus(account)
+        return { loggedIn: login === 'unknown' ? null : login === 'ok', checkedAt: Date.now() }
       })
       this.infos.set(id, info)
       info.catch(() => this.infos.delete(id))

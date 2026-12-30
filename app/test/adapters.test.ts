@@ -630,6 +630,18 @@ test('Codex keeps child-thread approvals off the lead rows, clears waiting on a 
   } finally { await session.close() }
 })
 
+test('Claude process exit clears its waiting approvals without a late reply', async () => {
+  const { child, adapter } = claudeFixture()
+  const queue = new PermissionQueue(() => undefined)
+  const session = await adapter.open(options('claude'))
+  session.onPermission(queue.request)
+  for (const id of ['first', 'second']) child.emitMessage({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hi' } } })
+  await waitFor(() => !!queue.current())
+  child.exit(1)
+  await waitFor(() => !queue.current())
+  assert.equal(child.sent.some(m => m.type === 'control_response'), false)
+})
+
 test('Codex withdrawn approval clears the permission queue without a late reply', async () => {
   const { child, adapter } = codexFixture()
   const session = await adapter.open(options('codex'))
@@ -675,16 +687,22 @@ for (const answer of ['allow', 'deny'] as const) {
   })
 }
 
-test('approval timeouts produce deny replies in both CLI protocols', async () => {
+test('shutdown denies pending approvals in both CLI protocols', async t => {
   const claude = claudeFixture()
   const codex = codexFixture()
-  const queue = new PermissionQueue(() => undefined, 10)
+  const queue = new PermissionQueue(() => undefined)
   const claudeSession = await claude.adapter.open(options('claude'))
   const codexSession = await codex.adapter.open(options('codex'))
   claudeSession.onPermission(queue.request)
   codexSession.onPermission(queue.request)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   claude.child.emitMessage({ type: 'control_request', request_id: 'timeout-claude', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'test.txt' } } })
   codex.child.emitMessage({ id: 'timeout-codex', method: 'item/fileChange/requestApproval', params: { changes: { 'test.txt': 'x' } } })
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(600001)
+  t.mock.timers.reset()
+  assert.ok(queue.current())
+  queue.denyAll('app quit')
   await waitFor(() => claude.child.sent.some(m => m.type === 'control_response') && codex.child.sent.some(m => m.id === 'timeout-codex'))
   assert.equal(claude.child.sent.find(m => m.type === 'control_response')?.response.response.behavior, 'deny')
   assert.equal(codex.child.sent.find(m => m.id === 'timeout-codex')?.result.decision, 'decline')

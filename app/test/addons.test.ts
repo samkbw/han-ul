@@ -273,7 +273,7 @@ test('도구가 대화를 제한하고 초안 시험마다 허용을 받는다',
   const addons = new Addons({
     repository: repo, resolveConversation: (id: string) => id, changed: () => {},
     messages: (id: string) => id === 'c' ? [{ role:'user', text:'request' }, { role:'lead', id:'result', text:'done' }] as Message[] : [],
-    confirmRun: async (options: { details?: string[] }) => { shown.push(options.details!); return true }
+    confirmRun: async (options: { details?: string[] }) => { shown.push(options.details!); return 'once' }
   } as unknown as AddonDeps)
   const input = { name:'echo', description:'echo input', usage:'echo', request:'request', kind:'script', entry:'echo.js',
     files: [{ path:'echo.js', content:'process.stdin.pipe(process.stdout)' }] }
@@ -328,7 +328,7 @@ test('대화 기록 페이지 사이에 메시지가 끼어도 같은 순서를 
 
 test('초안 시험 실행 중 표시와 직접 중지·저장·취소', async t => {
   const repository = new AddonRepository(home(t))
-  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {}, confirmRun: async () => true } as unknown as AddonDeps)
+  const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {}, confirmRun: async () => 'once' } as unknown as AddonDeps)
   for (const save of [undefined, true, false]) {
     const id = repository.propose('c', { ...page, uses: { scripts: ['lib/a.js'] }, files: [page.files[0],
       {path:'lib/a.js',content:'setTimeout(()=>{},10000)'}] })
@@ -375,7 +375,7 @@ test('AI 실행과 시험은 허용 후 시작·종료만 알리고 직접 실�
   const events: Parameters<AddonDeps['onRun']>[0][] = []
   let allow = false
   const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
-    confirmRun: async () => allow, onRun: (event: typeof events[number]) => {
+    confirmRun: async () => allow ? 'once' : 'deny', onRun: (event: typeof events[number]) => {
       events.push(event)
       if (!event.result && event.name === 'stop') void addons.stop(event.id)
     } } as unknown as AddonDeps)
@@ -408,7 +408,7 @@ for (const enabled of [false, true]) test('항상 허용 ' + (enabled ? '켬' : 
   const offered: boolean[] = []
   const dir = home(t), repository = new AddonRepository(dir, () => on)
   const addons = new Addons({ repository, resolveConversation: (id: string) => id, changed: () => {},
-    confirmRun: async (_options: unknown, always: boolean) => { asks++; offered.push(always); return true }
+    confirmRun: async (_options: unknown, always: boolean) => { asks++; offered.push(always); return 'once' }
   } as unknown as AddonDeps)
   const script = { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] }
   const local = saved(repository, script)
@@ -590,4 +590,15 @@ test('두 번째 삭제 실패 때 첫 항목은 확인 대상과 선택에서 �
   assert.deepEqual(selected.ids, ['b', 'c'])
   assert.deepEqual(editing.ids, selected.ids)
   assert.equal(editing.addon.name, 'b, c')
+})
+
+test('항상 허용을 선택한 실행은 개별 허용으로 남지 않는다', async t => {
+  let on = false
+  const repository = new AddonRepository(home(t), () => on)
+  const addons = new Addons({ repository, changed: () => {}, confirmRun: async () => { on = true; return 'always' } } as unknown as AddonDeps)
+  const id = saved(repository, { name: 's', kind: 'script', entry: 'a.js', files: [{ path: 'a.js', content: '1' }] })
+  await addons.run(id)
+  assert.ok(on)
+  on = false
+  assert.equal(repository.get(id).needsApproval, true)
 })

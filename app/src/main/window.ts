@@ -52,7 +52,11 @@ export function closeDecision(kind: WindowKind | undefined, othersVisible: boole
 /** 창마다 종류가 정해져 있고(바꾸지 않음) 종류별로 위치·크기·최대화를 저장한다 */
 export class WindowRoles {
   private wins = new Map<WindowPort, { kind: WindowKind; timer?: ReturnType<typeof setTimeout>; maximizeOnShow?: boolean }>()
-  constructor(private db: DB, private displays: () => Bounds[], private matching = (_bounds: Bounds) => displays()[0]) {}
+  constructor(private db: DB, private displays: () => Bounds[], private matching = (_bounds: Bounds) => displays()[0],
+    private willLaunch = () => true) {}
+  forDisplay(state: WindowState): WindowState {
+    return { ...state, launchAtLogin: state.launchAtLogin && this.willLaunch() }
+  }
   kindOf(win: WindowPort | undefined): WindowKind | undefined { return win ? this.wins.get(win)?.kind : undefined }
   /** 실행할 때 열 창(권장·처음 값 본창). 저장값이 없으면 예전 '시작 화면' 값을 따른다(advanced면 본창, 다른 값이면 미니, 예전 값은 지우지 않음) */
   openOnLaunch(): WindowRole {

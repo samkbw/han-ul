@@ -5,10 +5,19 @@ import { t } from '../shared/i18n'
 import { log } from './log'
 import { LOGIN_FLAG } from './window'
 
+const item = { path: process.execPath, args: [LOGIN_FLAG] }
+
+export function willLaunchAtLogin(): boolean {
+  return !app.isPackaged || app.getLoginItemSettings(item).executableWillLaunchAtLogin === true
+}
+
+export function syncLoginItem(open: boolean): void {
+  if (app.isPackaged && app.getLoginItemSettings(item).openAtLogin !== open) applyLoginItem(open)
+}
+
 /** Electron은 등록에 실패해도 오류를 내지 않으므로 다시 읽어 확인하고, 다르면 오류를 낸다 */
 export function applyLoginItem(open: boolean): void {
   if (!app.isPackaged) { log.info('window', `login item skipped (dev) open=${open}`); return }
-  const item = { path: process.execPath, args: [LOGIN_FLAG] }
   app.setLoginItemSettings({ openAtLogin: open, ...item })
   const registered = app.getLoginItemSettings(item).openAtLogin
   log[registered === open ? 'info' : 'error']('window', `login item open=${open} registered=${registered}`)

@@ -19,7 +19,7 @@ import { codexSubagentEvents, codexSubagentTurn, type CodexSubagents } from './s
 import { openCodexExecWorker } from './codexExec'
 import { aiError, command, EventQueue, killChild, lines, spawnCli, write, type SpawnCli } from './process'
 import { codexCommands } from '../commands'
-import { codexClientCommands, codexSlash } from '../commands/codexSlash'
+import { codexClientCommands, codexCommandAvailable, codexSlash } from '../commands/codexSlash'
 import { parseCodexStatus } from '../accounts/loginInfo'
 import { chatPermissionModes } from '../accounts/permissions'
 import type { AccountPrivacy, PrivacyKey } from '../../shared/accountPrivacy'
@@ -449,8 +449,13 @@ export class CodexAdapter implements Adapter {
       this.queries.loggingOut.delete(key)
     }
   }
+  private loadFeatures(acc: Account): Promise<CodexFeatures> {
+    return (this.featureLoader ? this.featureLoader(acc) : this.spawnFn === spawnCli ? detectCodexFeatures(this.spawnFn, acc, this.featureFile) : Promise.resolve(noCodexFeatures())).catch(e => { log.warn('codex', `feature probe error: ${String(e)}`); return noCodexFeatures() })
+  }
   async listCommands(acc: Account, cwd: string): Promise<SlashCommand[]> {
-    return [...codexClientCommands, ...codexCommands(await this.query(acc, 'skills/list', { cwds: [cwd], forceReload: true }))]
+    const { shapes } = await this.loadFeatures(acc)
+    const commands = codexClientCommands.filter(c => codexCommandAvailable(codexSlash('/' + c.name)!.method, shapes.methods))
+    return [...commands, ...codexCommands(await this.query(acc, 'skills/list', { cwds: [cwd], forceReload: true }))]
   }
   /** 계정마다 model/list 결과(실패는 기억하지 않는다) */
   private catalogs = new Map<string, Promise<any[]>>()
@@ -524,7 +529,7 @@ export class CodexAdapter implements Adapter {
   async open(opts: OpenOptions): Promise<Session> {
     // 워커는 공식 `codex exec`로 돌린다(source 'exec' → 세션 목록에서 빠짐, 허용 창 없음). 리드만 app-server를 쓴다
     if (opts.role === 'worker') return openCodexExecWorker(this.spawnFn, opts)
-    const features = await (this.featureLoader ? this.featureLoader(opts.acc) : this.spawnFn === spawnCli ? detectCodexFeatures(this.spawnFn, opts.acc, this.featureFile) : Promise.resolve(noCodexFeatures())).catch(e => { log.warn('codex', `feature probe error: ${String(e)}`); return noCodexFeatures() })
+    const features = await this.loadFeatures(opts.acc)
     const off = (name: FeatureName, reason: string) => {
       features.enabled[name] = false
       persistCodexFeatures(features, this.featureFile)
@@ -816,7 +821,7 @@ export class CodexAdapter implements Adapter {
           const startedAt = Date.now()
           log.info('codex', `/${slash.name} ${slash.method} start`)
           try {
-            if (slash.name !== 'mcp' && features.shapes.methods?.includes(slash.method) === false) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
+            if (!codexCommandAvailable(slash.method, features.shapes.methods)) { resolveStart(); current.push({ t: 'notice', kind: 'command/unavailable', label: `/${slash.name}`, text: t('ai:commandUnavailable', { name: slash.name }) }); current.push({ t: 'done', text: '' }); current.end() }
             else if (slash.args && slash.name !== 'review') { resolveStart(); current.push(aiError(t('ai:commandArgs', { name: slash.name }))); current.end() }
             else if (slash.name === 'mcp') { resolveStart(); current.push({ t: 'notice', kind: 'mcp/open', label: 'MCP', text: '' }); current.push({ t: 'done', text: '' }); current.end() }
             else {

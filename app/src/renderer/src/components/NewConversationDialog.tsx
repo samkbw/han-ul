@@ -16,7 +16,7 @@ export function NewConversationDialog({ projectId, onCreated, onClose, onError }
   const [settingsReady, setSettingsReady] = useState(false)
   const [creating, setCreating] = useState(false)
   const dismiss = useBackdropDismiss(onClose, { confirmTyped: false })
-  const ready = statuses?.some(s => s.provider === provider && s.installed && s.login === 'ok')
+  const ready = statuses?.some(s => s.provider === provider && s.installed && s.login !== 'logged_out')
   useEffect(() => {
     draftId.current = undefined
     setSettingsReady(false)
@@ -48,7 +48,7 @@ export function NewConversationDialog({ projectId, onCreated, onClose, onError }
     {!statuses && <div className="skeleton-lines"><span /><span /></div>}
     {statuses?.map(status => <label className="choice provider-choice" key={status.provider}>
       <input type="radio" name="provider" autoFocus={provider === status.provider} checked={provider === status.provider} onChange={() => { setProvider(status.provider); setModel('default') }} />
-      <span><strong>{status.provider === 'claude' ? 'Claude' : 'Codex'}</strong> <span className="muted">{status.checking ? t('ai:checking') : !status.installed ? t('chat:notInstalled') : status.login !== 'ok' ? t('chat:notSignedIn') : t('chat:signedIn')}</span></span>
+      <span><strong>{status.provider === 'claude' ? 'Claude' : 'Codex'}</strong> <span className="muted">{status.checking ? t('ai:checking') : !status.installed ? t('chat:notInstalled') : status.login === 'unknown' ? t('ai:loginUnknown') : status.login === 'logged_out' ? t('chat:notSignedIn') : t('chat:signedIn')}</span></span>
     </label>)}
     {ready && <label className="field"><span>{t('chat:model')}</span><ModelSelect provider={provider} value={model} onChange={changeModel} disabled={!settingsReady} /></label>}
     <div className="dialog-actions"><button onClick={onClose}>{t('common:cancel')}</button>

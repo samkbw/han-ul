@@ -18,6 +18,7 @@ export function FirstRun({ rules, onClose }: { rules: Rules; onClose: () => void
   const [error, setError] = useState('')
   const withRules = needsRules(rules)
   const signedIn = !!rows?.some(row => row.login === 'ok')
+  const canContinue = signedIn || rows?.some(row => row.installed && row.login === 'unknown')
   const refresh = async () => setRows(await api.invoke('accounts.list'))
   useEffect(() => { void refresh().catch(e => { setRows([]); setError(errText(e)) }) }, [])
   const later = async () => { await api.invoke('rules.merge', 'skip'); onClose() }
@@ -40,7 +41,7 @@ export function FirstRun({ rules, onClose }: { rules: Rules; onClose: () => void
       <button onClick={finish}>{t('rules:later')}</button>
       {step > 0 && <button onClick={() => setStep(step - 1)}>{t('settings:back')}</button>}
       {step < 2 && <button className="primary" onClick={step === 1 && !withRules ? finish : () => setStep(step + 1)}>
-        {!step ? t('settings:start') : !signedIn ? t('settings:skip') : withRules ? t('settings:next') : t('common:done')}
+        {!step ? t('settings:start') : !canContinue ? t('settings:skip') : withRules ? t('settings:next') : t('common:done')}
       </button>}
     </div>
   </div></div>

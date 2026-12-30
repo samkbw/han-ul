@@ -1,6 +1,6 @@
 // 화면 순수 로직(시험 대상): 실행할 때 열 창, 생각 깊이 목록, 복제 진행 상태
 import { t } from '../../shared/i18n'
-import type { CloneProgress, Effort, ModelInfo, ModelList, Project, WindowRole } from '../../shared/ipc-types'
+import type { CloneProgress, Effort, LoginStatus, ModelInfo, ModelList, Project, WindowRole } from '../../shared/ipc-types'
 
 /** 실행할 때 열 창(권장·처음 값 본창) */
 export const OPEN_ON_LAUNCH_OPTIONS: { value: WindowRole; label: string }[] = [
@@ -53,10 +53,10 @@ export const openRecent = (list: readonly Project[], p: Project): Project[] => [
 /** 최근 목록에서만 뺀다(폴더·대화 기록은 그대로) */
 export const removeRecent = (list: readonly Project[], id: string): Project[] => list.filter(x => x.id !== id)
 
-export interface LeadStatus { provider: 'claude' | 'codex'; installed: boolean; login: 'ok' | 'logged_out'; checking?: boolean }
+export interface LeadStatus { provider: 'claude' | 'codex'; installed: boolean; login: LoginStatus; checking?: boolean }
 /** 새 대화의 리드: 마지막에 쓴 AI가 쓸 수 있으면 그것, 아니면 쓸 수 있는 첫 AI(모델은 기본값), 없으면 null */
 export function pickLead(statuses: readonly LeadStatus[], last: { provider: 'claude' | 'codex'; model: string } | null): { provider: 'claude' | 'codex'; model: string } | null {
-  const ready = statuses.filter(s => s.checking || (s.installed && s.login === 'ok'))
+  const ready = statuses.filter(s => s.checking || (s.installed && s.login !== 'logged_out'))
   if (last && ready.some(s => s.provider === last.provider)) return last
   return ready[0] ? { provider: ready[0].provider, model: 'default' } : null
 }

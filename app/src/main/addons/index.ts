@@ -23,7 +23,7 @@ export interface AddonDeps {
   mcp: Pick<AddonMcp, 'call'>
   confirm: ConfirmAsk
   /** 허용을 묻는다. always면 '항상 허용' 버튼도 보여 주고, 누르면 설정을 켠다 */
-  confirmRun: (options: Parameters<ConfirmAsk>[0], always: boolean) => Promise<boolean>
+  confirmRun: (options: Parameters<ConfirmAsk>[0], always: boolean) => Promise<'deny' | 'once' | 'always'>
   /** 부른 창(없으면 마지막에 쓴 창) */
   window: () => BrowserWindow | null
   createWindow: (title: string, webPreferences: WebPreferences) => BrowserWindow
@@ -126,15 +126,17 @@ export class Addons {
     const addon = repository.get(id)
     if (!addon.needsApproval) return addon.revision
     const lines = addonUseLines(addon)
-    const ok = await this.deps.confirmRun({
+    const answer = await this.deps.confirmRun({
       title: t('main:addonAllowTitle', { name: addon.name }),
       message: addonRunsScripts(addon) ? t('main:addonAllowScript') : t('main:addonAllowMessage'),
       details: lines.length ? lines : [t('main:addonUsesNothing')],
       confirmLabel: t('main:addonAllow')
     }, !addon.imported)
-    if (!ok) return null
-    repository.approve(id, addon.revision)
-    this.deps.changed()
+    if (answer === 'deny') return null
+    if (answer === 'once') {
+      repository.approve(id, addon.revision)
+      this.deps.changed()
+    }
     return addon.revision
   }
 
@@ -211,8 +213,8 @@ export class Addons {
     },
     test_addon: (cid: string, args: { id: string; input?: unknown; file?: string }) => logOp('addons', '초안 시험', async () => {
       const trial = this.deps.repository.trial(args.id, this.mine(cid), args.file)
-      if (trial.needsApproval && !await this.deps.confirmRun({ title: t('main:addonAllowTitle', { name: trial.manifest.name }),
-        message: t('main:addonAllowScript'), details: [trial.script, ...addonUseLines(trial.manifest)], confirmLabel: t('main:addonAllow') }, !trial.imported))
+      if (trial.needsApproval && await this.deps.confirmRun({ title: t('main:addonAllowTitle', { name: trial.manifest.name }),
+        message: t('main:addonAllowScript'), details: [trial.script, ...addonUseLines(trial.manifest)], confirmLabel: t('main:addonAllow') }, !trial.imported) === 'deny')
         throw new Error('Trial declined')
       if (this.trials.has(args.id)) throw new Error(t('workspace:addon_testing'))
       const temp = trial.prepare()

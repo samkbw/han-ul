@@ -269,7 +269,7 @@ test('failed Remote Control handoff reports failure without claiming phone conti
     assert.ok(!texts.some(text => text.includes('폰에서도')))
   } finally { await f.cleanup() }
 })
-test('CLI switch request waits for official turn end, closes CLI, and switches into chat', async () => {
+for (const idle of [true, false]) test('CLI idle=' + idle + ' switches once on CLI exit', async () => {
   const f = fixture()
   try {
     const service = f.createService(), { id } = service.create(f.project.id, 'cli switch', 'codex')
@@ -279,12 +279,15 @@ test('CLI switch request waits for official turn end, closes CLI, and switches i
     await service.orchestra.call(id, 'switch_lead', { provider: 'claude' })
     assert.equal(f.adapters.claude.sessions.length, 0)
     let closed = 0
-    await service.cliTurnEnded(id, async () => { closed++; service.leaveCli(id) })
+    if (idle) await service.cliTurnEnded(id, async () => { closed++; service.leaveCli(id) })
+    else service.leaveCli(id)
+    assert.equal(service.snapshot(id).switching, true)
     await waitFor(() => !!f.adapters.claude.sessions[0] && !service.snapshot(id).switching)
     assert.equal(f.adapters.claude.opens[0].title, undefined)
     assert.equal(f.adapters.claude.sessions[0].sent.length, 0)
     await waitFor(() => !service.snapshot(id).switching && service.snapshot(id).account?.provider === 'claude')
-    assert.equal(closed, 1)
+    assert.equal(closed, idle ? 1 : 0)
+    assert.equal(f.adapters.claude.opens.length, 1)
     assert.equal(service.snapshot(id).active, false)
   } finally { await f.cleanup() }
 })

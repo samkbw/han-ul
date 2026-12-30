@@ -349,7 +349,7 @@ export interface Adapter {
   login(acc: Account): Promise<void>
   /** 진행 중인 공식 로그인 취소(지원하는 AI만) */
   cancelLogin?(acc: Account): Promise<boolean>
-  loginStatus(acc: Account): Promise<'ok' | 'logged_out'>
+  loginStatus(acc: Account): Promise<import('../../shared/ipc-types').LoginStatus>
   /** 공식 상태 명령의 로그인 정보(비밀값 없음) */
   loginInfo?(acc: Account): Promise<import('../../shared/ipc-types').LoginInfo>
   /** 공식 로그아웃 명령(claude auth logout · codex logout) */
@@ -368,7 +368,7 @@ export interface Adapter {
 }
 
 export interface ProviderCheck {
-  installed: boolean; version?: string; login: 'ok' | 'logged_out'
+  installed: boolean; version?: string; login: import('../../shared/ipc-types').LoginStatus
   models?: string[]; efforts?: string[]; modelInfo?: import('../../shared/ipc-types').ModelInfo[]
 }
 

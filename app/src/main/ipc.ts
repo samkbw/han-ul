@@ -193,8 +193,8 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
   notifySchedule: (notices: ScheduleNotice[], rooms: Map<string, string>, seen: (roomId: string) => boolean) => void) {
   /** 창 설정이 바뀌면 열린 창마다 그 창 상태를, 앱 설정이 바뀌면 모든 창에 알린다(설정 창에서 바꿔도 다른 창이 따라감) */
   const windowStateChanged = (state: WindowState): WindowState => {
-    for (const w of registry.all()) if (!w.isDestroyed()) w.webContents.send(WINDOW_STATE_EVENT, windows.state(w))
-    return state
+    for (const w of registry.all()) if (!w.isDestroyed()) w.webContents.send(WINDOW_STATE_EVENT, windows.forDisplay(windows.state(w)))
+    return windows.forDisplay(state)
   }
   const settingsChanged = (change: SettingsChange): void => { log.info('window', `settings changed ${change}`); registry.send([...registry.all(), ...opener.spareWindows()], SETTINGS_CHANGED_EVENT, change) }
   const display = createDisplay(db, () => [...registry.all(), ...opener.spareWindows()], settingsChanged)
@@ -264,7 +264,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     win.webContents.send(PERMISSION_EVENT, request)
     if (request) { if (!win.isFocused()) win.flashFrame(true); win.show(); win.focus() }
     else tabPermissions.flashUnread(win, false)
-  }, undefined, (request, conversationId) => {
+  }, (request, conversationId) => {
     // 세션(팀원은 맡긴 대화) 기준 한 경로: 열린 탭 → 보고 있는 창 → 어디에도 없으면 목록·알림
     if (conversationId) {
       const target = tabPermissions.target(conversationId)
@@ -379,7 +379,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     confirmRun: async (options, always) => {
       const answer = await confirm.choose(getWindow(), always ? { ...options, alwaysLabel: t('main:allowAlways'), defaultFocus: 'confirm' } : options)
       if (answer === 'always') setAlwaysAllowAddons(true)
-      return answer !== 'deny'
+      return answer
     },
     mcp: new AddonMcp(adapters.codex, async () => (await accounts.list()).find(row => row.account.provider === 'codex' && row.login === 'ok')?.account, () => mcpCwd()),
     createWindow: (title, webPreferences) => new BrowserWindow({ title, width: 900, height: 680, autoHideMenuBar: true, webPreferences }),
@@ -898,7 +898,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'window.setCloseAction': action => windowStateChanged(windows.setCloseAction(action, caller())),
     'window.setLoginShowMini': value => windowStateChanged(windows.setLoginShowMini(value, caller())),
     'window.setOpenOnLaunch': role => windowStateChanged(windows.setOpenOnLaunch(role, caller())),
-    'window.state': () => windows.state(caller()),
+    'window.state': () => windows.forDisplay(windows.state(caller())),
     'window.new': () => opener.newMain(),
     'window.openMain': () => opener.openMain(),
     'window.openMini': () => opener.openMini(),

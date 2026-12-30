@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { log } from '../src/main/log'
+import { teamMode } from '../src/main/orchestra/choice'
 import { ClaudeAdapter } from '../src/main/adapters/claude'
 import { CodexAdapter } from '../src/main/adapters/codex'
 import { resolveCli, type SpawnCli } from '../src/main/adapters/process'
@@ -226,3 +227,20 @@ for (const answer of ['error', 'silent'] as const) {
     assert.deepEqual(result.models, ['default'])
   })
 }
+
+for (const [output, code, expected] of [
+  ['{}', 0, 'unknown'], ['timed out', 1, 'unknown'], ['{"loggedIn":false}', 1, 'logged_out']
+] as const) test(`Claude status ${output} returns ${expected}`, async () => {
+  const adapter = new ClaudeAdapter(() => {
+    const child = new Child()
+    queueMicrotask(() => { child.stdout.write(output); child.emit('close', code) })
+    return child.asChild()
+  })
+  assert.equal(await adapter.loginStatus(account('claude')), expected)
+})
+
+test('an unknown login is excluded from team selection without claiming sign-out', () => {
+  const mode = teamMode([{ account: { ...account('claude'), workerModel: 'default' }, login: 'unknown', usage: null }], 'codex', false, 90, 'ai')
+  assert.equal(mode.solo, true)
+  assert.deepEqual(mode.reasons, ['test sign-in status unknown'])
+})

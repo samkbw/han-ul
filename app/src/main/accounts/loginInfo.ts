@@ -34,14 +34,15 @@ const claudeMethod = (method: string): string => {
 export function parseClaudeStatus(output: string, checkedAt = Date.now()): LoginInfo {
   let data: Record<string, unknown>
   try { data = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1)) } catch {
-    return { loggedIn: !/not logged|logged out|loggedIn"\s*:\s*false/i.test(output) && /logged in/i.test(output), note: clean(output.split('\n')[0]), checkedAt }
+    return { loggedIn: /^not logged in$/i.test(output.trim()) ? false : null, checkedAt }
   }
+  if (typeof data.loggedIn !== 'boolean') return { loggedIn: null, checkedAt }
   for (const key of Object.keys(data)) if (SECRET_KEY.test(key)) delete data[key]
   const method = clean(data.authMethod)
   const provider = clean(data.apiProvider)
   const plan = clean(data.subscriptionType) ?? clean(data.planTier)
   return {
-    loggedIn: data.loggedIn === true,
+    loggedIn: data.loggedIn,
     email: clean(data.email),
     plan: plan ? plan.replace(/^claude\s+/i, '').replace(/^./, c => c.toUpperCase()) : undefined,
     method: method ? claudeMethod(method) : provider && provider !== 'firstParty' ? provider : undefined,

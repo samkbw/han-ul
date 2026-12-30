@@ -32,6 +32,6 @@ export class Commands {
     }
     if (!list?.length) log.warn('commands', `${provider} ${provider === 'claude' ? 'initialize commands' : 'skills/list'} unavailable or empty count=0`)
     else log.info('commands', `${provider} ${provider === 'claude' ? 'initialize commands' : 'skills/list'} count=${list.length}`)
-    return (list ?? []).filter(c => c.source !== 'codex-command' || (adapter as Adapter & { commandAvailable?: (name: string) => boolean }).commandAvailable?.(c.name) !== false)
+    return list ?? []
   }
 }

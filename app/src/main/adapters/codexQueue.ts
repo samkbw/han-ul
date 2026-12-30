@@ -124,9 +124,9 @@ export class CodexQueue {
       if (this.paused && !this.closed && this.opts.idle() && id) {
         const result = await this.call('thread/queue/start', { queuedSubmissionId: id })
         if (result?.turn && !this.closed) this.update(this.items.filter(item => item.id !== id))
-        await this.refresh()
+        await this.refresh().catch(e => log.warn('codex-queue', `list refresh after start: ${String(e)}`))
       }
-    } catch (e) { log.warn('codex-queue', `start error: ${String(e)}`) }
+    } catch (e) { log.warn('codex-queue', `start error: ${String(e)}`); throw e }
     finally { this.starting = false }
   }
   close(): void { this.closed = true }

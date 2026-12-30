@@ -66,5 +66,5 @@ test('staged replacement checks both handler paths and refreshes user associatio
 
 test('the existing Electron startup entry is refreshed in place', () => {
   assert.match(installer, /WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "\$\{APP_ID\}" '"\$INSTDIR\\\$\{APP_EXECUTABLE_FILENAME\}" --hanul-login'/)
-  assert.match(login, /const item = \{ path: process\.execPath, args: \[LOGIN_FLAG\] \}\s*app\.setLoginItemSettings\(\{ openAtLogin: open, \.\.\.item \}\)\s*const registered = app\.getLoginItemSettings\(item\)\.openAtLogin[\s\S]*?if \(registered !== open\) throw/)
+  assert.match(login, /const item = \{ path: process\.execPath, args: \[LOGIN_FLAG\] \}[\s\S]*?app\.getLoginItemSettings\(item\)\.openAtLogin !== open\) applyLoginItem\(open\)[\s\S]*?app\.setLoginItemSettings\(\{ openAtLogin: open, \.\.\.item \}\)\s*const registered = app\.getLoginItemSettings\(item\)\.openAtLogin[\s\S]*?if \(registered !== open\) throw/)
 })

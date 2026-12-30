@@ -21,7 +21,7 @@ import { SparePool, WindowAssignments, profileOf, type SpareProfile } from './wi
 import { WINDOW_FRAME_EVENT, PERMISSION_EVENT, OPEN_PATHS_EVENT, WINDOW_ASSIGNMENT_CHANNEL, WINDOW_RENDERED_CHANNEL, type IpcChannels, type WindowRole } from '../shared/ipc-types'
 import { readSetting, saveSetting } from './store/settings'
 import { createTray } from './tray'
-import { applyLoginItem } from './loginItem'
+import { syncLoginItem, willLaunchAtLogin } from './loginItem'
 import { saveLastProject } from './store/workspace'
 import { startSpawnThreads, stopSpawnThreads } from './spawnThreads/client'
 import { showScheduleNotification } from './schedule/notifications'
@@ -520,7 +520,7 @@ app.whenReady().then(async () => {
   }
   initNotices(db)
   windows = new WindowRoles(db, () => screen.getAllDisplays().map(display => display.workArea),
-    bounds => screen.getDisplayMatching(bounds).workArea)
+    bounds => screen.getDisplayMatching(bounds).workArea, willLaunchAtLogin)
   services = registerIpc(db, registry, windows, {
     newMain: () => { if (!exiting) createWindow('main') },
     openMain: () => openFromHeader('main'),
@@ -563,7 +563,7 @@ app.whenReady().then(async () => {
     if (launchPaths.length) openPaths(launchPaths, 'launch', win)
   }
   else { closeUpdateProgress(); backgroundStarted = true; startSpawnThreads(); services.startBackground(); prewarm() }
-  try { applyLoginItem(windows.state().launchAtLogin) } catch (e) { log.error('window', `login item: ${errMsg(e)}`) }
+  try { syncLoginItem(windows.state().launchAtLogin) } catch (e) { log.error('window', `login item: ${errMsg(e)}`) }
   try {
     tray = createTray(ICON, {
       // 트레이 = 미니의 창구: 아이콘은 미니 창 보이기/숨기기(없으면 만듦)

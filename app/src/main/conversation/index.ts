@@ -275,7 +275,7 @@ export class Conversations {
     if (this.deleting.has(id) || this.stopping || this.runningFor(id)?.work || !this.refs.has(id)) return
     id = this.sessionRoute(id)
     const state = this.state(id)
-    if (state.active || state.cli) return
+    if (state.active || state.cli || state.rewinding) return
     if (state.deliveryFailed) {
       state.deliveryFailed = false
       log.info('conversation', `worker delivery held after failure ${id}: retry after the next turn or result`)
@@ -333,7 +333,7 @@ export class Conversations {
         }
         const [installed, login] = await Promise.all([
           step('installed', () => adapter.checkInstalled()),
-          step('login', () => adapter.loginStatus(state.account)).catch(() => 'logged_out' as const)
+          step('login', () => adapter.loginStatus(state.account)).catch(() => p === 'claude' ? 'unknown' as const : 'logged_out' as const)
         ])
         let models: ModelList | undefined
         let efforts: string[] | undefined
@@ -368,20 +368,20 @@ export class Conversations {
     const state = this.providerStates.get(provider)
     if (!state || state.checking) return
     if (!state.installed) return t('ai:installMissing', { provider: providerName(provider) })
-    if (state.login !== 'ok') return t('ai:loginExpired')
+    if (state.login === 'logged_out') return t('ai:loginExpired')
   }
   async waitForProvider(provider: Provider): Promise<void> {
     await this.checks.get(provider)
     let state = this.providerStates.get(provider)
     // 시작 때 PC가 느려 확인이 실패했을 수 있다. 보내기 전에 한 번 다시 확인한다.
-    if (state && !state.checking && state.login !== 'ok') {
+    if (state && !state.checking && state.login === 'logged_out') {
       log.info('conversation', `${provider} not ok at send, recheck`)
       await this.refreshStatus(provider)
       state = this.providerStates.get(provider)
     }
     if (!state || state.checking) return
     if (!state.installed) throw new Error(t('ai:installMissing', { provider: providerName(provider) }))
-    if (state.login !== 'ok') throw new Error(t('ai:loginExpired'))
+    if (state.login === 'logged_out') throw new Error(t('ai:loginExpired'))
   }
   /** 이 계정이 쓸 수 있는 모델만. 못 읽으면 'default'만 쉬운 안내와 함께. */
   async models(provider: Provider): Promise<ModelList> {
@@ -1625,7 +1625,7 @@ export class Conversations {
     void this.refreshHistory(current, this.refs.get(current)?.sessionId ?? undefined)
       .then(() => this.notify(current, { t: 'refresh' }, ++state.version)).catch(e => log.warn('transcript', String(e)))
     this.notify(current, { t: 'refresh' }, ++state.version)
-    if (state.pendingLead) return
+    if (state.pendingLead) { this.finishLeadRequest(current); return }
     try { this.warm(current) } catch (e) { log.warn('conversation', `cli leave warm ${current}: ${errMsg(e)}`) }
     this.drain(current)
   }
@@ -2080,8 +2080,7 @@ export class Conversations {
     const current = this.currentId(id)
     const state = this.runningFor(current)
     if (!state?.pendingLead) return
-    await close()
-    this.finishLeadRequest(current)
+    await close() // 종료 방식과 관계없이 leaveCli에서 예약을 확정한다
   }
   private switchTarget(id: string, provider: Provider, accountId?: string): Account {
     const to = this.accountForLead(provider, accountId)
@@ -2323,7 +2322,9 @@ export class Conversations {
         return await run()
       } finally {
         state.rewinding = false
-        this.notify(id, { t: 'refresh' }, ++state.version)
+        const current = this.currentId(id)
+        this.notify(current, { t: 'refresh' }, ++state.version)
+        this.drain(current)
       }
     })
   }

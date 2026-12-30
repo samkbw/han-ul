@@ -45,7 +45,8 @@ export function accountForHome(db: DB, provider: Provider, home: string): Accoun
 }
 
 /** 같은 세션을 동시에 읽으면 같은 약속을 나눠 쓴다 */
-const readingSessions = new WeakMap<DB, Map<string, Promise<Message[] | null>>>()
+type SessionRead = { messages: Message[] | null; failed: boolean }
+const readingSessions = new WeakMap<DB, Map<string, Promise<SessionRead>>>()
 const readingChains = new WeakMap<DB, Map<string, Promise<ChainResult>>>()
 function inflight<T>(store: WeakMap<DB, Map<string, Promise<T>>>, db: DB, key: string, run: () => Promise<T>): Promise<T> {
   let map = store.get(db)
@@ -75,7 +76,11 @@ async function fileStamp(file: string | undefined, provider: Provider): Promise<
  * 변경 값: file(공식 경로)이 있으면 파일의 수정 시각·크기, 없으면 공식 단건 조회의 수정 시각·크기.
  * 읽지 못하면 기억한 것(없으면 null).
  */
-export function readSession(db: DB, account: Account, sessionId: string, cwd: string, force = false, file?: string, info?: SessionInfo | null): Promise<Message[] | null> {
+export async function readSession(db: DB, account: Account, sessionId: string, cwd: string, force = false, file?: string, info?: SessionInfo | null): Promise<Message[] | null> {
+  return (await readSessionResult(db, account, sessionId, cwd, force, file, info)).messages
+}
+
+function readSessionResult(db: DB, account: Account, sessionId: string, cwd: string, force = false, file?: string, info?: SessionInfo | null): Promise<SessionRead> {
   const key = cacheKey(account, sessionId)
   return inflight(readingSessions, db, `${key}:${force ? 'force' : ''}`, async () => {
     const known = cache(db).get(key)
@@ -85,12 +90,15 @@ export function readSession(db: DB, account: Account, sessionId: string, cwd: st
     if ((!force || account.provider === 'codex') && !stamp) stamp = info === undefined
       ? await sessionStamp(db, account, sessionId, cwd)
       : info ? `${info.lastModified}:${info.fileSize ?? ''}` : ''
-    if (!force && known && stamp && known.stamp === stamp) { log.debug('transcript', `session ${sessionId} reused (unchanged)`); return known.messages }
+    if (!force && known && stamp && known.stamp === stamp) { log.debug('transcript', `session ${sessionId} reused (unchanged)`); return { messages: known.messages, failed: false } }
     const messages = await sessionService(db).readMessages(account, sessionId, cwd)
-    if (!messages) return known?.messages ?? null
+    if (!messages) {
+      if (known) known.stamp = '' // 다음 읽기에서 같은 파일도 다시 확인한다
+      return { messages: known?.messages ?? null, failed: true }
+    }
     // force로 읽은 것은 다음 비교를 위해 파일 값을 붙여 둔다
     cache(db).set(key, { stamp: stamp || await fileStamp(file, account.provider), messages })
-    return messages
+    return { messages, failed: false }
   })
 }
 
@@ -148,19 +156,22 @@ export async function readChain(db: DB, ref: LeadRef, forceSession?: string, ins
     let unavailable = 0
     const read = async (account: Account, sessionId: string, cwd: string, note?: { text: string; savedAt: number }, force = false, file?: string) => {
       const info = lookup?.accountId === account.id && lookup.sessionId === sessionId ? lookup.info : undefined
-      const messages = await readSession(db, account, sessionId, cwd, force, file, info)
-      if (!note || messages?.some(m => m.kind === 'lead_change')) return messages
-      // 전환 안내만 있고 기록이 없으면 아직 말이 없는 세션인지, 읽지 못한 것인지 공식 목록으로 가린다
-      if (messages === null && (info === undefined ? await officialSessionExists(db, account, cwd, sessionId) !== false : !!info)) {
-        unavailable++
-        log.warn('transcript', `chain ${ref.id}: ${sessionId} unreadable, only the handoff divider is shown`)
+      const { messages, failed } = await readSessionResult(db, account, sessionId, cwd, force, file, info)
+      // 공식 목록에 아직 없는 새 세션은 전환 안내만 있거나 비어 있을 수 있다.
+      if (failed) {
+        const hasHistory = messages?.some(message => message.kind !== 'lead_change')
+        const missing = !hasHistory && (info === undefined ? await officialSessionExists(db, account, cwd, sessionId) === false : !info)
+        if (!missing) {
+          unavailable++
+          log.warn('transcript', `chain ${ref.id}: ${sessionId} unreadable, cached=${messages?.length ?? 0}`)
+        }
       }
+      if (!note || messages?.some(m => m.kind === 'lead_change')) return messages
       const divider = echoMessages({ id: `${sessionId}:handoff`, text: note.text }, account.id, account.provider, note.savedAt)
       return [...divider, ...(messages ?? [])]
     }
     const currentNote = instructions?.(ref.account, ref.sessionId!)
     const current = await read(ref.account, ref.sessionId!, ref.cwd, currentNote, forceSession === ref.sessionId)
-    if (current === null) unavailable++
     const currentKey = cacheKey(ref.account, ref.sessionId!)
     const visited = new Set([currentKey])
     const older: Message[][] = []
@@ -181,7 +192,7 @@ export async function readChain(db: DB, ref: LeadRef, forceSession?: string, ins
         const account = accountForHome(db, location.provider, location.home)
         const note = instructions?.(account, location.sessionId)
         const messages = await read(account, location.sessionId, location.cwd || ref.cwd, note, false, location.path)
-        if (messages === null) { unavailable++; log.warn('transcript', `chain ${ref.id}: previous ${id} unreadable`); continue }
+        if (messages === null) continue
         const earlier = links(messages, note, cutoff)
         const divider = messages.find(message => message.kind === 'lead_change' || message.role === 'user')
         const visible = messages.filter(message => message.createdAt <= cutoff || (message === divider && message.kind === 'lead_change'))

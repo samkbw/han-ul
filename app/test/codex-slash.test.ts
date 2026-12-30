@@ -201,3 +201,9 @@ test('한울이 붙인 Codex 명령 설명은 정해진 언어로 읽는다', as
   await initI18n('en')
   try { assert.ok(read().flat().every(text => !text || !/[가-힣]/.test(text))) } finally { await initI18n('ko') }
 })
+
+test('Codex command list follows installed methods including MCP', async () => {
+  const h = harness(undefined, { ...noCodexFeatures(), shapes: { methods: ['thread/fork'] } })
+  const list = await h.adapter.listCommands(acc, process.env.TEMP!)
+  assert.deepEqual(list.filter(c => c.source === 'codex-command').map(c => c.name), ['fork'])
+})

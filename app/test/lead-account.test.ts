@@ -113,6 +113,43 @@ test('한도로 기록 없이 돌아온 리드: 다시 켜도 전환 줄은 제�
     const read = await service.refreshForView(current, false)
     assert.ok(!read.messages.some(m => m.text.startsWith('대화 기록을 읽지 못했습니다')))
     await tick()
-    assert.deepEqual(shown(current), ['질문1', '답1', '전환', '전환', '질문2', '답2'])
+    const expected = ['질문1', '답1', '전환', '전환', '질문2', '답2']
+    assert.deepEqual(shown(current), expected)
+    failed = current
+    await service.refreshHistory(current, current)
+    assert.deepEqual(shown(current), expected)
+    assert.ok(service.snapshot(current).messages.some(m => m.text.startsWith('대화 기록을 읽지 못했습니다')))
+    failed = ''
+    const recovered = await service.refreshForView(current, false)
+    assert.ok(!recovered.messages.some(m => m.text.startsWith('대화 기록을 읽지 못했습니다')))
+  } finally { await f.cleanup() }
+})
+
+for (const fail of [false, true]) test(`worker delivery waits for rewind (failure=${fail})`, async () => {
+  const f = fixture()
+  try {
+    const service = f.createService(), { id } = service.create(f.project.id, 'rewind', 'claude')
+    service.send(id, 'first')
+    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    const session = f.adapters.claude.sessions[0]
+    session.emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(id).active)
+    const original = service.currentId(id)
+    setSessionService(f.db, { ...sessionService(f.db), async forkBefore() {
+      ;(service as any).workerMessage({ task: { id: 'task', conversation_id: original }, kind: 'task_result', text: 'result' })
+      await new Promise<void>(resolve => setImmediate(resolve))
+      assert.equal(service.snapshot(original).active, false)
+      assert.equal(session.sent.length, 1)
+      if (fail) throw new Error('rewind failed')
+      return 'fork'
+    } })
+    const rewind = service.rewind(id, 'message', 'conversation')
+    if (fail) await assert.rejects(rewind, /rewind failed/)
+    else assert.equal((await rewind).conversation?.id, 'fork')
+    await waitFor(() => session.sent.length === 2)
+    assert.match(session.sent[1], /result$/)
+    if (!fail) assert.equal(service.snapshot('fork').active, false)
+    session.emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(original).active)
   } finally { await f.cleanup() }
 })

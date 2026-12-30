@@ -82,7 +82,7 @@ const request = (id: string, sessionId: string): PermissionRequest => ({ id, pro
 test('permission prompts show per window; closing one window denies only its prompts', async () => {
   const shown: [string | null, number | undefined][] = []
   const windowOf: Record<string, number> = { s1: 1, s2: 2 }
-  const queue = new PermissionQueue((r, target) => shown.push([r?.id ?? null, target]), 60_000, r => windowOf[r.sessionId])
+  const queue = new PermissionQueue((r, target) => shown.push([r?.id ?? null, target]), r => windowOf[r.sessionId])
   const p1 = queue.request(request('r1', 's1')), p2 = queue.request(request('r2', 's2')), p3 = queue.request(request('r3', 's1'))
   // 창마다 첫 요청이 바로 보인다(다른 창의 요청을 기다리지 않는다)
   assert.deepEqual(shown, [['r1', 1], ['r2', 2]])
@@ -96,7 +96,7 @@ test('permission prompts show per window; closing one window denies only its pro
 })
 
 test('permission without a window target is shown to any window and answerable', async () => {
-  const queue = new PermissionQueue(() => undefined, 60_000, () => undefined)
+  const queue = new PermissionQueue(() => undefined, () => undefined)
   const p = queue.request(request('r9', 'x'))
   assert.equal(queue.current(5)?.id, 'r9')
   queue.answer('r9', 'deny')
@@ -105,7 +105,7 @@ test('permission without a window target is shown to any window and answerable',
 
 test('closing a window re-shows a prompt with no window target to the remaining windows', async () => {
   const shown: [string | null, number | undefined][] = []
-  const queue = new PermissionQueue((r, target) => shown.push([r?.id ?? null, target]), 60_000, r => r.sessionId === 's1' ? 1 : undefined)
+  const queue = new PermissionQueue((r, target) => shown.push([r?.id ?? null, target]), r => r.sessionId === 's1' ? 1 : undefined)
   const p1 = queue.request(request('r1', 's1')), p2 = queue.request(request('r2', 'unknown'))
   queue.denyTarget(1, 'window closed')
   assert.equal(await p1, 'deny')

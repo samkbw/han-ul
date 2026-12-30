@@ -103,7 +103,7 @@ export function MenuBar({ current, recent, onOpen, onRemove, actions }: {
     }
     if (top >= 0) { setOpen(MENUS[top]); focusFirst(); return }
     const items = [...at.closest('.project-menu-list')!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')]
-    items[(items.indexOf(at as HTMLButtonElement) + step + items.length) % items.length]?.focus()
+    items[(items.indexOf(at.closest('.project-row')?.querySelector<HTMLButtonElement>('.project-name') ?? at as HTMLButtonElement) + step + items.length) % items.length]?.focus()
   }
 
   const item = (label: string, name: keyof FileMenuActions, shortcut?: ShortcutId, title?: string) =>
@@ -183,7 +183,18 @@ export function MenuBar({ current, recent, onOpen, onRemove, actions }: {
             <span>{p.name}{p.missing && t('menu:missingSuffix')}<small>{p.path}</small></span>
           </button>
           <button type="button" className="icon" title={t('menu:removeRecentHint')} aria-label={t('menu:removeRecent', { name: p.name })}
-            onClick={e => { e.stopPropagation(); onRemove(p) }}>✕</button>
+            onClick={e => {
+              e.stopPropagation()
+              const row = e.currentTarget.parentElement!
+              const adjacent = row.nextElementSibling ?? row.previousElementSibling
+              const next = adjacent?.querySelector<HTMLButtonElement>('.project-name')
+              if (next) next.focus()
+              else {
+                setRecentOpen(false)
+                recentButton.current?.parentElement?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"] ~ [role="menuitem"]:not(:disabled)')?.focus()
+              }
+              onRemove(p)
+            }}>✕</button>
         </div>)}
       </div>}
     </span>)}

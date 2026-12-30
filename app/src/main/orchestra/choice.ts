@@ -1,3 +1,4 @@
+import type { LoginStatus } from '../../shared/ipc-types'
 import type { TeamLimitChoice, TeamLimitPhase, TeamLimitPromptInfo } from '../../shared/leadUsage'
 import { t } from '../../shared/i18n'
 import type { Account, Usage } from '../adapters/types'
@@ -51,7 +52,7 @@ export function delegationNote(candidates: Candidate[], weeklyWarnPercent = DEFA
 }
 
 /** 팀원 후보 한 명의 상태(로그인·제외·사용량). usage가 없으면 사용량을 못 읽은 것 */
-export type TeamAccount = { account: Account & { workerModel: string; teamExcluded?: boolean }; login: 'ok' | 'logged_out'; usage: Usage | null }
+export type TeamAccount = { account: Account & { workerModel: string; teamExcluded?: boolean }; login: LoginStatus; usage: Usage | null }
 export type TeamMode = {
   solo: boolean
   reasons: string[]
@@ -122,7 +123,10 @@ export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean,
   let available = false
   for (const { account, login, usage } of accounts) {
     if (account.id === leadId) continue
-    const reason = account.teamExcluded ? (audience === 'ai' ? 'excluded' : t('ai:excluded')) : login !== 'ok' ? (audience === 'ai' ? 'signed out' : t('ai:loggedOut')) : !usageKnown(usage) ? (audience === 'ai' ? 'usage unknown' : audience === 'screen' ? t('ai:unknown') : t('ai:unknownUsage'))
+    const reason = account.teamExcluded ? (audience === 'ai' ? 'excluded' : t('ai:excluded'))
+      : login === 'unknown' ? (audience === 'ai' ? 'sign-in status unknown' : t('ai:loginUnknown'))
+      : login === 'logged_out' ? (audience === 'ai' ? 'signed out' : t('ai:loggedOut'))
+      : !usageKnown(usage) ? (audience === 'ai' ? 'usage unknown' : audience === 'screen' ? t('ai:unknown') : t('ai:unknownUsage'))
       : usage.blocked ? (audience === 'ai' ? 'blocked' : t('ai:blocked', { reason: usage.blocked.reason }))
       : headroom(usage) < 0 ? (audience === 'ai' ? 'at limit' : t('ai:limit')) : undefined
     if (reason) {
@@ -149,7 +153,7 @@ export function teamMode(accounts: TeamAccount[], leadId: string, keep: boolean,
     // 선택할 수 없는 계정은 설명용으로만 전달한다.
     mode.limit.unavailable = accounts.flatMap(({ account, login, usage }) => {
       if (options.some(row => row.id === account.id)) return []
-      const reason = login !== 'ok' ? t('ai:loggedOut') : account.teamExcluded ? t('ai:excluded')
+      const reason = login === 'unknown' ? t('ai:loginUnknown') : login === 'logged_out' ? t('ai:loggedOut') : account.teamExcluded ? t('ai:excluded')
         : usage?.blocked ? t('ai:blocked', { reason: usage.blocked.reason }) : usageKnown(usage) ? t('ai:limit') : t('ai:unknown')
       return [{ id: account.id, name: account.name, provider: account.provider, lead: account.id === leadId,
         percent: usage?.windows.length ? peakUsage(usage) : undefined, reason }]

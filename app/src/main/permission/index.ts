@@ -10,7 +10,7 @@ import { type PermissionPopup } from '../../shared/ipc-types'
 export type { PermissionPopup } from '../../shared/ipc-types'
 // 고급 모드는 대화 ID, 메신저는 기존 창 번호를 대기열 키로 쓴다.
 type Target = string | number | undefined
-type Pending = { conversationId?: string; request: PermissionPopup; resolve: (answer: PermissionAnswer) => void; timer: ReturnType<typeof setTimeout>; started: number; target: Target }
+type Pending = { conversationId?: string; request: PermissionPopup; resolve: (answer: PermissionAnswer) => void; started: number; target: Target }
 
 const cancellations = new Map<string, () => void>()
 export function cancelPermissionRequest(id: string): void { cancellations.get(id)?.() }
@@ -91,7 +91,7 @@ export class PermissionQueue {
     return this.editorFiles.filter(f => files.includes(realAbsolute(f.path).toLowerCase())
       || (request.kind === 'command' && [f.path, path.relative(cwd, f.path)].filter(Boolean).some(p => request.detail.toLowerCase().includes(p.toLowerCase()))))
   }
-  constructor(private show: (request: PermissionPopup | null, target?: number) => void, private timeoutMs = 10 * 60 * 1000,
+  constructor(private show: (request: PermissionPopup | null, target?: number) => void,
     private targetOf: (request: PermissionRequest, conversationId?: string) => Target = () => undefined,
     private showConversation: (id: string, request: PermissionPopup | null, attention: boolean) => void = () => undefined) {}
   private head(target: Target): Pending | undefined { return this.pending.find(p => p.target === target) }
@@ -103,8 +103,7 @@ export class PermissionQueue {
     return new Promise(resolve => {
       let target: Target
       try { target = this.targetOf(request, conversationId) } catch (e) { log.warn('permission', `target ${request.id}: ${String(e)}`) }
-      const pending: Pending = { target, conversationId, request: { ...request, warning: protection.warning, openFiles: this.openFiles(request), canAlwaysAllow: !irreversible(request) && !protection.warning && !!request.canAlwaysAllow }, resolve, started,
-        timer: setTimeout(() => this.finish(pending, 'deny', 'timeout'), this.timeoutMs) }
+      const pending: Pending = { target, conversationId, request: { ...request, warning: protection.warning, openFiles: this.openFiles(request), canAlwaysAllow: !irreversible(request) && !protection.warning && !!request.canAlwaysAllow }, resolve, started }
       cancellations.set(request.id, () => this.finish(pending, 'deny', 'server resolved'))
       this.pending.push(pending)
       const head = this.head(target) === pending
@@ -197,7 +196,6 @@ export class PermissionQueue {
 
   private settle(p: Pending, answer: PermissionAnswer, reason: string): void {
     cancellations.delete(p.request.id)
-    clearTimeout(p.timer)
     logAnswer(p.request.id, answer, reason, p.started)
     events.emit('permission.answered', { id: p.request.id, answer: typeof answer === 'object' ? answer.decision : answer === 'always' ? 'allow' : answer, reason })
     p.resolve(answer)

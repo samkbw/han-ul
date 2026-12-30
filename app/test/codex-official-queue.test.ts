@@ -613,3 +613,22 @@ test('send now steers the original submission before deletion, keeps failed inpu
     assert.deepEqual(child.messages.at(-1).params, { threadId: 't', queuedSubmissionId: 'idle' })
   } finally { await session.close() }
 })
+
+test('resume reports start errors and preserves accepted starts on list errors', async () => {
+  let accepted = false
+  const queue = new CodexQueue({ enabled: () => true, threadId: () => 't', idle: () => true,
+    call: async method => {
+      if (accepted) throw new Error('list failed')
+      if (method === 'thread/queue/list') return { data: [item('first')] }
+      if (fail) throw new Error('start failed')
+      accepted = true
+      return { turn: { id: 'turn' } }
+    } })
+  let fail = true
+  queue.setPaused(true)
+  await assert.rejects(queue.resume(), /start failed/)
+  fail = false
+  await queue.resume()
+  assert.deepEqual(queue.snapshot().items, [])
+  queue.close()
+})

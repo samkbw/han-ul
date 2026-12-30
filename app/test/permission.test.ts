@@ -57,10 +57,15 @@ test('permission queue shows only its head and resolves each answer once', async
   assert.deepEqual(shown.map(r => r?.id ?? null), ['one', 'two', null])
 })
 
-test('permission timeout denies without an answer', async () => {
+test('permission waits for the user past ten minutes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const shown: (PermissionPopup | null)[] = []
-  const queue = new PermissionQueue(r => shown.push(r), 10)
-  assert.equal(await queue.request(request('timeout')), 'deny')
+  const queue = new PermissionQueue(r => shown.push(r))
+  const pending = queue.request(request('waiting'))
+  t.mock.timers.tick(600001)
+  assert.equal(queue.current()?.id, 'waiting')
+  queue.answer('waiting', 'allow')
+  assert.equal(await pending, 'allow')
   assert.equal(queue.current(), null)
   assert.equal(shown.at(-1), null)
 })
@@ -110,7 +115,7 @@ test('session cancellation denies only requests belonging to that session', asyn
 
 test('lead rekey carries the queued requests, and stopping one worker advances to the next actor once', async () => {
   const shown: [string, string | undefined, boolean][] = []
-  const queue = new PermissionQueue(() => assert.fail('No window delivery'), undefined, (_r, id) => id,
+  const queue = new PermissionQueue(() => assert.fail('No window delivery'), (_r, id) => id,
     (id, r, attention) => shown.push([id, r?.id, attention]))
   const first = queue.request(request('worker1', { sessionId: 'worker' }), 'old')
   const second = queue.request(request('worker2', { sessionId: 'worker' }), 'old')

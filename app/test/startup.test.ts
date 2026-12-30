@@ -134,3 +134,21 @@ test('send rechecks login once when startup check failed (slow PC) and proceeds 
     assert.equal(service.status().find(s => s.provider === 'claude')?.login, 'ok')
   } finally { await f.cleanup() }
 })
+
+test('unconfirmed Claude login allows sending without another status check', async () => {
+  const f = fixture()
+  try {
+    let checks = 0
+    const adapter: Adapter = f.adapters.claude
+    adapter.loginStatus = async () => { checks++; return 'unknown' }
+    const service = f.createService()
+    await service.refreshStatus('claude')
+    await service.waitForProvider('claude')
+    assert.equal(checks, 1)
+    const { id } = service.create(f.project.id, 'unknown login', 'claude')
+    service.send(id, 'hello')
+    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    f.adapters.claude.sessions[0].emit({ t: 'done', text: 'ok' })
+    await waitFor(() => !service.snapshot(id).active)
+  } finally { await f.cleanup() }
+})

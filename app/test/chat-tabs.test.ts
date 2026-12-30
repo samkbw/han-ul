@@ -248,7 +248,7 @@ test('a remote permission for a conversation viewed in both modes follows its ad
   main.focused = true
   const tabs = new ChatTabs(registry, { read: () => undefined, write: () => {}, find: async () => null, last: async () => null },
     () => {}, win => routing.send(win))
-  const queue = new PermissionQueue(() => {}, undefined, (_request, id) => routing.target(id),
+  const queue = new PermissionQueue(() => {}, (_request, id) => routing.target(id),
     (id, request, attention) => routing.changed(request && attention ? id : undefined))
   const routing = new TabPermissionRouting(registry, tabs, queue, win => win === main, () => 'project')
   routing.setViewing(mini, 'shared')
@@ -280,7 +280,7 @@ test('the selected tab alone shows permissions, and closed tabs leave requests i
   win.focused = true
   const tabs = new ChatTabs(registry, { read: () => undefined, write: () => {}, find: async () => null, last: async () => null },
     (owner, value) => routing.flashUnread(owner, value), owner => routing.send(owner))
-  const queue = new PermissionQueue(() => assert.fail('A tab request must not go through window routing'), undefined, (_request, id) => id,
+  const queue = new PermissionQueue(() => assert.fail('A tab request must not go through window routing'), (_request, id) => id,
     (id, request, attention) => routing.changed(request && attention ? id : undefined))
   const routing = new TabPermissionRouting(registry, tabs, queue, item => item !== mini, () => 'project')
   await tabs.restore(win, 'project', true, false)
