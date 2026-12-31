@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { events } from '../src/main/events'
 import { Notifier, short, type NotifyDeps } from '../src/main/notify/notifier'
+import { plainText } from '../src/main/notify/plainText'
 import { fixture, waitFor } from './fakes'
 
 let notifier: Notifier | undefined
@@ -19,7 +20,7 @@ function setup(over: Partial<NotifyDeps> = {}) {
     enabled: () => state.enabled, seen: () => state.active,
     activity: () => activity,
     show: (n, click) => { shown.push({ ...n, click }); return true },
-    conversationTitle: id => `대화-${id}`, accountName: id => ({ w1: '정리 담당', w2: 'Claude' })[id], leadName: () => '내 비서', lastAnswer: () => '**끝났습니다.**\n\n- 하나\n- 둘', conversationOfSession: s => (s === 's1' ? 'c1' : undefined),
+    conversationTitle: id => `대화-${id}`, accountName: id => ({ w1: '정리 담당', w2: 'Claude' })[id], leadName: () => '내 비서', conversationOfSession: s => (s === 's1' ? 'c1' : undefined),
     open: id => { opened.push(id) }, now: () => clock.t,
     later: (fn, ms) => { const t = { fn, at: clock.t + ms, dead: false }; timers.push(t); return () => { t.dead = true } },
     ...over
@@ -28,7 +29,8 @@ function setup(over: Partial<NotifyDeps> = {}) {
   const advance = (ms: number) => { clock.t += ms; for (const t of timers) if (!t.dead && t.at <= clock.t) { t.dead = true; t.fn() } }
   return { shown, opened, state, activity, advance }
 }
-const turn = (conversationId: string, status: 'done' | 'error' | 'cancelled' = 'done') => events.emit('turn.finished', { conversationId, status })
+const ANSWER = '**끝났습니다.**\n\n- 하나\n- 둘'
+const turn = (conversationId: string, status: 'done' | 'error' | 'cancelled' = 'done', answer: string | undefined = ANSWER) => events.emit('turn.finished', { conversationId, status, answer })
 const permission = (id: string, sessionId = 'zz') => events.emit('permission.requested', { id, provider: 'claude', accountId: 'a', sessionId, kind: 'command', tool: 'Bash', detail: 'npm test', raw: {} })
 
 test('창이 앞에 있으면 알리지 않는다', () => {
@@ -106,7 +108,7 @@ test('닫힌 탭의 권한 요청은 한울 알림만 보내고 맡긴 대화로
   let tabVisible = false
   const s = setup({
     seen: () => true, tabSeen: () => tabVisible,
-    room: () => ({ title: '메신저 방', preview: () => undefined, open: () => assert.fail('탭 알림은 메신저 방을 열지 않는다.') })
+    room: () => ({ title: '메신저 방', open: () => assert.fail('탭 알림은 메신저 방을 열지 않는다.') })
   })
   const request = { provider: 'claude', accountId: 'worker', accountName: 'Claude 작업용', taskTitle: '문서 확인', sessionId: 'worker', kind: 'command', tool: 'Bash', detail: '확인',
     raw: {}, conversationId: 'dispatch-chat', tabScoped: true } as const
@@ -218,10 +220,10 @@ test('급한 알림은 묶음 대기 없이 바로 보내고, 보내기 전에 �
 
 test('메신저 방 대화는 메시지 카드(방 제목·답 미리보기)로 알리고 누르면 그 방을 연다', () => {
   const rooms: string[] = []
-  const room = (id: string) => id === 'm1' ? { title: '회의 준비', preview: () => '자료를 정리했습니다', open: () => { rooms.push(id) } } : undefined
+  const room = (id: string) => id === 'm1' ? { title: '회의 준비', open: () => { rooms.push(id) } } : undefined
   const s = setup({ room })
   s.activity.leads = 1 // 다른 작업이 진행 중이어도 메시지 카드는 보낸다
-  turn('m1'); s.advance(0)
+  turn('m1', 'done', '자료를 **정리**했습니다'); s.advance(0)
   assert.deepEqual(s.shown.map(n => [n.title, n.body]), [['회의 준비', '자료를 정리했습니다']])
   s.shown[0].click(); assert.deepEqual(rooms, ['m1']); assert.deepEqual(s.opened, [])
   s.state.active = true; turn('m1'); s.advance(10000); assert.equal(s.shown.length, 1) // 보고 있으면 없음
@@ -275,4 +277,21 @@ test('알림 창 충돌이나 닫힘 뒤 새 창에는 새 카드만 보낸다',
       else delete require.cache[id]
     }
   }
+})
+
+test('답변 글 없이 끝난 턴은 작업이 끝났다고 대화 제목으로 알린다', () => {
+  const s = setup({ room: id => id === 'm1' ? { title: '회의 준비', open: () => {} } : undefined })
+  const finish = (conversationId: string, answer?: string) => events.emit('turn.finished', { conversationId, status: 'done', answer })
+  finish('c1'); finish('c2', '![](capture.png)'); finish('m1'); s.advance(0)
+  assert.deepEqual(s.shown.map(n => [n.title, n.body]), [
+    ['내 비서의 작업이 끝났습니다', '대화-c1'], ['내 비서의 작업이 끝났습니다', '대화-c2'], ['회의 준비', '내 비서의 작업이 끝났습니다']
+  ])
+})
+
+test('알림 글은 표의 칸·겹친 목록·강제 줄바꿈을 띄우고 한 단어 안의 꾸밈은 붙여 둔다', () => {
+  assert.equal(plainText('| 이름 | 상태 |\n| --- | :-: |\n| **가** | ~~완료~~ |'), '이름 상태 가 완료')
+  assert.equal(plainText('- 하나\n  - 둘\n    1. 셋\n- [x] 넷'), '하나 둘 셋 넷')
+  assert.equal(plainText('첫 줄  \n둘째 줄\\\n셋째 줄'), '첫 줄 둘째 줄 셋째 줄')
+  assert.equal(plainText('한**글**자와 [링](https://a.b)크, `코드`를'), '한글자와 링크, 코드를')
+  assert.equal(plainText('![](a.png)\n\n---'), '')
 })

@@ -12,7 +12,6 @@ import { showNotice } from './popup'
 export interface NotifyConversations {
   title(id: string): string | undefined
   leadAccount(id: string): { id: string } | undefined
-  lastAnswer(id: string): string | undefined
   projectOf(id: string): string | undefined
   currentId(id: string): string
   openConversation(id: string): Conversation | undefined
@@ -39,7 +38,6 @@ export function startNotifier(db: DB, getWindow: () => BrowserWindow | null, con
     conversationTitle: id => conversations.title(id) ?? t('common:chat'),
     accountName,
     leadName: id => { const lead = conversations.leadAccount(id); return lead && accountName(lead.id) },
-    lastAnswer: id => conversations.lastAnswer(id),
     // 리드 세션 번호 = 대화 번호. 워커 세션은 DB의 워커 줄에서 대화를 찾는다
     conversationOfSession: sessionId => conversations.title(sessionId) !== undefined ? conversations.currentId(sessionId)
       : (db.prepare('SELECT conversation_id AS id FROM sessions WHERE id=? OR provider_session_id=?').get(sessionId, sessionId) as { id: string } | undefined)?.id,

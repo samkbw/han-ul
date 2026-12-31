@@ -611,7 +611,6 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
       if (!roomId) return undefined
       return {
         title: messenger.room(roomId).title ?? conversations.title(current) ?? t('ai:chat'),
-        preview: () => conversations.lastAnswer(current),
         open: () => opener.openMessengerRoom(roomId)
       }
     }, {
@@ -1015,6 +1014,7 @@ export function registerIpc(db: DB, registry: WindowRegistry<BrowserWindow>, win
     'accounts.list': async () => {
       await windowShown
       const rows = await accounts.list()
+      for (const row of rows) if (row.login === 'ok') conversations.loginConfirmed(row.account)
       const claudeDisabled = cliAutoUpdateDisabled('claude')
       return rows.map(row => ({ ...row, cliAutoUpdateDisabled: row.account.provider === 'claude' && claudeDisabled }))
     },

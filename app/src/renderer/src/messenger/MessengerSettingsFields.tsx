@@ -12,7 +12,7 @@ export function MessengerSettingsFields({ onError }: { onError: (m: string) => v
   const [days, setDays] = useState<string | null>(null)
   const [accounts, setAccounts] = useState<{ id: string; label: string }[]>([])
   useEffect(() => {
-    void api.invoke('accounts.list').then(rows => setAccounts(rows.filter(row => row.installed && row.login === 'ok')
+    void api.invoke('accounts.list').then(rows => setAccounts(rows.filter(row => row.installed && row.login !== 'logged_out')
       .map(({ account }) => ({ id: account.id, label: providerLabel(account.provider) + ' · ' + account.name })))).catch(e => onError(errText(e)))
   }, [onError])
   if (!settings) return <div className="skeleton-lines"><span /><span /></div>

@@ -30,20 +30,18 @@ export interface NotifyDeps {
   accountName(accountId: string): string | undefined
   /** 대화 리드의 계정 별칭. 모르면 undefined */
   leadName(conversationId: string): string | undefined
-  /** 대화의 마지막 리드 답변. 없으면 undefined */
-  lastAnswer(conversationId: string): string | undefined
   /** 권한 요청의 AI 세션 → 대화. 모르면 undefined */
   conversationOfSession(sessionId: string): string | undefined
   /** 창을 앞으로 꺼내 그 대화를 연다 (대화를 모르면 창만) */
   open(conversationId: string | undefined): void
-  /** 메신저 방 대화면 방 정보(제목·마지막 AI 답 미리보기·방 열기). 아니면 undefined */
-  room?(conversationId: string): { title: string; preview(): string | undefined; open(): void } | undefined
+  /** 메신저 방 대화면 방 정보(제목·방 열기). 아니면 undefined */
+  room?(conversationId: string): { title: string; open(): void } | undefined
   now(): number
   later(fn: () => void, ms: number): () => void
 }
 
-/** urgent: 다른 작업이 남아 있어도 바로 알린다(실패·질문·권한 요청). task: 끝난 팀원 작업 이름(없으면 리드 답변) */
-type Item = { conversationId?: string; text: string; task?: string; urgent?: 'failure' | 'question' | 'permission'; permissionId?: string; tabScoped?: true }
+/** urgent: 다른 작업이 남아 있어도 바로 알린다(실패·질문·권한 요청). task: 끝난 팀원 작업 이름, answer: 이번 턴의 리드 답변(글자만) */
+type Item = { conversationId?: string; text: string; task?: string; answer?: string; urgent?: 'failure' | 'question' | 'permission'; permissionId?: string; tabScoped?: true }
 type Slot = { last: number; latest?: Item; cancel?: () => void }
 
 export const short = (text: string): string => {
@@ -61,7 +59,12 @@ export class Notifier {
     this.off.push(
       events.on('turn.finished', e => {
         if (e.status === 'cancelled') this.drop(e.conversationId)
-        else if (e.status === 'done') this.push({ conversationId: e.conversationId, text: t('notify:reply', { name: this.deps.leadName(e.conversationId) ?? t('notify:team') }) })
+        else if (e.status === 'done') {
+          const name = this.deps.leadName(e.conversationId) ?? t('notify:team')
+          // 답변 글 없이 끝난 턴(/compact 등)은 답변이 아니라 작업이 끝난 것으로 알린다
+          const answer = plainText(e.answer ?? '')
+          this.push({ conversationId: e.conversationId, text: answer ? t('notify:reply', { name }) : t('notify:taskDone', { worker: name }), answer })
+        }
       }),
       events.on('task.finished', e => {
         const who = (e.accountId && this.deps.accountName(e.accountId)) || t('notify:team')
@@ -145,7 +148,7 @@ export class Notifier {
       const room = item.conversationId && !item.tabScoped ? this.deps.room?.(item.conversationId) : undefined
       if (room) {
         const body = item.urgent === 'failure' ? t('notify:noReply')
-          : item.urgent === 'question' || item.urgent === 'permission' ? t('notify:attention') : short(plainText(room.preview() ?? item.text))
+          : item.urgent === 'question' || item.urgent === 'permission' ? t('notify:attention') : short(item.answer || item.text)
         if (this.deps.show({ title: room.title, body, urgent: !!item.urgent }, () => room.open())) {
           slot.last = this.deps.now()
           log.info('notify', `shown room message conversation=${item.conversationId} urgent=${item.urgent ?? '-'}`)
@@ -162,7 +165,7 @@ export class Notifier {
       const title = waiting ? t('notify:attentionIcon')
         : item.urgent === 'failure' ? t('notify:failedIcon') : item.text
       const body = short(!waiting && !item.urgent && item.conversationId
-        ? item.task ?? plainText(this.deps.lastAnswer(item.conversationId) ?? this.deps.conversationTitle(item.conversationId))
+        ? item.task ?? (item.answer || this.deps.conversationTitle(item.conversationId))
         : [item.conversationId && this.deps.conversationTitle(item.conversationId), item.text, item.task].filter(Boolean).join(': '))
       if (this.deps.show({ title, body, urgent: !!item.urgent || waiting }, () => this.deps.open(item.conversationId))) {
         slot.last = this.deps.now()

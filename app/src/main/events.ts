@@ -10,7 +10,7 @@ export interface AppEvents {
   'sessions.cleaned': { sessionIds: string[] }
   'conversation.created': { conversationId: string }
   'turn.started': { conversationId: string }
-  'turn.finished': { conversationId: string; status: 'done' | 'error' | 'cancelled' }
+  'turn.finished': { conversationId: string; status: 'done' | 'error' | 'cancelled'; /** 이 턴의 마지막 리드 답변. 답변 글 없이 끝났으면 없음 */ answer?: string }
   'model.changed': { conversationId: string; model: string; deferred: boolean }
   'lead.changed': { conversationId: string; from: string | null; to: string; autoSummary: boolean }
   'tool.used': { conversationId: string; name: string; phase: 'start' | 'end' }

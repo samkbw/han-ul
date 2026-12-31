@@ -63,6 +63,8 @@ type Running = {
   newCodexConversation?: boolean
   needsInitialTitle?: boolean
   leadTransition?: LeadTransition
+  /** 진행 중인 리드 전환의 계정. settled: 새 리드로 넘어갔거나 실패해 이전 계정을 더 쓰지 않음 */
+  leadSwitch?: { from: string; to: string; settled: Promise<void> }
   rewinding?: boolean
   preparingSend?: boolean
   /** 이번 턴의 사용자 글이 AI에 들어갔는지(멈췄을 때 입력칸으로 되돌릴지 판단) */
@@ -354,6 +356,12 @@ export class Conversations {
       this.checks.set(p, check)
       return check
     })).then(() => undefined)
+  }
+  /** 이 계정의 로그인이 다른 곳(끝난 답변·계정 목록)에서 확인됨: 시작 확인을 못 한 기본 계정이면 상태와 모델 목록을 다시 읽는다 */
+  loginConfirmed(account: Account): void {
+    if (this.stopping || !isDefaultHome(account) || this.providerStates.get(account.provider)?.login !== 'unknown') return
+    log.info('conversation', `${account.provider} login confirmed after unknown status, refresh`)
+    void this.refreshStatus(account.provider)
   }
   /** 대화에 필요한 것은 그 AI 프로세스 자체다. 따로 도는 시작 확인이 아직이면 기다리지 않고 바로 진행한다(로그인 오류는 AI가 직접 알려 준다). */
   async readyForChat(provider: Provider, account?: Account): Promise<void> {
@@ -891,8 +899,6 @@ export class Conversations {
   startedAt(id: string): number | undefined { return this.runningFor(id)?.startedAt }
   isTurnActive(id: string): boolean { return this.runningFor(id)?.active ?? false }
   /** 목록용으로 이미 메모리에 있는 공식 메시지만 사용한다. */
-  /** 마지막 리드 답변(알림에 쓴다) */
-  lastAnswer(id: string): string | undefined { return this.chatMessages(id).findLast(m => m.role === 'lead' && m.text.trim())?.text }
   latestMessagePreview(id: string): string | undefined {
     const visibleText = (message: Message) => (message.role === 'lead' || message.role === 'user') && !!message.text.trim()
     const live = this.runningFor(id)?.items.findLast(visibleText)
@@ -1828,6 +1834,8 @@ export class Conversations {
     state.inputReady = new Promise<void>(resolve => { acceptInput = resolve })
     let status: 'done' | 'error' | 'cancelled' = 'done'
     let errorMessage = ''
+    // 이번 턴의 마지막 답변(완료 알림에 쓴다). 답변 글이 없는 턴이면 없음
+    let answer: string | undefined
     let checkedLate = false
     // 명령 출력 조각은 공식 앱처럼 50ms씩 모아 한 번에 화면으로 보낸다
     const outputs = new Map<string, string>()
@@ -1959,6 +1967,10 @@ export class Conversations {
           if (event.t === 'text' || event.t === 'reply' || event.t === 'activity') {
             leadIds.add(event.id)
             state.items = applyTranscriptEvent(state.items, event, info.account.id, info.account.provider)
+            if (event.t !== 'activity') {
+              const said = state.items.findLast(item => item.id === event.id)?.text
+              if (said?.trim()) answer = said
+            }
             if (event.t === 'activity' && event.activity.status === 'completed' && event.activity.diffs?.length)
               log.debug('conversation', `official file changes ${info.account.provider} ${event.id}: ${event.activity.diffs.length}`)
           }
@@ -2051,7 +2063,8 @@ export class Conversations {
       else if (keepPending) log.info('conversation', `Claude turn ended ${id}: ${state.pendingSends?.length} inputs still pending`)
       state.preparingSend = false; state.unsolicitedStream = undefined
       state.active = false; state.firstUserEchoId = undefined; state.firstInputConfirmed = undefined; acceptInput(); state.inputReady = undefined; state.thinking = ''; state.progress = ''; state.requestId = undefined
-      await finish('event', () => events.emit('turn.finished', { conversationId: this.currentId(id), status }))
+      await finish('event', () => events.emit('turn.finished', { conversationId: this.currentId(id), status, ...(answer ? { answer } : {}) }))
+      if (status === 'done') this.loginConfirmed(info.account)
       await finish('idle', () => this.notify(id, { t: 'idle' }, ++state.version))
       const session = state.session
       const startedAt = state.startedAt
@@ -2107,6 +2120,8 @@ export class Conversations {
     const remoteEnabled = state.remoteBeforeCli || (from.account.provider === 'codex' ? ['connected', 'connecting'].includes(state.session?.remoteControl?.state.status ?? '') : state.session?.remoteControl?.state.status === 'connected')
     const queuedCount = from.account.provider === 'codex' ? state.session?.followups?.().items.length ?? 0 : 0
     this.beginLeadTransition(route, state, from.account.provider, provider, cutoff)
+    let settle = () => {}
+    state.leadSwitch = { from: from.account.id, to: to.id, settled: new Promise<void>(resolve => { settle = resolve }) }
     let failure: string | undefined
     const work = (async () => {
       try {
@@ -2123,6 +2138,7 @@ export class Conversations {
           const stamp = remoteEnabled && provider === 'claude' ? transitionTime(new Date()) : undefined
           const title = stamp ? t('ai:transition', { stamp, provider: providerName(provider) }) : undefined
           await this.handoff(route, from, { account: to, cwd: from.cwd, model, title }, previous, state, cutoff)
+          settle()
           state = this.state(route)
           state.remoteBeforeCli = false
           if (queuedCount) this.addNotice(this.currentId(route), null, t('ai:queuedPrevious', { count: queuedCount }), 'lead-switch')
@@ -2163,6 +2179,8 @@ export class Conversations {
       } finally {
         state = this.state(route)
         this.endLeadTransition(route, state, failure)
+        state.leadSwitch = undefined
+        settle()
         this.logRemoteSnapshot(`switchLead ${id} end`)
       }
     })()
@@ -2278,7 +2296,7 @@ export class Conversations {
       const fromId = this.currentId(id)
       const ref: Ref = { ...this.refs.get(fromId)!, id: providerSessionId, account: to.account, cwd: to.cwd,
         sessionId: providerSessionId, needsTag: to.account.provider === 'claude', updatedAt: Date.now(), handoffTitle: to.title ? 'keep' : 'sync' }
-      const next: Running = { session, active: true, switching: true, cancelled: false, progress: state.progress, leadTransition: state.leadTransition,
+      const next: Running = { session, active: true, switching: true, cancelled: false, progress: state.progress, leadTransition: state.leadTransition, leadSwitch: state.leadSwitch,
         version: state.version, thinking: '', items: [], closedSubagents: state.closedSubagents, lastTurn: state.lastTurn, work: state.work }
       logOpSync('conversation', `handoff ${fromId} attach ${providerSessionId}`, () => this.rekey(fromId, providerSessionId, { ref, state: next, route: id }))
       this.watchLeadTurns(id, session)
@@ -2689,6 +2707,19 @@ export class Conversations {
   async closeAccount(accountId: string): Promise<void> {
     await logOp('conversation', `close account ${accountId}`, async () => {
       for (const draft of this.drafts.values()) if (draft.account.id === accountId) await this.stopPrestart(draft.draftId)
+      // 이 계정으로 들어오는 전환은 취소하고, 다른 계정으로 나가는 전환은 이 계정을 다 쓸 때까지 기다린 뒤 정리한다
+      const switches = [...this.runningEntries()].flatMap(([id, state]) => {
+        const { leadSwitch } = state
+        if (leadSwitch?.from !== accountId && leadSwitch?.to !== accountId) return []
+        // 이미 이 계정의 리드가 된 대화는 아래에서 답변과 함께 멈춘다
+        if (leadSwitch.to === accountId) {
+          if (this.refs.get(id)?.account.id === accountId) return []
+          state.cancelled = true
+        }
+        log.info('conversation', `close account ${accountId}: ${leadSwitch.to === accountId ? 'cancel incoming' : 'wait for outgoing'} lead switch ${id}`)
+        return [leadSwitch.settled]
+      })
+      await Promise.all(switches)
       const ids = [...this.refs.entries()].filter(([, ref]) => ref.account.id === accountId).map(([id]) => id)
       for (const id of ids) {
         const state = this.runningFor(id)

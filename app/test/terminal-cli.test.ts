@@ -419,3 +419,74 @@ test('계정 종료는 열려 있거나 여는 중인 해당 CLI의 종료만 �
     assert.deepEqual(events.map(e => e.terminalId).sort(), [draft.terminalId, linked.terminalId].sort())
   } finally { await t.closeAll(); await f.cleanup() }
 })
+
+for (const outcome of ['switched', 'failed'] as const) {
+  test(`계정 종료는 CLI에서 예약한 나가는 리드 전환을 기다린 뒤 정리한다 (${outcome})`, async () => {
+    const f = fixture()
+    const { t } = terminals()
+    let open!: () => void
+    try {
+      const service = f.createService()
+      const { id } = service.create(f.project.id, '대화', 'claude')
+      service.send(id, '안녕')
+      await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+      f.adapters.claude.sessions[0].emit({ t: 'done', text: '네' })
+      await waitFor(() => !service.snapshot(id).active)
+      const accountId = service.leadAccount(id)!.id
+      const cli = new TerminalService(f.db, t, service, f.dir, () => f.cwd)
+      await cli.openCli({ projectId: f.project.id, conversationId: id, provider: 'claude', mode: 'resume' })
+      service.orchestra.switchLead(id, 'codex', 'default')
+      f.adapters.codex.opening = new Promise<void>((resolve, reject) => { open = outcome === 'switched' ? resolve : () => reject(new Error('열기 실패')) })
+      let closed = false
+      const closing = cli.closeAccount(accountId).then(() => service.closeAccount(accountId)).then(() => { closed = true })
+      await waitFor(() => f.adapters.codex.opens.length === 1)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(closed, false, '이전 계정을 쓰는 동안 로그아웃으로 넘어가지 않는다')
+      open()
+      await closing
+      await waitFor(() => !service.leadSwitching(id))
+      assert.equal(service.snapshot(id).account?.provider, outcome === 'switched' ? 'codex' : 'claude')
+      if (outcome === 'switched') assert.equal(f.adapters.codex.sessions[0].closeCount, 0, '새 리드는 닫지 않는다')
+      assert.ok(f.adapters.claude.sessions.every(session => session.closeCount > 0))
+    } finally { open?.(); await t.closeAll(); await f.cleanup() }
+  })
+}
+
+test('서로 반대로 전환 중인 두 계정을 함께 종료해도 들어오는 전환을 취소하고 모두 끝난다', async () => {
+  const f = fixture()
+  let open!: () => void
+  try {
+    const service = f.createService()
+    const first = service.create(f.project.id, '하나', 'claude'), second = service.create(f.project.id, '둘', 'codex')
+    const claude = service.leadAccount(first.id)!.id, codex = service.leadAccount(second.id)!.id
+    f.adapters.claude.opening = f.adapters.codex.opening = new Promise<void>(resolve => { open = resolve })
+    service.switchLead(first.id, 'codex', 'default')
+    service.switchLead(second.id, 'claude', 'default')
+    const closing = Promise.all([service.closeAccount(claude), service.closeAccount(codex)])
+    open()
+    await closing
+    await waitFor(() => !service.leadSwitching(first.id) && !service.leadSwitching(second.id))
+    assert.equal(service.snapshot(first.id).account?.id, claude)
+    assert.equal(service.snapshot(second.id).account?.id, codex)
+    assert.ok([...f.adapters.claude.sessions, ...f.adapters.codex.sessions].every(session => session.closeCount > 0))
+  } finally { open?.(); await f.cleanup() }
+})
+
+test('계정 종료는 그 계정으로 들어오는 리드 전환을 취소하고 원래 리드로 남긴다', async () => {
+  const f = fixture()
+  let open!: () => void
+  try {
+    const service = f.createService()
+    const { id } = service.create(f.project.id, '대화', 'claude')
+    const target = service.accountForLead('codex').id
+    f.adapters.codex.opening = new Promise<void>(resolve => { open = resolve })
+    service.switchLead(id, 'codex', 'default')
+    await waitFor(() => f.adapters.codex.opens.length === 1)
+    const closing = service.closeAccount(target)
+    open()
+    await closing
+    await waitFor(() => !service.leadSwitching(id))
+    assert.equal(service.snapshot(id).account?.provider, 'claude')
+    assert.ok(f.adapters.codex.sessions.every(session => session.closeCount > 0))
+  } finally { open?.(); await f.cleanup() }
+})

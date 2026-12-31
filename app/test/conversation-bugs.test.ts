@@ -494,3 +494,27 @@ test('Codex 화면 갱신은 읽은 기록만 쓰고, 공식 변경 신호(턴 �
     assert.equal(f.notifications.at(-1)?.event.t, 'refresh')
   } finally { await f.cleanup() }
 })
+
+test('turn.finished carries only the answer of its own turn, including worker delivery turns', async () => {
+  const f = fixture()
+  f.adapters.codex.readUsage = async () => ({ windows: [{ label: 'primary', percent: 20 }], checkedAt: Date.now() })
+  const answers: (string | undefined)[] = []
+  const off = events.on('turn.finished', event => { answers.push(event.answer) })
+  try {
+    const service = f.createService()
+    const { id } = service.create(f.project.id, '알림', 'claude')
+    const finish = async (count: number, text: string) => {
+      await waitFor(() => f.adapters.claude.sessions[0]?.sent.length === count)
+      f.adapters.claude.sessions[0].emit({ t: 'done', text })
+      await waitFor(() => answers.length === count && !service.isTurnActive(id))
+    }
+    service.send(id, '질문'); await finish(1, '첫 답변')
+    service.send(id, '/compact'); await finish(2, '')
+    const { taskIds: [taskId] } = service.orchestra.dispatch(id, [{ title: '확인', prompt: '읽기', files: [], readOnly: true, worker: 'codex' }])
+    await waitFor(() => !!f.adapters.codex.sessions[0]?.sent.length)
+    f.adapters.codex.sessions[0].emit({ t: 'done', text: '팀원 결과' })
+    await waitFor(() => service.orchestra.status(id, taskId)[0].status === 'done')
+    await finish(3, '결과를 정리했습니다')
+    assert.deepEqual(answers, ['첫 답변', undefined, '결과를 정리했습니다'])
+  } finally { off(); await f.cleanup() }
+})

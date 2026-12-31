@@ -685,7 +685,7 @@ declare module 'i18next' {
         "notSignedIn": "Not signed in. Sign in under Settings › Accounts.",
         "signedIn": "Signed in",
         "model": "Model",
-        "createConversation": "Create conversation",
+        "createConversation": "Create chat",
         "waitBackground": "Sends after background tasks are processed",
         "compacting": "Compacting",
         "attachments": "Attachments: {{total}}",

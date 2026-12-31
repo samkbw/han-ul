@@ -19,7 +19,7 @@ before(async () => {
 })
 after(() => rm(path.dirname(dir), { recursive: true, force: true }))
 
-const TABLES = ['accounts', 'attachment_roots', 'favorites', 'mcp_endpoints', 'messenger_alerts', 'messenger_rooms', 'pending_tags', 'projects', 'rule_backups', 'rules', 'schedule_notices', 'schedule_occurrence_states', 'schedules', 'schema_version', 'sessions', 'settings', 'tasks']
+const TABLES = ['accounts', 'attachment_roots', 'favorites', 'mcp_endpoints', 'messenger_alerts', 'messenger_rooms', 'pending_tags', 'projects', 'rule_backups', 'rules', 'schedule_notices', 'schedule_occurrence_states', 'schedule_progress', 'schedules', 'schema_version', 'sessions', 'settings', 'tasks']
 
 test('처음 열면 모든 표가 생기고 최신 version', () => {
   const db = openDb(file)

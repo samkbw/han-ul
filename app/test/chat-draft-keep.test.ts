@@ -12,7 +12,7 @@ const panel = readFileSync(new URL(renderer + 'components/ChatPanel.tsx', import
 for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps the draft panel key only for the created conversation`, async () => {
   const panelKey = app.match(/  const chatPanelKey = .*$/m)![0]
   const onCreatedSource = app.slice(app.indexOf('    onCreated: c => {'), app.indexOf('\n  } : null\n  const basicEmpty'))
-  const moveDraft = app.slice(app.indexOf('  const moveDraft ='), app.indexOf('  const composerKey ='))
+  const moveDraft = app.slice(app.indexOf('  const moveDraft ='), app.indexOf('  // startWith로 시작한'))
   let current: { id: string } | undefined
   let nextDraft = 0
   const aliases = new Map([['created', 'provisional']])
@@ -24,7 +24,7 @@ for (const advanced of [true, false]) test(`${advanced ? 'main' : 'mini'} keeps 
     advanced, draftPanelKey: 'empty-0', draftPanelKeys: { current: new Map<string, string>() },
     selectedChatTab: { id: 'tab-1' },
     changeChatTabs: ({ conversation }: { conversation: { id: string } }) => { current = conversation },
-    setDraftLeads: () => undefined,
+    setDraftLeads: () => undefined, setStartDraft: () => undefined,
     viewKey: (id: string) => aliases.get(id) ?? id,
     setDraftPanelNumber: (update: (number: number) => number) => { nextDraft = update(nextDraft) },
     setConversation: (value: { id: string }) => { current = value },
@@ -123,7 +123,7 @@ test('messenger buffers follow the view across rekeys and isolate projects, room
     return composerBuffer
   } }`)({
     advanced: false, ChatComposerBuffer, composerBuffers: { current: buffers },
-    useMemo: (read: () => unknown) => read(), viewKey: (id: string) => aliases.get(id) ?? id
+    useMemo: (read: () => unknown) => read(), useState: () => [null, () => undefined], useRef: (current: unknown) => ({ current }), viewKey: (id: string) => aliases.get(id) ?? id
   })
   const original = open('p', 'first')
   original.write('input', 'unsent')
@@ -152,7 +152,7 @@ test('main window drafts belong to the conversation, and to the tab only before 
     return composerBuffer
   } }`)({
     advanced: true, draftProject: 'p', messengerRoom: null, emptyChatTab, ChatComposerBuffer, composerBuffers: { current: buffers },
-    useMemo: (read: () => unknown) => read(), viewKey: (id: string) => id
+    useMemo: (read: () => unknown) => read(), useState: () => [null, () => undefined], useRef: (current: unknown) => ({ current }), viewKey: (id: string) => id
   })
   open({ id: 'tab-1' }, 'a').write('input', 'unsent')
   assert.equal(open({ id: 'tab-2' }, 'b').read().input, '')
@@ -161,4 +161,100 @@ test('main window drafts belong to the conversation, and to the tab only before 
   assert.equal(open({ id: 'tab-2' }, null).read().input, '')
   assert.equal(open({ id: 'tab-1' }, null).read().input, 'new')
   assert.equal(open(emptyChatTab, null), undefined)
+})
+
+/** App.tsx의 미니 글 자리·새 대화·startWith·보낸 뒤 처리를 그대로 꺼내, 렌더링마다 다시 읽는 화면처럼 돌린다 */
+function miniDrafts() {
+  const slots = app.slice(app.indexOf('  const conversationKey ='), app.indexOf('  }, [composerKey])') + '  }, [composerKey])'.length)
+  const line = (start: string) => app.slice(app.indexOf(start), app.indexOf('\n', app.indexOf(start)))
+  const openConversation = app.slice(app.indexOf('  const openMiniConversation ='), app.indexOf('  const newMiniConversation ='))
+  const openRoom = app.slice(app.indexOf('  const openMessengerRoom ='), app.indexOf('  // 모드에 들어갈 때:'))
+  const start = app.slice(app.indexOf('  function startWith('), app.indexOf('  useEffect(', app.indexOf('  function startWith(')))
+  const created = app.slice(app.indexOf('    onCreated: c => {'), app.indexOf('\n  } : null\n  const basicEmpty'))
+  const buffers = new Map<string, ChatComposerBuffer>()
+  const states: unknown[] = [], refs: { current: unknown }[] = []
+  let cursor = 0, refCursor = 0
+  const context = {
+    advanced: false, draftProject: 'p', conversation: null as { id: string; projectId: string } | null, messengerRoom: null as { id: string } | null,
+    ChatComposerBuffer, composerBuffers: { current: buffers }, viewKey: (id: string) => id, pending: null as { text: string } | null,
+    draftPanelKey: 'empty', draftPanelKeys: { current: new Map() }, setDraftPanelNumber() {}, restoreSeq: { current: 0 },
+    useMemo: (read: () => unknown) => read(),
+    useRef: (current: unknown) => refs[refCursor++] ??= { current },
+    useState: (initial: unknown) => { const at = cursor++; if (!(at in states)) states[at] = initial; return [states[at], (value: unknown) => { states[at] = value }] },
+    mini: { reset() {}, open() {} }, setRoom() {}, setMiniPending: (value: { text: string } | null) => { context.pending = value },
+    setMessengerRoom: (value: { id: string } | null) => { context.messengerRoom = value },
+    setConversation: (value: { id: string; projectId: string } | null) => { context.conversation = value },
+    pick: async (value: { id: string; projectId: string } | null, beforeShow?: () => void): Promise<boolean> => { beforeShow?.(); context.conversation = value; return true },
+    roomForCreated: async (_room: unknown, _project: string, id: string) => ({ id: 'room-' + id }), onError: (message: string) => assert.fail(message), errText: String
+  }
+  const render = new Function('context', `with (context) { return () => {
+    ${stripTypeScriptTypes([slots, openConversation, line('  const newMiniConversation ='), openRoom, start].join('\n'))}
+    return { composerBuffer, newMiniConversation, openMiniConversation, openMessengerRoom, startWith, ${created} }
+  } }`)(context) as () => {
+    composerBuffer: ChatComposerBuffer; newMiniConversation(): void; startWith(text: string, send?: boolean, make?: boolean): void
+    openMiniConversation(c: object, room?: object): Promise<boolean>; openMessengerRoom(room: object, c: null): void; onCreated(c: object): void
+  }
+  return { context, buffers, view: () => { cursor = 0; refCursor = 0; return render() } }
+}
+
+test('mini chats started with a text leave the unsent new chat alone', async () => {
+  for (const [field, value] of [['input', 'A'], ['attachments', [{ name: 'a.png' }]], ['making', '']] as const) {
+    const { context, buffers, view } = miniDrafts()
+    view().newMiniConversation()
+    const a = view().composerBuffer
+    a.write(field, value as never)
+    view().startWith('B', true)
+    const b = view().composerBuffer
+    assert.notEqual(b, a)
+    assert.deepEqual(b.read(), new ChatComposerBuffer().read())
+    b.write('input', 'B')
+    view().onCreated({ id: 'sent', projectId: 'p' })
+    await new Promise(setImmediate)
+    assert.equal(view().composerBuffer, b)
+    assert.equal(context.messengerRoom?.id, 'room-sent')
+    view().newMiniConversation()
+    assert.equal(view().composerBuffer, a)
+    assert.deepEqual(a.read()[field], value)
+    assert.equal(buffers.size, 2)
+  }
+})
+
+test('unsent started chats stay reachable from New chat and empty ones are dropped', async () => {
+  const { buffers, view } = miniDrafts()
+  view().newMiniConversation()
+  const a = view().composerBuffer
+  a.write('input', 'A')
+  view().startWith('B', true)
+  const b = view().composerBuffer
+  b.write('input', 'B')
+  await view().openMiniConversation({ id: 'other', projectId: 'p' }, { id: 'room-other' })
+  assert.equal(view().composerBuffer.read().input, '')
+  view().openMessengerRoom({ id: 'schedule' }, null)
+  const schedule = view().composerBuffer
+  assert.equal(schedule.read().input, '')
+  schedule.write('input', 'S')
+  view().newMiniConversation()
+  assert.equal(view().composerBuffer, a)
+  a.write('input', '')
+  view().newMiniConversation()
+  assert.equal(view().composerBuffer, b)
+  b.write('input', '')
+  for (let i = 0; i < 5; i++) { view().startWith('dropped'); view() }
+  view().newMiniConversation()
+  assert.equal(view().composerBuffer, a)
+  assert.deepEqual([...buffers.keys()].filter(key => key.includes('"start"')), [])
+  view().openMessengerRoom({ id: 'schedule' }, null)
+  assert.equal(view().composerBuffer, schedule)
+})
+
+test('a fixed mini lead is dropped only when signed out or not installed', () => {
+  const fields = readFileSync(new URL(renderer + 'messenger/MessengerSettingsFields.tsx', import.meta.url), 'utf8')
+  const find = app.match(/rows\.find\((r => r\.account\.id === fixedLead .*)\)\n/)![1]
+  const usable = new Function('fixedLead', `return ${find}`)('x')
+  const listed = new Function(`return ${fields.match(/rows\.filter\((row => .*)\)\r?\n/)![1]}`)()
+  for (const [installed, login, expected] of [[true, 'ok', true], [true, 'unknown', true], [true, 'logged_out', false], [false, 'unknown', false]] as const) {
+    const row = { account: { id: 'x' }, installed, login }
+    assert.equal(usable(row), expected)
+    assert.equal(listed(row), expected)
+  }
 })

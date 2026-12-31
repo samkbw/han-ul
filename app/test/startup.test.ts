@@ -1,5 +1,7 @@
 import './helpers/i18n'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import { setImmediate as drainCallbacks } from 'node:timers/promises'
 import type { Adapter } from '../src/main/adapters/types'
@@ -150,5 +152,64 @@ test('unconfirmed Claude login allows sending without another status check', asy
     await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
     f.adapters.claude.sessions[0].emit({ t: 'done', text: 'ok' })
     await waitFor(() => !service.snapshot(id).active)
+  } finally { await f.cleanup() }
+})
+
+test('a normally finished answer refreshes an unconfirmed login once and fills the model list', async () => {
+  const f = fixture()
+  try {
+    let checks = 0
+    let login: 'unknown' | 'ok' = 'unknown'
+    const adapter: Adapter = f.adapters.claude
+    // 팀원 목록이 따로 읽는 로그인 상태와 섞이지 않게 시작 확인만 센다
+    adapter.check = async () => { checks++; return login === 'ok' ? { installed: true, login, models: ['account-model'], efforts: ['default', 'high'] } : { installed: true, login } }
+    const service = f.createService()
+    const status = () => service.status().find(s => s.provider === 'claude')!
+    await service.refreshStatus('claude')
+    assert.deepEqual([status().login, (await service.models('claude')).models], ['unknown', []])
+    login = 'ok'
+    const { id } = service.create(f.project.id, 'recover', 'claude')
+    const answer = async (count: number) => {
+      service.send(id, 'hello')
+      await waitFor(() => f.adapters.claude.sessions[0]?.sent.length === count)
+      assert.equal(checks, count, 'sending does not check the login')
+      f.adapters.claude.sessions[0].emit({ t: 'done', text: 'ok' })
+      await waitFor(() => !service.snapshot(id).active && status().login === 'ok' && !status().checking)
+    }
+    await answer(1)
+    assert.equal(checks, 2)
+    assert.deepEqual([status().models?.models, status().efforts], [['default', 'account-model'], ['default', 'high']])
+    await service.checkModel('claude', 'account-model')
+    await answer(2)
+    assert.equal(checks, 2, 'a confirmed login is not checked again')
+  } finally { await f.cleanup() }
+})
+
+test('a failed answer or an added account does not refresh an unconfirmed login; the account list does', async () => {
+  const f = fixture()
+  try {
+    let checks = 0
+    let login: 'unknown' | 'ok' = 'unknown'
+    const adapter: Adapter = f.adapters.claude
+    adapter.check = async () => { checks++; return login === 'ok' ? { installed: true, login, models: ['account-model'] } : { installed: true, login } }
+    const service = f.createService()
+    const { id } = service.create(f.project.id, 'recover', 'claude')
+    await service.refreshStatus('claude')
+    service.send(id, 'hello')
+    await waitFor(() => !!f.adapters.claude.sessions[0]?.sent.length)
+    f.adapters.claude.sessions[0].emit({ t: 'error', code: 'other', message: 'failed' })
+    await waitFor(() => !service.snapshot(id).active)
+    login = 'ok'
+    const accounts = service['accounts']
+    const extra = await accounts.add('claude')
+    service.loginConfirmed(extra)
+    assert.equal(checks, 1)
+    const rows = await accounts.list()
+    for (const row of rows) if (row.login === 'ok') service.loginConfirmed(row.account)
+    await waitFor(() => service.status().find(s => s.provider === 'claude')?.login === 'ok')
+    assert.deepEqual((await service.models('claude')).models, ['default', 'account-model'])
+    // 실제 계정 목록 요청이 같은 연결을 쓰는지(IPC 전체는 Electron 없이 만들 수 없다)
+    const ipc = readFileSync(path.resolve(__dirname, '../src/main/ipc.ts'), 'utf8')
+    assert.match(ipc, /'accounts\.list': async \(\) => \{[^}]*if \(row\.login === 'ok'\) conversations\.loginConfirmed\(row\.account\)/)
   } finally { await f.cleanup() }
 })

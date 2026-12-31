@@ -179,7 +179,7 @@
   "loginInterrupted": "로그인이 중단되었습니다. ({{message}})",
   "loginUrl": "Codex가 로그인 주소를 주지 않았습니다.",
   "loginCancelled": "로그인을 취소했습니다.",
-  "disconnecting": "Codex 계정을 연결 해제하는 중입니다.",
+  "disconnecting": "Codex 계정의 연결을 끊는 중입니다.",
   "connectionClosed": "Codex 조회 연결이 닫혔습니다.",
   "unavailableSetting": "Codex에서 이 설정을 쓸 수 없습니다.",
   "readSetting": "이 설정을 읽을 수 없습니다.",

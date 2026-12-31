@@ -214,9 +214,26 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     if (buffer) { composerBuffers.current.delete(key); composerBuffers.current.set(target, buffer) }
     return true
   }
+  // startWith로 시작한 새 대화의 글 자리 번호(null = [새 대화] 자리). [새 대화]에 쓰다 만 글과 섞이지 않게 시작할 때마다 새로 만든다
+  const [startDraft, setStartDraft] = useState<number | null>(null)
+  const startDraftSeq = useRef(0)
+  /** [새 대화]가 열 자리: 거기 쓰다 만 글이 있으면 그 자리, 없으면 보내지 못하고 남은 가장 오래된 시작 자리. 빈 시작 자리는 지운다 */
+  const nextNewDraft = (): number | null => {
+    const written = (buffer?: ChatComposerBuffer) => {
+      const fields = buffer?.read()
+      return !!fields && (!!fields.input.trim() || !!fields.attachments.length || fields.making !== null || !!fields.leadUsagePrompt || fields.sending)
+    }
+    const left: number[] = []
+    for (const [key, buffer] of composerBuffers.current) {
+      if (!draftProject || !key.startsWith(JSON.stringify([draftProject, 'start']).slice(0, -1) + ',')) continue
+      if (written(buffer)) left.push(JSON.parse(key)[2])
+      else composerBuffers.current.delete(key)
+    }
+    return written(composerBuffers.current.get(JSON.stringify([draftProject, 'draft', null]))) ? null : left[0] ?? null
+  }
   const composerKey = conversation ? conversationKey(conversation.projectId, conversation.id)
     : advanced ? (selectedChatTab === emptyChatTab ? null : selectedChatTab.id)
-    : draftProject && JSON.stringify([draftProject, 'draft', messengerRoom?.id ?? null])
+    : draftProject && JSON.stringify(startDraft !== null && !messengerRoom ? [draftProject, 'start', startDraft] : [draftProject, 'draft', messengerRoom?.id ?? null])
   const composerBuffer = useMemo(() => {
     const id = composerKey
     if (!id) return undefined
@@ -403,7 +420,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     console.info('[미니] 대화 열기 시작')
     const destination = target ?? (await api.invoke('messenger.rooms', c.projectId)).find(room => room.conversationId === c.id) ?? null
     if (seq !== restoreSeq.current) return false
-    if (await pick(c, () => setMessengerRoom(destination))) {
+    if (await pick(c, () => { setMessengerRoom(destination); setStartDraft(null) })) {
       mini.open(); setRoom('chat')
       console.info(`[미니] 대화 열기 완료 ${Math.round(performance.now() - started)}ms`)
       return true
@@ -411,7 +428,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
     console.info(`[미니] 대화 열기 중단 ${Math.round(performance.now() - started)}ms`)
     return false
   }
-  const newMiniConversation = () => { mini.reset(); setMiniPending(null); setMessengerRoom(null); setRoom('chat'); void pick(null) }
+  const newMiniConversation = () => { mini.reset(); setMiniPending(null); setMessengerRoom(null); setStartDraft(nextNewDraft()); setRoom('chat'); void pick(null) }
   /** 메신저 방 열기: 대화가 있으면 그 대화, 없으면(답장 전 일정 방) 새 대화 준비 */
   const openMessengerRoom = (target: MessengerRoom, c: Conversation | null) => {
     console.info(`[메신저] 방 열기 room=${target.id} kind=${target.kind}`)
@@ -469,7 +486,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         const request = (fixedLead === undefined
           ? Promise.all([api.invoke('ai.status'), api.invoke('basic.lastLead')]).then(([s, last]) => pickLead(s, last))
           : api.invoke('accounts.list').then(rows => {
-            const row = rows.find(r => r.account.id === fixedLead && r.installed && r.login === 'ok')
+            const row = rows.find(r => r.account.id === fixedLead && r.installed && r.login !== 'logged_out')
             return row ? { provider: row.account.provider, accountId: row.account.id, model: 'default' } : null
           })).then(next => {
           if (alive) setLead(next)
@@ -710,7 +727,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
         setListVersion(v => v + 1)
       }
       else {
-        setConversation(c); mini.open(); void pick(c)
+        setStartDraft(null); setConversation(c); mini.open(); void pick(c)
         if (draftProject) void roomForCreated(messengerRoom, draftProject, c.id).then(setMessengerRoom).catch(e => onError(errText(e)))
       }
     }
@@ -814,6 +831,7 @@ function WorkspaceApp({ roomOnly }: { roomOnly?: string }) {
   // 메신저 애드온·일정에서 넣을 말은 새 대화 방을 연 뒤 입력칸에 넣는다
   function startWith(message: string, send = false, make = false) {
     newMiniConversation()
+    setStartDraft(++startDraftSeq.current)
     setMiniPending({ text: message, send, make })
   }
   useEffect(() => {

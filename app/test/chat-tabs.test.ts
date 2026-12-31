@@ -149,7 +149,7 @@ test('only the finished Codex lead with background commands alone sends a reply 
   const notifier = new Notifier({
     enabled: () => true, seen: () => false, show: note => { shown.push(note.body); return true },
     activity: () => ({ leads: 0, workers: 1, questions: 0, queued: 0 }),
-    tabRunning: id => tabs.runningForNotification(id), conversationTitle: id => id, accountName: () => undefined, leadName: () => undefined, lastAnswer: () => undefined,
+    tabRunning: id => tabs.runningForNotification(id), conversationTitle: id => id, accountName: () => undefined, leadName: () => undefined,
     conversationOfSession: () => undefined, open: () => {}, now: () => 100000,
     later: fn => { callbacks.push(fn); return () => {} }
   })
