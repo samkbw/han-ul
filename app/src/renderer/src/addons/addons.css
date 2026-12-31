@@ -12,7 +12,6 @@
 .addon-confirm-body dl > div { display: grid; grid-template-columns: min(6em, 32%) 1fr; gap: 8px; }
 .addon-confirm-body dt { color: var(--muted); }
 .addon-confirm-body dd, .addon-content { white-space: pre-wrap; }
-.addons-panel .advanced-explorer-tools button { display: grid; place-items: center; }
 .addons-panel .advanced-explorer-tools button[aria-pressed="true"] { color: var(--accent); background: var(--bg-active); }
 .addons-panel > .addon-actions { margin-top: 6px; }
 .addon-name { display: inline-flex; align-items: center; gap: 5px; }

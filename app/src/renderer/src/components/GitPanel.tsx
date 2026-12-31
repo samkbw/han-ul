@@ -5,6 +5,7 @@ import { api, baseName, errText, parentOf } from '../api'
 import { duplicateNames, gitSections, gitStatusUpdates, type GitEntry } from '../gitColor'
 import type { Tab } from '../workspace/types'
 import { FollowGit, turnListRequests, type FollowGitLink } from '../follow/gitLink'
+import { SidebarIcon } from './SidebarIcon'
 import './gitPanel.css'
 
 export type OpenGitDiff = (tab: Pick<Tab, 'kind' | 'key' | 'title' | 'state'>) => void
@@ -306,7 +307,7 @@ export function GitRepositoryView({ status, busy, readFailed, message, onMessage
         <GitIcon name="sync" />
         <span>{branch?.gone ? t('workspace:noRemote') : branch?.upstream ? `↑${branch.ahead ?? 0} ↓${branch.behind ?? 0}` : t('workspace:sync')}</span>
       </button>
-      <button type="button" className="git-tool" aria-label={t('workspace:refresh')} title={t('workspace:refresh')} disabled={busy} onClick={onRefresh}><GitIcon name="refresh" /></button>
+      <button type="button" className="git-tool git-refresh" aria-label={t('workspace:refresh')} title={t('workspace:refresh')} disabled={busy} onClick={onRefresh}><SidebarIcon name="refresh" /></button>
     </div>
     {status && <>
       <form className="git-commit" onSubmit={event => {
@@ -426,10 +427,9 @@ function GitAction({ action, label, disabled, onClick }: { action: GitFileAction
   return <button type="button" className="git-tool" aria-label={label} title={label} disabled={disabled} onClick={onClick}>{symbols[action]}</button>
 }
 
-function GitIcon({ name }: { name: 'branch' | 'refresh' | 'sync' }) {
+function GitIcon({ name }: { name: 'branch' | 'sync' }) {
   return <svg className="git-icon" viewBox="0 0 20 20" aria-hidden="true">
     {name === 'branch' ? <><circle cx="5" cy="4" r="2" /><circle cx="5" cy="16" r="2" /><circle cx="13" cy="8" r="2" /><path d="M5 6v8m8-4c0 3-4 4-6 4" /></>
-      : name === 'refresh' ? <path d="M16 7a6 6 0 1 0 0 6m0-10v4h-4" />
       : <path d="M3 7h14m-4-4 4 4-4 4M17 13H3m4-4-4 4 4 4" />}
   </svg>
 }

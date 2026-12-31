@@ -36,6 +36,8 @@
 }
 .git-panel button:is(.git-tool, .git-sync, .git-file, .git-group-toggle):hover:enabled { background: var(--bg-hover); }
 .git-tool { flex: none; display: grid; place-items: center; width: 22px; height: 24px; padding: 0; color: var(--muted); }
+.git-refresh { width: 24px; }
+.git-refresh:hover:enabled { color: var(--fg); }
 .git-icon { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .git-sync { flex: none; padding: 3px 4px; white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
 .git-repository { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }

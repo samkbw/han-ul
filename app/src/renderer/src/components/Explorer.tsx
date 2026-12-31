@@ -5,6 +5,7 @@ import type { TreeEntry } from '@shared/ipc-types'
 import { api, errText, parentOf } from '../api'
 import { useMenuDismiss } from '../useMenuDismiss'
 import { changedDirs, gitKindOf } from '../gitColor'
+import { SidebarIcon } from './SidebarIcon'
 import './explorer.css'
 
 /** 더블 클릭·Enter로 파일을 열면 편집기에 커서를 둔다 */
@@ -399,12 +400,12 @@ function ProjectExplorer({ projectId, name, path, visible = true, activePath, gi
     <div className="advanced-side-head">
       <h2>{t('main:explorer')}</h2>
       <div className="advanced-explorer-tools" aria-label={t('workspace:explorerTools')}>
-        <button type="button" title={t('workspace:newFile')} aria-label={t('workspace:newFile')} disabled={busy || !!edit} onClick={() => create('file')}>＋</button>
-        <button type="button" title={t('workspace:newFolder')} aria-label={t('workspace:newFolder')} disabled={busy || !!edit} onClick={() => create('folder')}>▱</button>
-        <button type="button" title={t('workspace:refresh')} aria-label={t('workspace:refresh')} disabled={busy || !!edit} onClick={refresh}>↻</button>
+        <button type="button" title={t('workspace:newFile')} aria-label={t('workspace:newFile')} disabled={busy || !!edit} onClick={() => create('file')}><SidebarIcon name="file" /></button>
+        <button type="button" title={t('workspace:newFolder')} aria-label={t('workspace:newFolder')} disabled={busy || !!edit} onClick={() => create('folder')}><SidebarIcon name="folder" /></button>
+        <button type="button" title={t('workspace:refresh')} aria-label={t('workspace:refresh')} disabled={busy || !!edit} onClick={refresh}><SidebarIcon name="refresh" /></button>
         <button type="button" title={t('workspace:collapseAll')} aria-label={t('workspace:collapseAll')} disabled={busy || !!edit} onClick={() => {
           setExpanded(new Set([''])); pickOne(null)
-        }}>⊟</button>
+        }}><SidebarIcon name="fold" /></button>
       </div>
     </div>
     <div className="advanced-side-content" ref={side} onKeyDown={onKeyDown}>

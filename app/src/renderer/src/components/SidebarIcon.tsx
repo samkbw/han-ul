@@ -15,6 +15,11 @@ export const sidebarTabs = {
 
 const tools = {
   add: <path d="M3 10h14M10 3v14" />,
+  file: <path d="M9.5 17.5h-4a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1H11L15.5 7v2.5M11 2.5V7h4.5M14.5 12v6m-3-3h6" />,
+  folder: <path d="M9.5 16h-6a1 1 0 0 1-1-1V5h5l2 2h8v3M14.5 12v6m-3-3h6" />,
+  refresh: <path d="M16 7a6 6 0 1 0 0 6m0-10v4h-4" />,
+  fold: <><rect x="2.5" y="6.5" width="11" height="11" rx="1.5" /><path d="M5.5 12h5M6.5 3.5H15a1.5 1.5 0 0 1 1.5 1.5v8.5" /></>,
+  more: <path strokeWidth="2.4" d="M4 10h.01M10 10h.01M16 10h.01" />,
   import: <path d="M2.5 9v8h15V9M10 2v11M6 9l4 4 4-4" />,
   export: <path d="M2.5 9v8h15V9M10 13V2M6 6l4-4 4 4" />,
   delete: <path d="M2.5 5h15M7 5V2.5h6V5M4.5 5l1 12.5h9L15.5 5M8.5 8v6m3-6v6" />,

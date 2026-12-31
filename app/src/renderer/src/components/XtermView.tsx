@@ -11,14 +11,17 @@ import { currentTheme, onThemeChange } from '../theme'
 import { isDarkTheme, type ThemeName } from '@shared/ipc-types'
 import { currentCodeFont, onCodeFontChange } from '../settings/codeFont'
 
+/** 지금 테마의 화면색(--bg). 테마 바뀜 알림은 data-theme을 바꾼 뒤에 와서 새 값을 읽는다. */
+const pageBackground = () => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+
 // 고대비는 VS Code High Contrast 터미널 색(검정/흰 바탕, 밝은 커서·선택)
 const xtermColors = (theme: ThemeName) => theme === 'hcDark'
   ? { background: '#000000', foreground: '#ffffff', cursor: '#ffffff', selectionBackground: '#ffffff', selectionForeground: '#000000' }
   : theme === 'hcLight'
     ? { background: '#ffffff', foreground: '#000000', cursor: '#0f4a85', selectionBackground: '#0f4a85', selectionForeground: '#ffffff' }
     : isDarkTheme(theme)
-      ? { background: '#1b1b1f', foreground: '#e6e6e6', cursor: '#e6e6e6', selectionBackground: '#3a4552' }
-      : { background: '#ffffff', foreground: '#1f1f1f', cursor: '#24406e', selectionBackground: '#c9d6ee' }
+      ? { background: pageBackground(), foreground: '#e6e6e6', cursor: '#e6e6e6', selectionBackground: '#3a4552' }
+      : { background: pageBackground(), foreground: '#1f1f1f', cursor: '#24406e', selectionBackground: '#c9d6ee' }
 
 export function XtermView({ terminalId, visible, onExit, focusKey }: { terminalId: string; visible: boolean; onExit?: (code: number, stopped?: true) => void; focusKey?: unknown }) {
   const host = useRef<HTMLDivElement>(null)

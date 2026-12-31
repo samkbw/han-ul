@@ -67,6 +67,23 @@
   white-space: nowrap;
 }
 
+/* 탭 제목 줄의 글자 있는 추가 버튼(새 대화·일정 추가) */
+button.side-add {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+button.side-add:hover { background: var(--bg-hover); color: var(--fg); }
+button.side-add .sidebar-icon { width: 14px; height: 14px; stroke-width: 1.9; }
+
 .advanced-side-content {
   flex: 1;
   min-width: 0;

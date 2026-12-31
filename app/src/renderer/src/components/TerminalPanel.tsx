@@ -6,6 +6,7 @@ import type { ProjectTaskTerminal, TerminalPosition } from '@shared/ipc-types'
 import { api, errText } from '../api'
 import { forgetTerminal, watchTerminals } from '../terminalBus'
 import { useMenuDismiss } from '../useMenuDismiss'
+import { addIcon, caretIcon, hideIcon } from '../workspace/tabIcons'
 import { XtermView } from './XtermView'
 
 type Tab = { id: string; title: string; task?: true; exit?: number; stopped?: true; stopping?: boolean }
@@ -102,18 +103,18 @@ export function TerminalPanel({ projectId, visible, position, onPosition, onHide
       <div className="terminal-tabs" role="tablist">
         {tabs.map(t => <span key={t.id} role="tab" aria-selected={t.id === active} className={`terminal-tab ${t.id === active ? 'on' : ''}`} onClick={() => setActive(t.id)}>
           <span>{t.title}{tabStatus(t)}</span>
-          <button className="icon" aria-label={translate('workspace:closeTerminal', { title: t.title })} title={translate('common:close')} onClick={e => { e.stopPropagation(); close(t.id) }}>✕</button>
+          <button className="workspace-tab-close" aria-label={translate('workspace:closeTerminal', { title: t.title })} title={translate('common:close')} onClick={e => { e.stopPropagation(); close(t.id) }}><span className="close-mark">×</span></button>
         </span>)}
-        <button className="icon terminal-add" aria-label={translate('workspace:newTerminal')} title={translate('workspace:newTerminal')} onClick={() => void add()}>＋</button>
+        <button className="icon-btn" aria-label={translate('workspace:newTerminal')} title={translate('workspace:newTerminal')} onClick={() => void add()}>{addIcon}</button>
       </div>
       <div className="terminal-menu">
         {activeTask && <button className="ghost small" disabled={activeTask.stopping} onClick={() => stopTask(activeTask.id)}>{translate('workspace:stopTask')}</button>}
-        <button className="ghost small" aria-haspopup="menu" aria-expanded={menu} title={translate('workspace:terminalPosition')} onClick={() => setMenu(m => !m)}>{translate('workspace:terminalPositionLabel', { position: POSITION_LABEL[position] })}</button>
+        <button className="ghost small terminal-position" aria-haspopup="menu" aria-expanded={menu} title={translate('workspace:terminalPosition')} onClick={() => setMenu(m => !m)}>{translate('workspace:terminalPositionLabel', { position: POSITION_LABEL[position] })}{caretIcon}</button>
         {menu && <div className="menu terminal-position-menu" role="menu">
           {(Object.keys(POSITION_LABEL) as TerminalPosition[]).map(p => <button key={p} role="menuitemradio" aria-checked={p === position} className={p === position ? 'on' : ''}
             onClick={() => { setMenu(false); onPosition(p) }}>{POSITION_LABEL[p]}{p === position ? ' ✓' : ''}</button>)}
         </div>}
-        <button className="icon" aria-label={translate('workspace:hideTerminal')} title={translate('workspace:hideWithKey', { hint })} onClick={onHide}>－</button>
+        <button className="icon-btn" aria-label={translate('workspace:hideTerminal')} title={translate('workspace:hideWithKey', { hint })} onClick={onHide}>{hideIcon}</button>
       </div>
     </div>
     <div className="terminal-body">

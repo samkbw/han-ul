@@ -48,6 +48,24 @@ test('하늘색(기본)과 베이지가 같은 색 변수를 모두 정의한다
   assert.match(css, /--radius: /)
 })
 
+test('터미널 배경은 테마의 화면색을 읽고, 글자는 모든 테마에서 읽기 충분하다', () => {
+  const xterm = readFileSync(join(dir, 'components/XtermView.tsx'), 'utf8')
+  const colors = [...xterm.matchAll(/background: pageBackground\(\), foreground: '(#\w{6})'/g)].map(m => m[1])
+  assert.equal(colors.length, 2)
+  const [dark, light] = colors
+  const luminance = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  for (const [name, selector, fg] of [['sky', ':root, [data-theme="sky"]', light], ['beige', '[data-theme="beige"]', light],
+    ['gray', '[data-theme="gray"]', dark], ['black', '[data-theme="black"]', dark]]) {
+    const bg = /--bg: (#\w{6})/.exec(block(selector))![1]
+    const [a, b] = [luminance(fg), luminance(bg)].sort((x, y) => y - x)
+    assert.ok((a + 0.05) / (b + 0.05) >= 7, name)
+  }
+  // 알림을 받는 쪽이 새 --bg를 읽도록 data-theme을 먼저 바꾼다
+  const theme = readFileSync(join(dir, 'theme.ts'), 'utf8')
+  assert.match(theme, /current = applyTheme\(document\.documentElement, theme\)\s+window\.dispatchEvent/)
+})
+
 test('토큰 밖에는 하드코딩 색이 없다', () => {
   const color = /#[0-9a-fA-F]{3,8}\b|rgba?\(|:\s*(white|black)\b/
   const tokensEnd = css.indexOf('/* 모양 */')

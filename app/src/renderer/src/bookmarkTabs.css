@@ -87,17 +87,17 @@
 
 /* ×와 고정 안 된 📌은 선택된 책갈피와 마우스를 올린 책갈피에만 보인다(자리는 유지). 저장 안 한 파일은 × 자리에 ●. VS Code와 같다.
    브라우저 탭은 Chrome처럼 모든 탭에 ×를 보인다 */
-.app.advanced :is(.workspace-tab, .worker-tab) > .workspace-tab-close {
+.app.advanced :is(.workspace-tab, .worker-tab, .terminal-tab) > .workspace-tab-close {
   display: grid;
   place-items: center;
   min-width: 16px;
   padding: 2px;
   color: inherit;
-  font-size: inherit;
+  font-size: 13px;
 }
 .app.advanced .workspace-tab-close > span { grid-area: 1 / 1; }
 .app.advanced .workspace-tab-close:not([data-dirty]) > .dirty-mark { display: none; }
-.app.advanced :is(.workspace-tab:not([data-kind="browser"]), .worker-tab):not(.active, :hover, :focus-within, :has(> [aria-selected="true"])) :is(
+.app.advanced :is(.workspace-tab:not([data-kind="browser"]), .worker-tab, .terminal-tab):not(.active, .on, :hover, :focus-within, :has(> [aria-selected="true"])) :is(
   .workspace-tab-close:not([data-dirty]), .workspace-pin:not(.pinned), .worker-tab-pin[aria-pressed="false"]
 ) { opacity: 0; }
 .app.advanced .workspace-tab-close[data-dirty] > .close-mark { visibility: hidden; }

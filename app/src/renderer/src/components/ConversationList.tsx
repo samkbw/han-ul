@@ -6,6 +6,7 @@ import type { Conversation } from '@shared/ipc-types'
 import { useLeadTransitions } from '../leadTransitions'
 import { ConversationRow } from './ConversationRow'
 import { NewConversationDialog } from './NewConversationDialog'
+import { SidebarIcon } from './SidebarIcon'
 
 interface Props {
   projectId: string
@@ -27,7 +28,7 @@ export function ConversationList({ projectId, selectedId, selectedAccountId, wai
     <div className="section">
       <div className="advanced-side-head">
         <h2>{t('chat:conversations')}</h2>
-        <button className="ghost small" onClick={() => setChoosing(true)} title={t('ai:newChat')}>{t('chat:addConversation')}</button>
+        <button className="side-add" onClick={() => setChoosing(true)}><SidebarIcon name="add" />{t('ai:newChat')}</button>
       </div>
       {items === null && <div className="skeleton-lines"><span /><span /><span /></div>}
       {items?.length === 0 && <div className="tree-info">{t('chat:noConversations')}</div>}

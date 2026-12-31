@@ -12,7 +12,7 @@
   "openStagedChange": "{{path}} · {{status}} · Staged · Open changes",
   "terminalName": "Terminal {{number}}",
   "closeTerminal": "Close {{title}}",
-  "terminalPositionLabel": "Position: {{position}} ▾",
+  "terminalPositionLabel": "Position: {{position}}",
   "sinceTaskStart": "Before task ↔ Now",
   "sincePrevious": "Previous ↔ Now",
   "sinceGit": "Git ↔ Now (no state from before the task)",

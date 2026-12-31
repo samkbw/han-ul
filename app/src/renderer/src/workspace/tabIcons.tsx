@@ -3,6 +3,9 @@ import { sidebarTabs } from '../components/SidebarIcon'
 import type { FollowKind } from '../follow/activityKinds'
 
 export const closeIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+export const addIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" /></svg>
+export const hideIcon = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M2.5 8h11" /></svg>
+export const caretIcon = <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
 
 const activityIconPaths: Record<Exclude<FollowKind, 'addon'>, string> = {
   diff: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3M6 8h4m-4 3h4',

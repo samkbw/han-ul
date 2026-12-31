@@ -6,6 +6,7 @@ import type { Occurrence, ScheduleInput } from '@shared/schedule'
 import { SCHEDULE_PREVIEW_DAYS } from '@shared/schedule'
 import { localDay, shiftDay } from '@shared/scheduleDate'
 import { api, errText } from '../api'
+import { SidebarIcon } from '../components/SidebarIcon'
 import { useScheduleHolidays } from './useScheduleHolidays'
 import { ScheduleDialog, ScheduleEditor, ScheduleRemoval } from './ScheduleDialog'
 import { ScheduleCalendar } from './ScheduleCalendar'
@@ -145,12 +146,12 @@ export function SchedulePanel({ mini = false, onClose }: { mini?: boolean; onClo
     <header className="advanced-side-head"><h2>{t('common:schedule')}</h2><div className="schedule-header-actions">
       <button className="small schedule-wide-action" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
       <button className="small schedule-wide-action" onClick={openSearch}>{t('schedule:search')}</button>
-      <button ref={overflow} className="icon-btn schedule-overflow" aria-label={t('schedule:menu')} popoverTarget={actions}>⋯</button>
+      <button ref={overflow} className="icon-btn schedule-overflow" aria-label={t('schedule:menu')} popoverTarget={actions}><SidebarIcon name="more" /></button>
       <div popover="auto" id={actions} className="schedule-menu" onToggle={event => positionSchedulePopover(event.currentTarget, overflow.current)}>
         <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={() => setOrderDraft(order)}>{t('schedule:reorder')}</button>
         <button className="small" popoverTarget={actions} popoverTargetAction="hide" onClick={openSearch}>{t('schedule:search')}</button>
       </div>
-      <button className="small primary" aria-label={t('schedule:addEvent')} title={t('schedule:addEvent')} onClick={() => setEditor({ date: '' })}>＋<span>{t('schedule:addEventText')}</span></button>
+      <button className="side-add" aria-label={t('schedule:addEvent')} title={t('schedule:addEvent')} onClick={() => setEditor({ date: '' })}><SidebarIcon name="add" /><span>{t('schedule:addEventText')}</span></button>
       {onClose && <button className="icon-btn" aria-label={t('schedule:close')} onClick={onClose}>×</button>}
     </div></header>
     {(error || readError) && <p className="error-text" role="alert">{error || readError}</p>}

@@ -12,7 +12,7 @@
   "openStagedChange": "{{path}} · {{status}} · 스테이징됨 · 변경 내용 열기",
   "terminalName": "터미널 {{number}}",
   "closeTerminal": "{{title}} 닫기",
-  "terminalPositionLabel": "위치: {{position}} ▾",
+  "terminalPositionLabel": "위치: {{position}}",
   "sinceTaskStart": "작업 시작 전 ↔ 지금",
   "sincePrevious": "직전 내용 ↔ 지금",
   "sinceGit": "Git 기준 ↔ 지금 (작업 시작 전 상태 없음)",

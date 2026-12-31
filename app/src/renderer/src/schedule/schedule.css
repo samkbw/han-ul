@@ -57,7 +57,7 @@
   display: flex; align-items: center; gap: 5px; min-width: 0;
 }
 .schedule-header-actions > button { white-space: nowrap; }
-.schedule-overflow.icon-btn { display: none; }
+.schedule-overflow.icon-btn { display: none; width: 24px; height: 24px; }
 .schedule-section { margin: 15px 2px 0; }
 .advanced-side-head + .schedule-section { margin-top: 2px; }
 .schedule-box { padding: 3px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--page-radius); }
@@ -161,10 +161,10 @@ button.schedule-disclosure {
   .schedule-bookmark { gap: 5px; padding-inline: 7px; }
   .schedule-box { padding-inline: 5px; }
   .schedule-wide-action.small, .schedule-add-day span { display: none; }
-  .schedule-overflow.icon-btn { display: inline-block; }
+  .schedule-overflow.icon-btn { display: inline-flex; }
 }
 @container (max-width: 205px) {
-  .schedule-header-actions .primary > span { display: none; }
+  .schedule-header-actions .side-add > span { display: none; }
 }
 
 .schedule-count[data-red=true], .sidebar-schedule-badge[data-red=true] { background: var(--danger); color: var(--on-strong); }
